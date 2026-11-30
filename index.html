@@ -17,8 +17,17 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link class="manifest-ref" rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0b0f17">
     <script>
-        if ('serviceWorker' in navigator) {
+        // Local development: the cache-first service worker serves stale JS/CSS
+        // after every edit, so it is off on localhost (add ?sw=1 to test offline/PWA).
+        const _isLocalDev = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+                         && !/[?&]sw=1\b/.test(location.search);
+        if (_isLocalDev && 'serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
+            if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator && !_isLocalDev) {
             navigator.serviceWorker.register('sw.js');
 
             // When a new service worker takes control via skipWaiting + clients.claim(),
@@ -45,15 +54,11 @@
 <body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col overflow-hidden selection:bg-transparent select-none">
 
     <!-- Full-screen launch loader — lives at body root so no parent can clip or block it -->
-    <div id="mapCanvasWarmupLoader" style="position:fixed;inset:0;z-index:99999;background:rgba(2,6,23,0.97);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;pointer-events:all;touch-action:none;">
-        <div style="position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center;">
-            <div style="position:absolute;inset:0;border-radius:50%;border:4px solid rgba(236,72,153,0.1);border-top-color:#ec4899;animation:spin 1s linear infinite;"></div>
-            <i class="fa-solid fa-earth-americas" style="font-size:2.25rem;background:linear-gradient(135deg,#ec4899,#8b5cf6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;filter:drop-shadow(0 0 15px rgba(236,72,153,0.4));"></i>
-        </div>
-        <div style="text-align:center;">
-            <h3 style="font-size:0.75rem;font-weight:900;text-transform:uppercase;letter-spacing:0.25em;background:linear-gradient(to right,#f472b6,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;margin:0 0 4px;">Preparing Map</h3>
-            <p style="font-size:9px;font-family:monospace;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;animation:pulse 1.5s ease-in-out infinite;margin:0;">Loading Map Tiles...</p>
-        </div>
+    <div id="mapCanvasWarmupLoader" class="v6-launch" style="position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:all;touch-action:none;" role="status" aria-live="polite">
+        <img src="save2go_app_icon_192x192.png" alt="" class="v6-launch-mark" width="72" height="72">
+        <div class="v6-launch-name">Save2Go</div>
+        <div class="v6-launch-bar" aria-hidden="true"><span></span></div>
+        <p class="v6-launch-status">Loading your map…</p>
     </div>
     <style>
         @keyframes spin { to { transform: rotate(360deg); } }
@@ -99,7 +104,25 @@
     </div>
 
     <div id="masterGlobalControlHeaderDeck" class="fixed top-0 left-0 right-0 h-[108px] bg-slate-900/90 backdrop-blur-xl border-b border-slate-800/80 px-4 pt-4 shadow-xl z-50 rounded-b-2xl overflow-hidden">
-        <div class="flex justify-between items-center mb-1">
+        <!-- ═══ V6 HEADER: search bar + avatar hub, filter chips (ui_v6.js) ═══ -->
+        <div id="v6Header">
+            <div class="v6-row1">
+                <label class="v6-search" for="v6SearchInput">
+                    <i class="fa-solid fa-magnifying-glass v6-search-icon" aria-hidden="true"></i>
+                    <input id="v6SearchInput" type="search" enterkeyhint="search" autocomplete="off"
+                           placeholder="Search spots or ask AI" aria-label="Search spots or ask AI">
+                    <span id="v6SearchMode" class="v6-search-mode" aria-hidden="true"></span>
+                </label>
+                <button id="v6AvatarBtn" class="v6-avatar" aria-label="Account, sync, tasks and settings" aria-haspopup="true">
+                    <span id="v6AvatarInitials">?</span>
+                    <span id="v6AvatarDot" class="v6-avatar-dot"></span>
+                    <span id="v6AvatarBadge" class="v6-avatar-badge hidden">0</span>
+                </button>
+            </div>
+            <div id="v6ChipRow" class="v6-chips" role="toolbar" aria-label="Filters"></div>
+        </div>
+
+        <div class="v6-legacy flex justify-between items-center mb-1">
             <div class="flex flex-col items-start pl-1">
                 <h1 class="text-lg font-black flex items-center gap-2 select-none">
                     <i class="fa-solid fa-map-pin text-xl bg-clip-text text-transparent bg-gradient-to-tr from-pink-500 to-violet-500 filter drop-shadow-[0_2px_8px_rgba(236,72,153,0.3)] rotate-12 transform origin-bottom-left"></i>
@@ -164,7 +187,7 @@
             </div>
         </div>
         
-        <div class="grid grid-cols-12 gap-2 items-center relative">
+        <div class="v6-legacy grid grid-cols-12 gap-2 items-center relative">
             <!-- ── Priority capsule toggle ──────────────────────────────────────
                  Single cell; state commits immediately and the new label
                  bounces in.  Amber border glow tracks the "Starred" state.
@@ -521,12 +544,27 @@
         <div id="view-map" class="view-panel active-view">
             <div id="map-render-element" class="w-full h-full bg-slate-950 absolute inset-0 z-10"></div>
             
-            <div class="absolute top-28 left-4 z-[400] pointer-events-none select-none">
+            <!-- V6: weather + currency info pill (mirrors legacy widgets) -->
+            <div id="v6InfoPill" class="v6-info-pill hidden">
+                <button id="v6InfoWeather" onclick="openWeatherDrawer()" aria-label="Open weather">
+                    <i id="v6InfoWeatherIcon" class="fa-solid fa-cloud" aria-hidden="true"></i><span id="v6InfoWeatherText">—°</span>
+                </button>
+                <span id="v6InfoSep" class="v6-info-sep" aria-hidden="true"></span>
+                <button id="v6InfoCurrency" onclick="openCurrencyDrawer()" aria-label="Open currency exchange">
+                    <i class="fa-solid fa-coins" aria-hidden="true"></i><span id="v6InfoCurrencyText">FX</span>
+                </button>
+            </div>
+            <!-- V6: spots-in-view pill → opens spots sheet -->
+            <button id="v6SpotsPill" class="v6-spots-pill hidden" aria-label="List spots in view">
+                <i class="fa-solid fa-list-ul" aria-hidden="true"></i><span id="v6SpotsPillText">0 spots here</span>
+            </button>
+
+            <div class="v6-legacy-zoom absolute top-28 left-4 z-[400] pointer-events-none select-none">
                 <span id="mapZoomDebugHUD" class="text-[10px] font-mono font-bold text-slate-500/80 tracking-wide">Zoom: 18</span>
             </div>
 
-            <div class="absolute top-28 right-4 z-[400] flex flex-col items-end gap-1.5 pointer-events-none w-full max-w-[280px]">
-                <button onclick="document.getElementById('mapLayerStyleDropdownDeck').classList.toggle('hidden'); event.stopPropagation();" class="px-3 py-2 bg-slate-900/95 border border-slate-800 text-[10px] font-black uppercase tracking-wider rounded-xl shadow-2xl text-slate-300 flex items-center gap-1.5 active:bg-slate-800 pointer-events-auto">
+            <div id="v6LegacyHudColumn" class="absolute top-28 right-4 z-[400] flex flex-col items-end gap-1.5 pointer-events-none w-full max-w-[280px]">
+                <button id="v6LegacyStyleBtn" onclick="document.getElementById('mapLayerStyleDropdownDeck').classList.toggle('hidden'); event.stopPropagation();" class="px-3 py-2 bg-slate-900/95 border border-slate-800 text-[10px] font-black uppercase tracking-wider rounded-xl shadow-2xl text-slate-300 flex items-center gap-1.5 active:bg-slate-800 pointer-events-auto">
                     <span id="activeLayerDisplayLabel">Style: Dark</span><span>▼</span>
                 </button>
                 
@@ -575,10 +613,14 @@
             </div>
 
             <div id="mapNavigationShortcutsStack" class="fixed bottom-24 right-4 z-[400] flex flex-col gap-2.5 pointer-events-auto">
-                <button id="shortcutMagnifyingButton" onclick="snapMapViewportToSelectedCityBounds(event)" class="w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 text-[17px]">
-                    <i class="fa-solid fa-magnifying-glass"></i>
+                <button id="v6LayersBtn" class="v6-rail-btn" aria-label="Map layers and style"
+                        onclick="document.getElementById('mapLayerStyleDropdownDeck').classList.toggle('hidden'); event.stopPropagation();">
+                    <i class="fa-solid fa-layer-group"></i>
                 </button>
-                <button id="hardwareCompassRecenterButtonNode" onclick="triggerRecenterToGpsHardwareAction(event)" class="w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 overflow-hidden relative text-[19px]">
+                <button id="shortcutMagnifyingButton" aria-label="Fit map to selected city" onclick="snapMapViewportToSelectedCityBounds(event)" class="w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 text-[17px]">
+                    <i class="fa-solid fa-expand" aria-hidden="true"></i>
+                </button>
+                <button id="hardwareCompassRecenterButtonNode" aria-label="Recenter on my location" onclick="triggerRecenterToGpsHardwareAction(event)" class="w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 overflow-hidden relative text-[19px]">
                     <i id="innerCompassEmojiSpinnerSpan" class="fa-solid fa-compass inline-block transform transition-transform duration-300 ease-out"></i>
                 </button>
             </div>
@@ -648,7 +690,7 @@
                         <div class="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center">
                             <i class="fa-solid fa-star text-violet-400 text-[11px]"></i>
                         </div>
-                        <span class="text-[13px] font-black text-slate-100 tracking-wide">Sky Overlay</span>
+                        <span class="text-[13px] font-black text-slate-100 tracking-wide">Sky overlay</span>
                     </div>
                     <button onclick="sgCloseHeatmapControls()" class="w-7 h-7 rounded-xl bg-slate-800 flex items-center justify-center active:scale-95">
                         <i class="fa-solid fa-xmark text-slate-400 text-[12px]"></i>
@@ -656,7 +698,7 @@
                 </div>
                 <!-- Colour Guide -->
                 <div class="px-4 pt-4 pb-2">
-                    <p class="text-[9px] font-bold text-slate-500 tracking-widest uppercase mb-2">Seeing Conditions</p>
+                    <p class="text-[9px] font-bold text-slate-500 tracking-widest uppercase mb-2">Seeing conditions</p>
                     <div class="flex flex-col gap-1.5">
                         <div class="flex items-center gap-2.5">
                             <div class="w-3 h-3 rounded-full shrink-0" style="background:#a78bfa;box-shadow:0 0 6px #a78bfa88;"></div>
@@ -676,7 +718,7 @@
                         </div>
                         <div class="flex items-center gap-2.5">
                             <div class="w-3 h-3 rounded-full shrink-0" style="background:#dc2626;box-shadow:0 0 6px #dc262688;"></div>
-                            <span class="text-[11px] text-slate-300">Very Poor <span class="text-slate-500">(0–29)</span></span>
+                            <span class="text-[11px] text-slate-300">Very poor <span class="text-slate-500">(0–29)</span></span>
                         </div>
                     </div>
                 </div>
@@ -688,7 +730,7 @@
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2">
                             <i class="fa-solid fa-layer-group text-violet-400 text-[11px] w-4 text-center"></i>
-                            <span class="text-[12px] text-slate-300">Colour Layer</span>
+                            <span class="text-[12px] text-slate-300">Colour layer</span>
                         </div>
                         <button id="sgLayerVisBtn"
                                 onclick="sgToggleHeatmapLayerVisibility()"
@@ -702,7 +744,7 @@
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2">
                             <i class="fa-solid fa-percent text-emerald-400 text-[11px] w-4 text-center"></i>
-                            <span class="text-[12px] text-slate-300">Score Labels</span>
+                            <span class="text-[12px] text-slate-300">Score labels</span>
                         </div>
                         <button id="sgLabelsBtn"
                                 onclick="sgToggleHeatmapScoreLabels()"
@@ -718,14 +760,14 @@
                     <button onclick="sgTurnOffHeatmap()"
                             class="w-full py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[12px] font-bold text-red-400 active:scale-95 transition-transform flex items-center justify-center gap-2">
                         <i class="fa-solid fa-power-off text-[11px]"></i>
-                        Turn Off Heatmap
+                        Turn off sky overlay
                     </button>
                 </div>
             </div>
 
             <!-- ── Hidden Pins Alert Banner ──────────────────────────────────────── -->
             <!-- Slides down from just below the top HUD when nearby spots are hidden by an active type filter. -->
-            <div id="hiddenPinsAlertBanner" class="hidden absolute left-3 right-3 z-[450] pointer-events-auto" style="top: 112px;">
+            <div id="hiddenPinsAlertBanner" class="v6-banner hidden absolute left-3 right-3 z-[450] pointer-events-auto" style="top: 112px;">
                 <!-- Outer shell: fully-opaque slate-900 card, matching the map tray and list cards -->
                 <div class="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" style="box-shadow: 0 8px 32px rgba(0,0,0,0.7), 0 0 0 1px rgba(236,72,153,0.12);">
                     <!-- Pink-to-purple gradient accent bar at the top, like the app's gradient buttons -->
@@ -737,14 +779,14 @@
                                 <i class="fa-solid fa-map-pin text-pink-400 text-[12px]"></i>
                             </div>
                             <div class="flex-1 min-w-0">
-                                <p class="text-[12px] font-black text-slate-200 tracking-wide leading-tight">Nearby Spots Hidden</p>
+                                <p class="text-[12px] font-black text-slate-200 tracking-wide leading-tight">Nearby spots are hidden</p>
                                 <p id="hiddenPinsAlertBannerSubtitle" class="text-[10px] text-slate-400 leading-snug mt-0.5">You're near saved spots, but they're hidden by the active type filter.</p>
                             </div>
                         </div>
                         <!-- Action buttons -->
                         <div class="flex gap-2">
                             <button onclick="unhideHiddenPinsBannerAction()" class="flex-1 bg-gradient-to-r from-pink-600 to-purple-600 text-white text-[11px] font-black tracking-wide rounded-xl py-2.5 active:opacity-80 transition-opacity shadow-lg">
-                                <i class="fa-solid fa-eye mr-1.5"></i>Unhide Pins
+                                <i class="fa-solid fa-eye mr-1.5"></i>Show them
                             </button>
                             <button onclick="dismissHiddenPinsBannerToMiniBubble()" class="flex-1 bg-slate-950 text-slate-400 text-[11px] font-black tracking-wide rounded-xl py-2.5 active:bg-slate-800 border border-slate-800 transition-colors">
                                 Dismiss
@@ -918,76 +960,54 @@
          correctly above trayBlurBackdrop (z-488) and below
          settingsDrawer / userModal (z-999+).
          ═══════════════════════════════════════════════════════════ -->
-    <div id="mapDetailTrayHUD" class="fixed top-1/2 left-4 right-4 -translate-y-1/2 flip-perspective-container bg-transparent z-[999] hidden max-w-md mx-auto h-[480px] pointer-events-auto transition-transform">
-        <div class="flip-card-inner-rotator w-full h-full">
-            <!-- ── FRONT FACE ── -->
-            <div class="flip-card-front-face w-full h-full bg-slate-900 border border-slate-800 p-5 rounded-3xl shadow-2xl flex flex-col justify-between overflow-hidden">
-                <div class="flex justify-between items-start gap-2 shrink-0">
-                    <div class="min-w-0 overflow-hidden">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                            <span id="trayCityBadge" class="inline-flex items-center gap-1.5 text-[9px] px-2 py-1 rounded-lg bg-slate-950 text-slate-400 font-bold border border-slate-800">Global</span>
-                            <span id="trayBookedBadge" class="hidden text-[9px] uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 font-bold">Booked</span>
-                        </div>
-                        <h3 id="traySpotTitle" class="text-base font-black text-slate-200 mt-2 truncate">Spot Name</h3>
+    <div id="mapDetailTrayHUD" class="v6-spot flip-perspective-container hidden" role="dialog" aria-label="Spot details">
+        <div class="flip-card-inner-rotator">
+            <!-- ── FRONT: overview ── -->
+            <div class="flip-card-front-face v6-spot-face">
+                <div class="v6-spot-head">
+                    <div class="v6-spot-head-main">
+                        <div class="v6-spot-meta"><span id="trayCityBadge">Global</span><span id="trayBookedBadge" class="hidden v6-tag-ok">Booked</span></div>
+                        <h3 id="traySpotTitle" class="v6-spot-title">Spot name</h3>
                     </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span id="trayWeatherBadge" class="inline-flex items-center gap-1 text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-sky-500/10 text-sky-300"><i class="fa-solid fa-cloud opacity-40"></i></span>
-                        <span id="trayDistanceBadge" class="text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-pink-500/10 text-pink-400">0m</span>
-                        <button onclick="dismissMapDetailTrayHUDCard()" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
-                    </div>
+                    <button class="v6-x" onclick="dismissMapDetailTrayHUDCard()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
                 </div>
-                <div class="flex-1 my-3 bg-slate-950/40 border border-slate-900/60 p-3 rounded-xl overflow-hidden">
-                    <p id="traySpotNotes" class="text-xs text-slate-400 leading-relaxed overflow-y-auto subtle-scrollbar max-h-[220px] pr-1 select-none"
-                       ontouchstart="handleNoteTouchStartEvent(event, this.innerText)"
-                       ontouchmove="handleNoteTouchMoveEvent(event)"
-                       ontouchend="handleNoteTouchEndEvent(event)"
-                       onmousedown="handleNoteMouseDownEvent(event, this.innerText)"
-                       onmousemove="handleNoteMouseMoveEvent(event)"
-                       onmouseup="handleNoteMouseUpEvent(event)"></p>
+                <div class="v6-spot-facts">
+                    <span id="trayWeatherBadge" class="v6-fact"><i class="fa-solid fa-cloud"></i></span>
+                    <span id="trayDistanceBadge" class="v6-fact">—</span>
                 </div>
-                <div class="flex flex-col gap-2 shrink-0">
-                    <div class="flex gap-2">
-                        <a id="trayOpenReferenceBtn" href="about:blank" target="_blank" rel="noopener noreferrer" class="flex-1 bg-gradient-to-r from-pink-600 to-purple-600 text-center text-xs font-bold py-3.5 rounded-xl text-white flex items-center justify-center shadow-lg">Open Reference</a>
-                        <button id="trayActionBtn" onclick="handleAdaptiveDirectionClick(this, event)" class="px-4 bg-slate-950 border border-slate-800 text-slate-300 flex items-center justify-center rounded-xl text-xs font-bold h-12 gap-1.5"><i class="fa-solid fa-map text-sm"></i> Directions</button>
-                    </div>
-                    <div id="trayTicketRow" class="hidden">
-                        <a id="trayTicketBtn" href="about:blank" target="_blank" rel="noopener noreferrer" class="w-full bg-emerald-600 text-center text-xs font-bold py-2.5 rounded-xl text-white block">View Ticket Details</a>
-                    </div>
-                    <div class="flex gap-2 justify-end pt-3 border-t border-slate-800/60 mt-1 items-center">
-                        <button id="trayFlipToBackBtn" class="text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto active:bg-sky-500/20">
-                            <i class="fa-solid fa-circle-info mr-1"></i> Extra Info
-                        </button>
-                        <button id="trayDoneToggleBtn" class="text-xs px-3 py-2 font-bold rounded-lg bg-slate-950 border border-slate-800 text-slate-300 active:bg-slate-800"><i class="fa-solid fa-check mr-1"></i> Mark Done</button>
-                        <button id="trayStarToggleBtn" class="text-xs px-3 py-2 font-black rounded-lg bg-slate-950 border border-slate-800 text-amber-400 active:bg-slate-800"><i class="fa-solid fa-star mr-1"></i> Star</button>
-                    </div>
+                <div class="v6-spot-notes"><p id="traySpotNotes" ontouchstart="handleNoteTouchStartEvent(event, this.innerText)" ontouchmove="handleNoteTouchMoveEvent(event)" ontouchend="handleNoteTouchEndEvent(event)" onmousedown="handleNoteMouseDownEvent(event, this.innerText)" onmousemove="handleNoteMouseMoveEvent(event)" onmouseup="handleNoteMouseUpEvent(event)"></p></div>
+                <div class="v6-spot-actions">
+                    <button id="trayActionBtn" onclick="handleAdaptiveDirectionClick(this, event)" class="v6-spot-primary"><i class="fa-solid fa-diamond-turn-right"></i> Directions</button>
+                    <a id="trayOpenReferenceBtn" href="about:blank" target="_blank" rel="noopener noreferrer" class="v6-spot-secondary"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open link</a>
+                </div>
+                <div id="trayTicketRow" class="hidden">
+                    <a id="trayTicketBtn" href="about:blank" target="_blank" rel="noopener noreferrer" class="v6-spot-ticket"><i class="fa-solid fa-ticket"></i> Tickets and booking</a>
+                </div>
+                <div class="v6-spot-bar">
+                    <button id="trayStarToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-star"></i> Star</button>
+                    <button id="trayDoneToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-check"></i> Mark done</button>
+                    <button id="trayFlipToBackBtn" class="v6-spot-tool v6-spot-more">Details <i class="fa-solid fa-chevron-right"></i></button>
                 </div>
             </div>
-            <!-- ── BACK FACE ── -->
-            <div class="flip-card-back-face w-full h-full bg-slate-900 border border-slate-800 p-5 rounded-3xl shadow-2xl flex flex-col justify-between overflow-hidden">
-                <div class="flex border-b border-slate-800/60 pb-2 shrink-0 items-center justify-between">
-                    <h4 class="text-xs font-black uppercase tracking-wider text-slate-300">Extra Info</h4>
-                    <button onclick="dismissMapDetailTrayHUDCard()" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
+            <!-- ── BACK: details ── -->
+            <div class="flip-card-back-face v6-spot-face">
+                <div class="v6-spot-head v6-spot-head-back">
+                    <button id="trayFlipToFrontBtn" class="v6-x" aria-label="Back to overview"><i class="fa-solid fa-arrow-left"></i></button>
+                    <h3 class="v6-spot-title" style="flex:1">Details</h3>
+                    <button class="v6-x" onclick="dismissMapDetailTrayHUDCard()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
                 </div>
-                <div class="flex-1 overflow-y-auto subtle-scrollbar space-y-4 pt-3 pr-0.5">
-                    <p id="trayBackLongDescription" class="text-xs text-slate-300 bg-slate-950/50 p-3 rounded-xl border border-slate-100/10 leading-relaxed font-medium">Loading logs...</p>
-                    <div class="space-y-1.5">
-                        <span class="text-[9px] font-black tracking-widest text-slate-500 block">Schedule</span>
-                        <div id="trayBackHoursGrid" class="bg-slate-955/50 border border-slate-100/10 p-2.5 rounded-xl grid grid-cols-1 gap-1 font-mono text-[11px] text-slate-400"></div>
+                <div class="v6-spot-back-body">
+                    <div class="v6-gl">About</div>
+                    <p id="trayBackLongDescription" class="v6-spot-about">Loading…</p>
+                    <div id="trayBackBookingWarningCard" class="hidden">
+                        <div class="v6-gl">Booking</div>
+                        <div class="v6-grp"><div class="v6-row"><i class="fa-solid fa-ticket v6-row-ico" style="color:var(--v6-warn)" aria-hidden="true"></i><p id="trayBackBookingValueText" class="v6-row-sub" style="color:var(--v6-text-2);font-size:13.5px"></p></div></div>
                     </div>
-                    <div id="trayBackBookingWarningCard" class="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl flex items-start gap-2.5 hidden">
-                        <span class="text-base mt-0.5"><i class="fa-solid fa-calendar-exclamation text-amber-500"></i></span>
-                        <div class="space-y-0.5">
-                            <h5 class="text-[10px] font-black text-amber-400 tracking-wide">Alert</h5>
-                            <p id="trayBackBookingValueText" class="text-xs text-slate-300 whitespace-pre-wrap font-medium"></p>
-                        </div>
-                    </div>
-                </div>
-                <div class="flex gap-2 justify-end pt-3 border-t border-slate-800/60 mt-1 items-center shrink-0">
-                    <button id="trayFlipToFrontBtn" class="text-slate-400 bg-slate-950 border border-slate-800/80 px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto active:bg-slate-900">
-                        <i class="fa-solid fa-arrow-left mr-1.5"></i> Back
-                    </button>
+                    <div class="v6-gl">Opening hours</div>
+                    <div id="trayBackHoursGrid" class="v6-grp v6-hours-list"></div>
                 </div>
             </div>
+
         </div>
     </div>
 
@@ -1122,6 +1142,119 @@
         </button>
     </div>
 
+    <!-- ═══ V6: Directions sheet (Route Planner, opened from the + menu) ═══ -->
+    <div id="v6RouteOverlay" class="v6-sheet-overlay hidden"></div>
+    <div id="v6RouteSheet" class="v6-sheet" role="dialog" aria-label="Directions">
+        <div class="v6-sheet-handle"></div>
+        <div class="v6-sheet-head">
+            <span class="v6-sheet-title">Directions</span>
+            <div style="display:flex;gap:6px;align-items:center">
+                <button onclick="rteClearInputs()" class="v6-sheet-close" aria-label="Clear inputs" title="Clear inputs"><i class="fa-solid fa-broom"></i></button>
+                <button id="v6RouteSheetClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div class="v6-route-body">
+            <!-- ── Route Planner ─────────────────────────────────────────── -->
+                <div class="space-y-2">
+                    
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-3 space-y-2.5">
+                        <!-- Input mode: Maps Link vs raw Coordinates -->
+                        <div class="flex rounded-lg overflow-hidden border border-slate-800">
+                            <button id="rteLinkTabBtn" onclick="rteSetInputTab('link')"
+                                class="flex-1 py-1.5 text-[10px] font-bold text-white bg-blue-600/80 transition-colors">
+                                <i class="fa-solid fa-link text-[8px] mr-1"></i>Maps Link
+                            </button>
+                            <button id="rteCoordsTabBtn" onclick="rteSetInputTab('coords')"
+                                class="flex-1 py-1.5 text-[10px] font-bold text-slate-400 bg-slate-900 transition-colors">
+                                <i class="fa-solid fa-map-pin text-[8px] mr-1"></i>Coordinates
+                            </button>
+                        </div>
+                        <!-- Google Maps link textarea -->
+                        <div id="rteLinkInputWrap">
+                            <textarea id="rteLinkInput" rows="2"
+                                placeholder="Paste a Google Maps link…"
+                                oninput="rteOnInputChange()"
+                                class="w-full bg-slate-900 border border-slate-700/60 rounded-lg text-[10px] text-slate-200 placeholder-slate-600 px-2.5 py-2 resize-none focus:outline-none focus:border-blue-500/60 leading-relaxed"></textarea>
+                            <p class="text-[9px] text-slate-600 mt-1 leading-relaxed">Use a full <em>google.com/maps/dir/…</em> link</p>
+                        </div>
+                        <!-- Manual lat/lon inputs (hidden by default) -->
+                        <div id="rteCoordsInputWrap" class="hidden space-y-1.5">
+                            <input id="rteStartInput" type="text" placeholder="Start: 51.5074, -0.1278"
+                                oninput="rteOnInputChange()"
+                                class="w-full bg-slate-900 border border-slate-700/60 rounded-lg text-[10px] text-slate-200 placeholder-slate-600 px-2.5 py-2 focus:outline-none focus:border-blue-500/60">
+                            <input id="rteEndInput" type="text" placeholder="End: 51.5033, -0.0749"
+                                oninput="rteOnInputChange()"
+                                class="w-full bg-slate-900 border border-slate-700/60 rounded-lg text-[10px] text-slate-200 placeholder-slate-600 px-2.5 py-2 focus:outline-none focus:border-blue-500/60">
+                            <p class="text-[9px] text-slate-600 leading-relaxed">Decimal <em>(51.50, -0.12)</em> or DMS <em>(51°30'02"N)</em></p>
+                        </div>
+                        <!-- Travel mode: Car (default) / On Foot -->
+                        <div class="flex gap-2">
+                            <button id="rteModeCarBtn" onclick="rteSelectMode('car')"
+                                class="flex-1 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1.5 bg-blue-600 text-white border border-blue-500/50 active:scale-95 transition-all">
+                                <i class="fa-solid fa-car text-[9px]"></i>Car
+                            </button>
+                            <button id="rteModeFootBtn" onclick="rteSelectMode('foot')"
+                                class="flex-1 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1.5 bg-slate-900 text-slate-400 border border-slate-700 active:scale-95 transition-all">
+                                <i class="fa-solid fa-person-walking text-[9px]"></i>On Foot
+                            </button>
+                        </div>
+                        <!-- Status feedback (parsing / routing / errors) -->
+                        <div id="rteStatus" class="hidden text-[9px] text-center leading-relaxed"></div>
+                        <!-- Show Route -->
+                        <button id="rteShowBtn" onclick="rteShowRoute()" disabled
+                            class="w-full py-2 bg-blue-600/30 border border-blue-500/20 text-slate-500 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center justify-center gap-2 active:scale-95 transition-all">
+                            <i class="fa-solid fa-route"></i>Show Route
+                        </button>
+                        <!-- Clear Route (only visible when a route is drawn) -->
+                        <button id="rteClearBtnSettings" onclick="sgClearRoute()"
+                            class="hidden w-full py-2 bg-slate-800 border border-slate-700 text-slate-400 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center justify-center gap-2 hover:bg-slate-700 active:scale-95 transition-all">
+                            <i class="fa-solid fa-xmark"></i>Clear Route
+                        </button>
+                    </div>
+                </div>
+        </div>
+    </div>
+
+    <!-- ═══ V6: account hub popover ═══ -->
+    <div id="v6HubBackdrop" class="v6-hub-backdrop hidden"></div>
+    <div id="v6Hub" class="v6-hub hidden" role="menu" aria-label="Account menu">
+        <button class="v6-hub-row v6-hub-profile" role="menuitem" data-act="profile">
+            <span id="v6HubInitials" class="v6-hub-avatar">?</span>
+            <span class="v6-hub-main"><span id="v6HubName" class="v6-hub-title">Profile</span><span class="v6-hub-sub">View profile</span></span>
+            <i class="fa-solid fa-chevron-right v6-hub-chev" aria-hidden="true"></i>
+        </button>
+        <button class="v6-hub-row" role="menuitem" data-act="sync">
+            <i class="fa-solid fa-arrows-rotate v6-hub-ico" id="v6HubSyncIco" aria-hidden="true"></i>
+            <span class="v6-hub-main"><span class="v6-hub-title">Sync now</span><span id="v6HubSyncText" class="v6-hub-sub">—</span></span>
+            <span id="v6HubSyncDot" class="v6-hub-dot"></span>
+        </button>
+        <button class="v6-hub-row" role="menuitem" data-act="tasks">
+            <i class="fa-solid fa-clipboard-check v6-hub-ico" aria-hidden="true"></i>
+            <span class="v6-hub-main"><span class="v6-hub-title">Tasks</span><span class="v6-hub-sub">Open tasks for your spots</span></span>
+            <span id="v6HubTasksCount" class="v6-hub-count hidden">0</span>
+        </button>
+        <button class="v6-hub-row" role="menuitem" data-act="gps">
+            <i class="fa-solid fa-location-crosshairs v6-hub-ico" aria-hidden="true"></i>
+            <span class="v6-hub-main"><span class="v6-hub-title">Location</span><span id="v6HubGpsText" class="v6-hub-sub">—</span></span>
+        </button>
+        <button class="v6-hub-row" role="menuitem" data-act="settings">
+            <i class="fa-solid fa-gear v6-hub-ico" aria-hidden="true"></i>
+            <span class="v6-hub-main"><span class="v6-hub-title">Settings</span><span class="v6-hub-sub">Map, sync, about</span></span>
+            <i class="fa-solid fa-chevron-right v6-hub-chev" aria-hidden="true"></i>
+        </button>
+    </div>
+
+    <!-- ═══ V6: spots-in-view sheet ═══ -->
+    <div id="v6SpotsOverlay" class="v6-sheet-overlay hidden"></div>
+    <div id="v6SpotsSheet" class="v6-sheet" role="dialog" aria-label="Spots in view">
+        <div class="v6-sheet-handle"></div>
+        <div class="v6-sheet-head">
+            <span id="v6SpotsSheetTitle" class="v6-sheet-title">Spots in view</span>
+            <button id="v6SpotsSheetClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="v6SpotsList" class="v6-sheet-list subtle-scrollbar"></div>
+    </div>
+
     <!-- ── FAB Radial Satellite Menu ──────────────────────────────────────
          Cone glow + three satellites are all rendered before the main button
          so the main button's z-index (452) always sits on top.
@@ -1132,8 +1265,9 @@
     <div id="fabConeGlow" aria-hidden="true"></div>
 
     <!-- Satellite 1 — Camera (upper-left arc, ~100°) — currently no-op -->
-    <button id="fabSat1" class="fab-satellite" aria-label="Add from camera" onclick="">
-        <i class="fa-solid fa-camera text-[12px]"></i>
+    <button id="fabSat1" class="fab-satellite" aria-label="Directions" title="Directions"
+            onclick="toggleFabMenu(); v6OpenRouteSheet();">
+        <i class="fa-solid fa-route text-[12px]"></i>
     </button>
 
     <!-- Satellite 2 — Pencil (upper arc, ~75°) — opens spot-add form -->
@@ -1372,94 +1506,73 @@
          Contains only profile-management controls: rename + switch user.
          Shares the same confirm/result/purge sub-modals as the settings drawer.
     ════════════════════════════════════════════════════════════════════════ -->
-    <div id="profileDrawer" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[999] hidden flex justify-end">
-        <div id="profileDrawerContentBody" class="w-72 bg-slate-900 h-full border-l border-slate-800 p-6 flex flex-col gap-6 shadow-2xl overflow-y-auto no-scrollbar pb-24">
-            <!-- Header -->
-            <div class="flex justify-between items-center pb-3 border-b border-slate-800">
-                <h3 class="text-sm font-black text-slate-200 uppercase tracking-wider">My Profile</h3>
-                <button onclick="toggleProfileDrawer(false)" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
+    <div id="profileDrawer" class="v6-drawer fixed inset-0 z-[999] hidden flex">
+        <div id="profileDrawerContentBody" class="v6-sheet-body" role="dialog" aria-label="Profile">
+            <div class="v6-sh-head">
+                <h3>Profile</h3>
+                <button class="v6-x" onclick="toggleProfileDrawer(false)" aria-label="Close profile"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <!-- Change Profile Name -->
-            <div class="space-y-2">
-                <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Rename Profile</label>
-                <input type="text" id="settingsRenameField" oninput="validateProfileRenameInput()" placeholder="Enter new name" class="w-full bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-xs text-slate-200 focus:outline-none placeholder-slate-600">
-                <div id="profileRenameMinCharWarning" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-amber-400/75 pl-0.5">
-                    <i class="fa-solid fa-triangle-exclamation text-[9px]"></i>
-                    <span>Minimum 3 characters required</span>
+
+            <div class="v6-grp">
+                <div class="v6-row v6-identity">
+                    <span id="v6ProfInitials" class="v6-ava v6-ava-lg">?</span>
+                    <div class="v6-row-main"><div id="v6ProfName" class="v6-row-title" style="font-size:16px">—</div><div class="v6-row-sub">Active on this device</div></div>
+                    <button id="v6RenameToggle" class="v6-icon-btn" onclick="v6ToggleRename()" aria-label="Rename profile" aria-expanded="false"><i class="fa-solid fa-pen"></i></button>
                 </div>
-                <div id="profileRenameNameTakenWarning" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-red-400/80 pl-0.5">
-                    <i class="fa-solid fa-circle-xmark text-[9px]"></i>
-                    <span>Name not available</span>
+                <div id="v6RenamePanel" class="v6-rename hidden">
+                    <label for="settingsRenameField" class="v6-row-sub">New name</label>
+                    <input type="text" id="settingsRenameField" oninput="validateProfileRenameInput()" placeholder="At least 3 characters" autocomplete="off" class="v6-input">
+                    <div id="profileRenameMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 3 characters</span></div>
+                    <div id="profileRenameNameTakenWarning" class="hidden v6-field-msg v6-bad"><i class="fa-solid fa-circle-xmark"></i><span>Name not available</span></div>
+                    <div class="v6-btn-row">
+                        <button class="v6-btn v6-btn-ghost" onclick="v6ToggleRename(false)">Cancel</button>
+                        <button id="profileRenameSubmitBtn" onclick="commitProfileRename()" disabled class="v6-btn v6-btn-primary opacity-40 cursor-not-allowed">Save</button>
+                    </div>
                 </div>
-                <button id="profileRenameSubmitBtn" onclick="commitProfileRename()" disabled class="w-full py-2 bg-slate-800 rounded-lg text-[11px] font-bold opacity-40 cursor-not-allowed transition-all duration-200">Update Profile</button>
             </div>
-            <hr class="border-slate-800">
-            <!-- Select Active User -->
-            <div id="settingsSwitchUserSection" class="space-y-2">
-                <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Select Active User</label>
-                <select id="settingsSwitchUserDropdown" class="w-full bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs text-slate-300 focus:outline-none block appearance-none h-11 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%239cbdca%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5%201.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E')] bg-[length:10px_auto] bg-[right_12px_center] bg-no-repeat pr-8"></select>
-                <button id="settingsSwitchUserBtn" onclick="switchUserSessionViaSettings()" class="w-full py-2 bg-gradient-to-r from-violet-600 to-pink-600 rounded-lg text-[11px] font-bold text-white">Swap User</button>
+
+            <div class="v6-gl">Switch profile</div>
+            <div id="v6ProfileList" class="v6-grp" role="radiogroup" aria-label="Profiles"></div>
+
+            <!-- Legacy controls kept for JS (_fillUserDropdowns / switchUserSessionViaSettings) -->
+            <div id="settingsSwitchUserSection" class="hidden" aria-hidden="true">
+                <select id="settingsSwitchUserDropdown"></select>
+                <button id="settingsSwitchUserBtn" onclick="switchUserSessionViaSettings()">Swap User</button>
+            </div>
+
+            <div class="v6-grp" style="margin-top:16px">
+                <button class="v6-row v6-danger" onclick="v6Logout()">
+                    <i class="fa-solid fa-right-from-bracket v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Log out</div><div class="v6-row-sub">Clears offline data on this device</div></div>
+                </button>
             </div>
         </div>
     </div>
 
-    <!-- ════════════════════════════════════════════════════════════════════════
+        <!-- ════════════════════════════════════════════════════════════════════════
          TASKS DRAWER
          Right-aligned sheet, same stacking / backdrop pattern as settingsDrawer.
          Shows booking/reservation action items derived from saved spots and
          itinerary entries. State (done, muted) stored in localStorage.
     ════════════════════════════════════════════════════════════════════════ -->
-    <div id="tasksDrawer" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[999] hidden flex justify-end">
-        <div id="tasksDrawerBody" class="w-80 bg-slate-900 h-full border-l border-slate-800 flex flex-col shadow-2xl overflow-hidden" style="touch-action:pan-y;">
+    <div id="tasksDrawer" class="v6-drawer fixed inset-0 z-[999] hidden flex">
+        <div id="tasksDrawerBody" class="v6-sheet-body v6-tasks-body" role="dialog" aria-label="Tasks" style="touch-action:pan-y;">
 
             <!-- Header -->
-            <div class="px-5 pt-5 pb-3 border-b border-slate-800 shrink-0">
-                <div class="flex justify-between items-center mb-3">
-                    <div class="flex items-center gap-2">
-                        <i class="fa-solid fa-clipboard-check text-pink-400 text-sm"></i>
-                        <h3 class="text-sm font-black text-slate-200 uppercase tracking-wider">Tasks</h3>
-                        <span id="tasksHeaderBadge"
-                              class="hidden text-[9px] font-black px-1.5 py-0.5 rounded-full bg-pink-500/20 border border-pink-500/30 text-pink-400 leading-none">0</span>
-                    </div>
-                    <button onclick="toggleTasksDrawer(false)"
-                            class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
+            <div class="v6-tasks-head">
+                <div class="v6-sh-head">
+                    <h3>Tasks<span id="tasksScopeLabel" class="v6-scope"></span>
+                        <span id="tasksHeaderBadge" class="hidden" aria-hidden="true">0</span></h3>
+                    <button class="v6-x" onclick="toggleTasksDrawer(false)" aria-label="Close tasks"><i class="fa-solid fa-xmark"></i></button>
                 </div>
-                <!-- Tab bar: Saved Spots | Itinerary -->
-                <div class="flex gap-1 mb-3">
-                    <button id="tasksTabBtnSaved" onclick="switchTasksTab('saved')"
-                            class="flex-1 text-[10px] font-bold py-1.5 rounded-xl transition-colors bg-pink-600 text-white">
-                        Saved Spots
-                    </button>
-                    <button id="tasksTabBtnItin" onclick="switchTasksTab('itin')"
-                            class="flex-1 text-[10px] font-bold py-1.5 rounded-xl transition-colors bg-slate-800 text-slate-400">
-                        Itinerary
-                    </button>
+                <div class="v6-seg" role="tablist" aria-label="Task source">
+                    <button id="tasksTabBtnSaved" class="v6-seg-btn is-on" onclick="switchTasksTab('saved')" role="tab">Saved spots</button>
+                    <button id="tasksTabBtnItin" class="v6-seg-btn" onclick="switchTasksTab('itin')" role="tab">Itinerary</button>
                 </div>
-                <!-- All / Don't remind toggle -->
-                <div class="flex items-center justify-between">
-                    <span class="text-[9px] text-slate-500 font-medium uppercase tracking-wider">Filter</span>
-                    <div class="flex gap-0.5 bg-slate-800/60 border border-slate-700/40 rounded-xl p-0.5">
-                        <button id="tasksToggleBtnAll" onclick="setTasksFilter('all')"
-                                class="text-[9px] font-bold px-2.5 py-1 rounded-lg transition-colors bg-slate-700 text-slate-200">
-                            All
-                        </button>
-                        <button id="tasksToggleBtnMuted" onclick="setTasksFilter('muted')"
-                                class="text-[9px] font-bold px-2.5 py-1 rounded-lg transition-colors text-slate-500">
-                            Don't Remind
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Pending notch -->
-            <div class="px-3 pt-2.5 pb-0 shrink-0">
-                <div class="flex items-center justify-center gap-1.5 bg-slate-800/50 border border-slate-700/30 rounded-xl py-1.5">
-                    <i class="fa-solid fa-circle-dot text-pink-500/50 text-[7px]"></i>
-                    <span class="text-[9px] font-black uppercase tracking-widest text-slate-400">
-                        <span id="tasksPendingCount">0</span>/<span id="tasksTotalCount">0</span> Pending
-                    </span>
+                <div class="v6-tasks-summary">
+                    <span><span id="tasksPendingCount">0</span> to do <span class="v6-muted-txt">of <span id="tasksTotalCount">0</span></span></span>
+                    <button id="tasksToggleBtnAll" class="hidden" onclick="setTasksFilter('all')">All</button>
+                    <button id="tasksToggleBtnMuted" class="v6-link" onclick="setTasksFilter(_tasksFilter === 'muted' ? 'all' : 'muted')">Muted</button>
                 </div>
             </div>
 
@@ -1476,131 +1589,57 @@
                  same CSS classes → 3-D flip animation works identically.
                  tsp* IDs are unique; JS in aap.js mirrors revealMapItemDetailTrayHUD. -->
             <div id="tasksSpotPanel"
-                 class="absolute inset-0 bg-slate-950/70 backdrop-blur-sm z-10 hidden flex items-center justify-center px-4"
+                 class="v6-spot-scrim absolute inset-0 z-10 hidden flex items-end justify-center"
                  onclick="if(event.target===this)tasksCloseSpotPanel()">
 
                 <!-- Flip container — same geometry as #mapDetailTrayHUD -->
-                <div id="tspFlipContainer"
-                     class="flip-perspective-container bg-transparent w-full h-[480px] pointer-events-auto">
-                    <div class="flip-card-inner-rotator w-full h-full">
-
-                        <!-- ── FRONT FACE ── (mirrors map tray front) -->
-                        <div class="flip-card-front-face w-full h-full bg-slate-900 border border-slate-800 p-5 rounded-3xl shadow-2xl flex flex-col justify-between overflow-hidden">
-
-                            <!-- Top row: badges + name + X -->
-                            <div class="flex justify-between items-start gap-2 shrink-0">
-                                <div class="min-w-0 overflow-hidden">
-                                    <div class="flex items-center gap-1.5 flex-wrap">
-                                        <span id="tspCityBadge"
-                                              class="inline-flex items-center gap-1.5 text-[9px] px-2 py-1 rounded-lg bg-slate-950 text-slate-400 font-bold border border-slate-800">Global</span>
-                                        <span id="tspBookedBadge"
-                                              class="hidden text-[9px] uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 font-bold">Booked</span>
-                                    </div>
-                                    <h3 id="tspSpotTitle"
-                                        class="text-base font-black text-slate-200 mt-2 truncate">Spot Name</h3>
-                                </div>
-                                <div class="flex items-center gap-1.5 shrink-0">
-                                    <span id="tspWeatherBadge"
-                                          class="inline-flex items-center gap-1 text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-sky-500/10 text-sky-300">
-                                        <i class="fa-solid fa-cloud text-[10px] opacity-40"></i>
-                                    </span>
-                                    <span id="tspDistanceBadge"
-                                          class="text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-pink-500/10 text-pink-400">—</span>
-                                    <button onclick="tasksCloseSpotPanel()"
-                                            class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold">
-                                        <i class="fa-solid fa-xmark"></i>
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- Notes (scrollable middle) -->
-                            <div class="flex-1 my-3 bg-slate-950/40 border border-slate-900/60 p-3 rounded-xl overflow-hidden">
-                                <p id="tspSpotNotes"
-                                   class="text-xs text-slate-400 leading-relaxed overflow-y-auto subtle-scrollbar max-h-[220px] pr-1 select-none"></p>
-                            </div>
-
-                            <!-- Bottom actions -->
-                            <div class="flex flex-col gap-2 shrink-0">
-                                <div class="flex gap-2">
-                                    <a id="tspOpenReferenceBtn" href="about:blank" target="_blank" rel="noopener noreferrer"
-                                       class="flex-1 bg-gradient-to-r from-pink-600 to-purple-600 text-center text-xs font-bold py-3.5 rounded-xl text-white flex items-center justify-center shadow-lg">
-                                        Open Reference
-                                    </a>
-                                    <button id="tspActionBtn" onclick="tasksSpotPanelViewOnMap()"
-                                            class="px-4 bg-slate-950 border border-slate-800 text-slate-300 flex items-center justify-center rounded-xl text-xs font-bold h-12 whitespace-nowrap">
-                                        <i class="fa-solid fa-map mr-1.5 text-sm"></i> Directions
-                                    </button>
-                                </div>
-                                <div id="tspTicketRow" class="hidden">
-                                    <a id="tspTicketBtn" href="about:blank" target="_blank" rel="noopener noreferrer"
-                                       class="w-full bg-emerald-600 text-center text-xs font-bold py-2.5 rounded-xl text-white block">
-                                        View Ticket Details
-                                    </a>
-                                </div>
-                                <div class="flex gap-2 justify-end pt-3 border-t border-slate-800/60 mt-1 items-center">
-                                    <button id="tspFlipToBackBtn"
-                                            onclick="document.getElementById('tspFlipContainer').classList.add('flipped')"
-                                            class="text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto active:bg-sky-500/20">
-                                        <i class="fa-solid fa-circle-info mr-1"></i> Extra Info
-                                    </button>
-                                    <button id="tspDoneToggleBtn" onclick="tasksSpotPanelToggleDone()"
-                                            class="text-xs px-3 py-2 font-bold rounded-lg bg-slate-950 border border-slate-800 text-slate-300 active:bg-slate-800">
-                                        <i class="fa-solid fa-check mr-1"></i> Mark Done
-                                    </button>
-                                    <button id="tspStarToggleBtn" onclick="tasksSpotPanelToggleStar()"
-                                            class="text-xs px-3 py-2 font-black rounded-lg bg-slate-950 border border-slate-800 text-amber-400 active:bg-slate-800">
-                                        <i class="fa-solid fa-star mr-1"></i> Star
-                                    </button>
-                                </div>
-                            </div>
-
-                        </div><!-- end front face -->
-
-                        <!-- ── BACK FACE ── (mirrors map tray back / Extra Info) -->
-                        <div class="flip-card-back-face w-full h-full bg-slate-900 border border-slate-800 p-5 rounded-3xl shadow-2xl flex flex-col justify-between overflow-hidden">
-
-                            <!-- Header -->
-                            <div class="flex border-b border-slate-800/60 pb-2 shrink-0 items-center justify-between">
-                                <h4 class="text-xs font-black uppercase tracking-wider text-slate-300">Extra Info</h4>
-                                <button onclick="tasksCloseSpotPanel()"
-                                        class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold">
-                                    <i class="fa-solid fa-xmark"></i>
-                                </button>
-                            </div>
-
-                            <!-- Scrollable content -->
-                            <div class="flex-1 overflow-y-auto subtle-scrollbar space-y-4 pt-3 pr-0.5">
-                                <p id="tspBackLongDescription"
-                                   class="text-xs text-slate-300 bg-slate-950/50 p-3 rounded-xl border border-slate-100/10 leading-relaxed font-medium">
-                                    Loading logs...
-                                </p>
-                                <div class="space-y-1.5">
-                                    <span class="text-[9px] font-black tracking-widest text-slate-500 block">Schedule</span>
-                                    <div id="tspBackHoursGrid"
-                                         class="bg-slate-955/50 border border-slate-100/10 p-2.5 rounded-xl grid grid-cols-1 gap-1 font-mono text-[11px] text-slate-400"></div>
-                                </div>
-                                <div id="tspBackBookingWarningCard"
-                                     class="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl flex items-start gap-2.5 hidden">
-                                    <span class="text-base mt-0.5">
-                                        <i class="fa-solid fa-calendar-exclamation text-amber-500"></i>
-                                    </span>
-                                    <div class="space-y-0.5">
-                                        <h5 class="text-[10px] font-black text-amber-400 tracking-wide">Alert</h5>
-                                        <p id="tspBackBookingValueText"
-                                           class="text-xs text-slate-300 whitespace-pre-wrap font-medium"></p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Footer -->
-                            <div class="flex gap-2 justify-end pt-3 border-t border-slate-800/60 mt-1 items-center shrink-0">
-                                <button onclick="document.getElementById('tspFlipContainer').classList.remove('flipped')"
-                                        class="text-slate-400 bg-slate-950 border border-slate-800/80 px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto active:bg-slate-900">
-                                    <i class="fa-solid fa-arrow-left mr-1.5"></i> Back
-                                </button>
-                            </div>
-
-                        </div><!-- end back face -->
+                <div id="tspFlipContainer" class="v6-spot v6-spot-inline flip-perspective-container">
+                    <div class="flip-card-inner-rotator">
+            <!-- ── FRONT: overview ── -->
+            <div class="flip-card-front-face v6-spot-face">
+                <div class="v6-spot-head">
+                    <div class="v6-spot-head-main">
+                        <div class="v6-spot-meta"><span id="tspCityBadge">Global</span><span id="tspBookedBadge" class="hidden v6-tag-ok">Booked</span></div>
+                        <h3 id="tspSpotTitle" class="v6-spot-title">Spot name</h3>
+                    </div>
+                    <button class="v6-x" onclick="tasksCloseSpotPanel()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="v6-spot-facts">
+                    <span id="tspWeatherBadge" class="v6-fact"><i class="fa-solid fa-cloud"></i></span>
+                    <span id="tspDistanceBadge" class="v6-fact">—</span>
+                </div>
+                <div class="v6-spot-notes"><p id="tspSpotNotes"></p></div>
+                <div class="v6-spot-actions">
+                    <button id="tspActionBtn" onclick="tasksSpotPanelViewOnMap()" class="v6-spot-primary"><i class="fa-solid fa-diamond-turn-right"></i> Directions</button>
+                    <a id="tspOpenReferenceBtn" href="about:blank" target="_blank" rel="noopener noreferrer" class="v6-spot-secondary"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open link</a>
+                </div>
+                <div id="tspTicketRow" class="hidden">
+                    <a id="tspTicketBtn" href="about:blank" target="_blank" rel="noopener noreferrer" class="v6-spot-ticket"><i class="fa-solid fa-ticket"></i> Tickets and booking</a>
+                </div>
+                <div class="v6-spot-bar">
+                    <button id="tspStarToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-star"></i> Star</button>
+                    <button id="tspDoneToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-check"></i> Mark done</button>
+                    <button id="tspFlipToBackBtn" class="v6-spot-tool v6-spot-more" onclick="document.getElementById('tspFlipContainer').classList.add('flipped')">Details <i class="fa-solid fa-chevron-right"></i></button>
+                </div>
+            </div>
+            <!-- ── BACK: details ── -->
+            <div class="flip-card-back-face v6-spot-face">
+                <div class="v6-spot-head v6-spot-head-back">
+                    <button onclick="document.getElementById('tspFlipContainer').classList.remove('flipped')" class="v6-x" aria-label="Back to overview"><i class="fa-solid fa-arrow-left"></i></button>
+                    <h3 class="v6-spot-title" style="flex:1">Details</h3>
+                    <button class="v6-x" onclick="tasksCloseSpotPanel()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="v6-spot-back-body">
+                    <div class="v6-gl">About</div>
+                    <p id="tspBackLongDescription" class="v6-spot-about">Loading…</p>
+                    <div id="tspBackBookingWarningCard" class="hidden">
+                        <div class="v6-gl">Booking</div>
+                        <div class="v6-grp"><div class="v6-row"><i class="fa-solid fa-ticket v6-row-ico" style="color:var(--v6-warn)" aria-hidden="true"></i><p id="tspBackBookingValueText" class="v6-row-sub" style="color:var(--v6-text-2);font-size:13.5px"></p></div></div>
+                    </div>
+                    <div class="v6-gl">Opening hours</div>
+                    <div id="tspBackHoursGrid" class="v6-grp v6-hours-list"></div>
+                </div>
+            </div>
 
                     </div><!-- end flip-card-inner-rotator -->
                 </div><!-- end tspFlipContainer -->
@@ -1609,147 +1648,70 @@
         </div>
     </div>
 
-    <div id="settingsDrawer" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[999] hidden flex justify-end">
-        <div id="settingsDrawerContentBody" class="w-72 bg-slate-900 h-full border-l border-slate-800 p-6 flex flex-col justify-between shadow-2xl overflow-y-auto no-scrollbar pb-24">
-            <div class="space-y-6">
-                <div class="flex justify-between items-center pb-3 border-b border-slate-800">
-                    <h3 class="text-sm font-black text-slate-200 uppercase tracking-wider">Settings</h3>
-                    <button onclick="toggleSettingsMenu(false)" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
+    <div id="settingsDrawer" class="v6-drawer fixed inset-0 z-[999] hidden flex">
+        <div id="settingsDrawerContentBody" class="v6-sheet-body" role="dialog" aria-label="Settings">
+            <div class="v6-sh-head">
+                <h3>Settings</h3>
+                <button class="v6-x" onclick="toggleSettingsMenu(false)" aria-label="Close settings"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div class="v6-gl">Map</div>
+            <div class="v6-grp">
+                <div class="v6-row">
+                    <i class="fa-solid fa-cloud-sun v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Weather on map</div><div class="v6-row-sub">Temperature in the map pill</div></div>
+                    <button id="settingsWeatherToggle" onclick="settingsToggleWeatherCapsule()" class="cd-toggle-track cd-toggle-settings-on" aria-pressed="true" aria-label="Show weather on map"><span class="cd-toggle-knob"></span></button>
                 </div>
-                <!-- ── Map Display ──────────────────────────────────────────────── -->
-                <div class="space-y-2">
-                    <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                        Map Display
-                    </label>
-                    <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-3 space-y-3">
-                        <div class="flex items-center justify-between gap-3">
-                            <div class="min-w-0">
-                                <div class="text-[11.5px] font-bold text-slate-300 leading-tight">
-                                    Show Weather On Map
-                                </div>
-                                <div class="text-[9.5px] text-slate-500 mt-0.5 leading-relaxed">
-                                    Weather info on map HUD
-                                </div>
-                            </div>
-                            <button id="settingsWeatherToggle"
-                                    onclick="settingsToggleWeatherCapsule()"
-                                    class="cd-toggle-track cd-toggle-settings-on"
-                                    aria-pressed="true">
-                                <span class="cd-toggle-knob"></span>
-                            </button>
-                        </div>
-                        <div class="border-t border-slate-800/60"></div>
-                        <div class="flex items-center justify-between gap-3">
-                            <div class="min-w-0">
-                                <div class="text-[11.5px] font-bold text-slate-300 leading-tight">
-                                    Show Currency On Map
-                                </div>
-                                <div class="text-[9.5px] text-slate-500 mt-0.5 leading-relaxed">
-                                    Currency capsule in the map HUD
-                                </div>
-                            </div>
-                            <button id="settingsCurrencyToggle"
-                                    onclick="settingsToggleCurrencyCapsule()"
-                                    class="cd-toggle-track cd-toggle-settings-on"
-                                    aria-pressed="true">
-                                <span class="cd-toggle-knob"></span>
-                            </button>
-                        </div>
-                        <div class="border-t border-slate-800/60"></div>
-                        <!-- Map tile provider: Stadia (default) / CARTO -->
-                        <div class="space-y-1.5">
-                            <div class="text-[11.5px] font-bold text-slate-300 leading-tight">Map Tiles</div>
-                            <div class="flex rounded-lg overflow-hidden border border-slate-800">
-                                <button id="tileProvBtn-stadia" onclick="setMapTileProvider('stadia')"
-                                    class="flex-1 py-1.5 text-[10px] font-bold text-white bg-blue-600/80 transition-colors">Stadia</button>
-                                <button id="tileProvBtn-carto" onclick="setMapTileProvider('carto')"
-                                    class="flex-1 py-1.5 text-[10px] font-bold text-slate-400 bg-slate-900 transition-colors">CARTO</button>
-                            </div>
-                            <div id="tileProvHint" class="text-[9.5px] text-slate-500 leading-relaxed">Dark, Light &amp; Terrain styles. Satellite always uses Esri.</div>
+                <div class="v6-row">
+                    <i class="fa-solid fa-coins v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Currency on map</div><div class="v6-row-sub">Exchange rate in the map pill</div></div>
+                    <button id="settingsCurrencyToggle" onclick="settingsToggleCurrencyCapsule()" class="cd-toggle-track cd-toggle-settings-on" aria-pressed="true" aria-label="Show currency on map"><span class="cd-toggle-knob"></span></button>
+                </div>
+                <div class="v6-row v6-row-stack">
+                    <div class="v6-row-top">
+                        <i class="fa-solid fa-map v6-row-ico" aria-hidden="true"></i>
+                        <div class="v6-row-main"><div class="v6-row-title">Map tiles</div></div>
+                    </div>
+                    <div class="v6-seg" role="group" aria-label="Map tile provider">
+                        <button id="tileProvBtn-stadia" class="v6-seg-btn is-on" onclick="setMapTileProvider('stadia')">Stadia</button>
+                        <button id="tileProvBtn-carto" class="v6-seg-btn" onclick="setMapTileProvider('carto')">CARTO</button>
+                    </div>
+                    <div id="tileProvHint" class="v6-row-sub">Dark, Light and Terrain styles. Satellite always uses Esri.</div>
+                </div>
+            </div>
+
+            <div class="v6-gl">Data</div>
+            <div class="v6-grp">
+                <button class="v6-row" onclick="v6Sync()">
+                    <i class="fa-solid fa-arrows-rotate v6-row-ico" id="v6SetSyncIco" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Sync now</div><div class="v6-row-sub" id="v6SetSyncText">Get the latest spots from the sheet</div></div>
+                </button>
+                <div class="v6-row">
+                    <i class="fa-solid fa-circle-info v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main">
+                        <div class="v6-row-title">About</div>
+                        <div id="deviceMetaText" class="v6-row-sub">
+                            <span id="meta-version">Version: Loading...</span> · <span id="meta-id">Device ID: Loading...</span>
+                            <div id="meta-hardware">Specs: Detecting...</div>
                         </div>
                     </div>
                 </div>
-                <hr class="border-slate-800">
-                <!-- ── Route Planner ─────────────────────────────────────────── -->
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                            Route Planner
-                        </label>
-                        <!-- Sweeper: clears all route planner inputs -->
-                        <button onclick="rteClearInputs()" title="Clear inputs"
-                            class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700 text-slate-500 flex items-center justify-center hover:bg-slate-700 hover:text-slate-300 active:scale-90 transition-all">
-                            <i class="fa-solid fa-broom text-[9px]"></i>
-                        </button>
-                    </div>
-                    <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-3 space-y-2.5">
-                        <!-- Input mode: Maps Link vs raw Coordinates -->
-                        <div class="flex rounded-lg overflow-hidden border border-slate-800">
-                            <button id="rteLinkTabBtn" onclick="rteSetInputTab('link')"
-                                class="flex-1 py-1.5 text-[10px] font-bold text-white bg-blue-600/80 transition-colors">
-                                <i class="fa-solid fa-link text-[8px] mr-1"></i>Maps Link
-                            </button>
-                            <button id="rteCoordsTabBtn" onclick="rteSetInputTab('coords')"
-                                class="flex-1 py-1.5 text-[10px] font-bold text-slate-400 bg-slate-900 transition-colors">
-                                <i class="fa-solid fa-map-pin text-[8px] mr-1"></i>Coordinates
-                            </button>
-                        </div>
-                        <!-- Google Maps link textarea -->
-                        <div id="rteLinkInputWrap">
-                            <textarea id="rteLinkInput" rows="2"
-                                placeholder="Paste a Google Maps link…"
-                                oninput="rteOnInputChange()"
-                                class="w-full bg-slate-900 border border-slate-700/60 rounded-lg text-[10px] text-slate-200 placeholder-slate-600 px-2.5 py-2 resize-none focus:outline-none focus:border-blue-500/60 leading-relaxed"></textarea>
-                            <p class="text-[9px] text-slate-600 mt-1 leading-relaxed">Use a full <em>google.com/maps/dir/…</em> link</p>
-                        </div>
-                        <!-- Manual lat/lon inputs (hidden by default) -->
-                        <div id="rteCoordsInputWrap" class="hidden space-y-1.5">
-                            <input id="rteStartInput" type="text" placeholder="Start: 51.5074, -0.1278"
-                                oninput="rteOnInputChange()"
-                                class="w-full bg-slate-900 border border-slate-700/60 rounded-lg text-[10px] text-slate-200 placeholder-slate-600 px-2.5 py-2 focus:outline-none focus:border-blue-500/60">
-                            <input id="rteEndInput" type="text" placeholder="End: 51.5033, -0.0749"
-                                oninput="rteOnInputChange()"
-                                class="w-full bg-slate-900 border border-slate-700/60 rounded-lg text-[10px] text-slate-200 placeholder-slate-600 px-2.5 py-2 focus:outline-none focus:border-blue-500/60">
-                            <p class="text-[9px] text-slate-600 leading-relaxed">Decimal <em>(51.50, -0.12)</em> or DMS <em>(51°30'02"N)</em></p>
-                        </div>
-                        <!-- Travel mode: Car (default) / On Foot -->
-                        <div class="flex gap-2">
-                            <button id="rteModeCarBtn" onclick="rteSelectMode('car')"
-                                class="flex-1 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1.5 bg-blue-600 text-white border border-blue-500/50 active:scale-95 transition-all">
-                                <i class="fa-solid fa-car text-[9px]"></i>Car
-                            </button>
-                            <button id="rteModeFootBtn" onclick="rteSelectMode('foot')"
-                                class="flex-1 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1.5 bg-slate-900 text-slate-400 border border-slate-700 active:scale-95 transition-all">
-                                <i class="fa-solid fa-person-walking text-[9px]"></i>On Foot
-                            </button>
-                        </div>
-                        <!-- Status feedback (parsing / routing / errors) -->
-                        <div id="rteStatus" class="hidden text-[9px] text-center leading-relaxed"></div>
-                        <!-- Show Route -->
-                        <button id="rteShowBtn" onclick="rteShowRoute()" disabled
-                            class="w-full py-2 bg-blue-600/30 border border-blue-500/20 text-slate-500 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center justify-center gap-2 active:scale-95 transition-all">
-                            <i class="fa-solid fa-route"></i>Show Route
-                        </button>
-                        <!-- Clear Route (only visible when a route is drawn) -->
-                        <button id="rteClearBtnSettings" onclick="sgClearRoute()"
-                            class="hidden w-full py-2 bg-slate-800 border border-slate-700 text-slate-400 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center justify-center gap-2 hover:bg-slate-700 active:scale-95 transition-all">
-                            <i class="fa-solid fa-xmark"></i>Clear Route
-                        </button>
-                    </div>
-                </div>
-                <hr class="border-slate-800">
-                <div class="space-y-2">
-                    <button onclick="triggerClearItineraryData()" class="w-full py-3 bg-red-500/10 border border-red-500/30 text-red-400 text-[11px] font-black uppercase tracking-widest rounded-xl hover:bg-red-500/20 active:scale-95 transition-all flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-trash-can"></i> Clear Itinerary
-                    </button>
-                    <button onclick="triggerSecureServerHistoryPurgeVault()" class="w-full py-3 bg-red-500/10 border border-red-500/30 text-red-400 text-[11px] font-black uppercase tracking-widest rounded-xl hover:bg-red-500/20 active:scale-95 transition-all flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-server"></i> Delete Online History
-                    </button>
-                    <button onclick="clearDeviceSessionAndLogout()" class="w-full py-3 bg-red-500/10 border border-red-500/30 text-red-400 text-[11px] font-black uppercase tracking-widest rounded-xl hover:bg-red-500/20 active:scale-95 transition-all flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-right-from-bracket"></i> Log Out
-                    </button>
-                    
-                    <div id="tileCacheLoaderProgressHUDBox" class="hidden w-full p-3 bg-slate-950 rounded-xl border border-slate-800 flex flex-col gap-1.5 text-[10px] font-bold mt-3">
+            </div>
+
+            <div class="v6-gl">Danger zone</div>
+            <div class="v6-grp">
+                <button class="v6-row v6-danger" onclick="triggerClearItineraryData()">
+                    <i class="fa-solid fa-calendar-xmark v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Clear itinerary</div><div class="v6-row-sub">Removes all saved itineraries on this device</div></div>
+                </button>
+                <button class="v6-row v6-danger" onclick="triggerSecureServerHistoryPurgeVault()">
+                    <i class="fa-solid fa-lock v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Delete online history</div><div class="v6-row-sub">Admin password required</div></div>
+                </button>
+            </div>
+
+            <div class="hidden" aria-hidden="true">
+                <div id="tileCacheLoaderProgressHUDBox" class="hidden w-full p-3 bg-slate-950 rounded-xl border border-slate-800 flex flex-col gap-1.5 text-[10px] font-bold mt-3">
                         <div class="flex justify-between items-center text-slate-400">
                             <span id="tileCacheHUDLabelText" class="truncate max-w-[75%]">Analyzing locations...</span>
                             <span id="tileCacheHUDPercentageText" class="font-mono text-pink-500">0%</span>
@@ -1758,12 +1720,6 @@
                             <div id="tileCacheHUDProgressBarFill" class="w-0 h-full bg-gradient-to-r from-pink-500 to-purple-500 transition-all duration-300"></div>
                         </div>
                     </div>
-                </div>
-            </div>
-            <div id="deviceMetaText" class="text-[9px] text-center text-slate-500 font-mono space-y-0.5">
-                <div id="meta-version" class="text-[9px] font-bold">Version: Loading...</div>
-                <div id="meta-id">Device ID: Loading...</div>
-                <div id="meta-hardware" class="text-[8px]">Specs: Detecting...</div>
             </div>
         </div>
     </div>
@@ -1777,7 +1733,7 @@
             <div id="sConfirmTopBar" class="h-0.5 w-full bg-gradient-to-r from-pink-500 to-violet-500"></div>
             <div class="p-5 pt-4">
                 <!-- X close — returns user to settings drawer -->
-                <button onclick="cancelSettingsConfirmModal()" class="absolute top-3.5 right-3.5 w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold z-10"><i class="fa-solid fa-xmark"></i></button>
+                <button onclick="cancelSettingsConfirmModal()" class="v6-modal-x absolute top-3.5 right-3.5 w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold z-10"><i class="fa-solid fa-xmark"></i></button>
                 <!-- Icon + content -->
                 <div class="flex flex-col items-center text-center gap-2 mt-3 mb-5 px-2">
                     <div class="flex justify-center mb-1">
@@ -1790,6 +1746,7 @@
                 </div>
                 <!-- Primary action — centered at bottom -->
                 <button id="sConfirmActionBtn" onclick="executeSettingsConfirmAction()" class="w-full py-3 font-black text-xs uppercase tracking-wider rounded-xl text-white active:scale-95 transition-transform shadow-lg"></button>
+                <button class="v6-btn v6-btn-ghost v6-btn-block" onclick="cancelSettingsConfirmModal()">Cancel</button>
             </div>
         </div>
     </div>
@@ -1801,16 +1758,16 @@
         <div class="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl relative overflow-hidden">
             <div class="h-0.5 w-full bg-gradient-to-r from-red-600 to-rose-500"></div>
             <div class="p-5 pt-4">
-                <button onclick="cancelSettingsPurgeModal()" class="absolute top-3.5 right-3.5 w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold z-10"><i class="fa-solid fa-xmark"></i></button>
+                <button onclick="cancelSettingsPurgeModal()" class="v6-modal-x absolute top-3.5 right-3.5 w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold z-10"><i class="fa-solid fa-xmark"></i></button>
                 <div class="flex flex-col items-center text-center gap-2 mt-3 mb-4 px-2">
                     <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl bg-red-500/10 mb-1">
                         <i class="fa-solid fa-shield-halved text-red-400"></i>
                     </div>
-                    <h3 class="text-sm font-black text-slate-200 uppercase tracking-wider leading-tight">Confirm Security Protocol</h3>
-                    <p class="text-xs text-slate-400 leading-relaxed font-medium">Enter the admin password to clear logs.</p>
+                    <h3 class="text-sm font-black text-slate-200 uppercase tracking-wider leading-tight">Admin password</h3>
+                    <p class="text-xs text-slate-400 leading-relaxed font-medium">Deleting online history can't be undone. Enter the admin password to continue.</p>
                 </div>
                 <!-- Password input -->
-                <input type="password" id="purgePasswordInput" placeholder="Admin password..." autocomplete="off"
+                <input type="password" id="purgePasswordInput" placeholder="Admin password" autocomplete="off"
                     class="w-full bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-xs text-slate-200 focus:outline-none focus:border-red-500/50 placeholder-slate-600 mb-2">
                 <!-- Inline error -->
                 <div id="purgePasswordError" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-red-400/80 pl-0.5 mb-3">
@@ -1819,8 +1776,9 @@
                 </div>
                 <!-- Primary action -->
                 <button id="sPurgeActionBtn" onclick="executePurgeWithPassword()" class="w-full mt-1 py-3 bg-gradient-to-r from-red-600 to-rose-600 font-black text-xs uppercase tracking-wider rounded-xl text-white active:scale-95 transition-transform shadow-lg shadow-red-600/20">
-                    <i class="fa-solid fa-server mr-1.5"></i>Clear Cloud Logs
+                    <i class="fa-solid fa-server mr-1.5"></i>Delete online history
                 </button>
+                <button class="v6-btn v6-btn-ghost v6-btn-block" onclick="cancelSettingsPurgeModal()">Cancel</button>
             </div>
         </div>
     </div>
@@ -1842,43 +1800,38 @@
                     <p id="sResultBody" class="text-xs text-slate-400 leading-relaxed font-medium"></p>
                 </div>
                 <!-- Got It — centered at bottom -->
-                <button onclick="closeSettingsResultModal()" class="w-full py-3 bg-gradient-to-r from-pink-600 to-violet-600 font-black text-xs uppercase tracking-wider rounded-xl text-white active:scale-95 transition-transform shadow-lg shadow-pink-600/20">
-                    Got It
+                <button onclick="closeSettingsResultModal()" id="sResultOkBtn" class="w-full py-3 bg-gradient-to-r from-pink-600 to-violet-600 font-black text-xs uppercase tracking-wider rounded-xl text-white active:scale-95 transition-transform shadow-lg shadow-pink-600/20">
+                    OK
                 </button>
             </div>
         </div>
     </div>
 
-    <div id="userModal" class="fixed inset-0 bg-slate-950 z-[9999] flex flex-col justify-center items-center p-6 hidden">
-        <div class="text-center w-full max-w-xs space-y-6">
-            <div class="text-6xl filter drop-shadow-[0_0_15px_rgba(244,63,94,0.2)]"><i class="fa-solid fa-earth-americas text-pink-500"></i></div>
-            <div class="space-y-1">
-                <h2 class="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-pink-400 to-violet-400">Save2Go</h2>
-                <p class="text-xs text-slate-400 font-semibold tracking-wide">Who is holding the map right now?</p>
+    <div id="userModal" class="v6-landing fixed inset-0 z-[9999] hidden" role="dialog" aria-label="Choose your profile">
+        <div class="v6-landing-inner">
+            <div class="v6-landing-brand">
+                <img src="save2go_app_icon_192x192.png" alt="" class="v6-launch-mark" width="64" height="64">
+                <h2>Save2Go</h2>
+                <p>Your saved spots, trips and plans on one map.</p>
             </div>
-            
-            <div class="space-y-3 pt-2 text-left">
-                <div id="loginDropdownContainer">
-                    <select id="user-dropdown-select" onchange="handleLandingDropdownChange()" class="w-full bg-slate-900 p-3 rounded-xl border border-slate-800 text-slate-200 font-medium text-xs focus:outline-none block appearance-none h-12 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%239cbdca%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5%201.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E')] bg-[length:10px_auto] bg-[right_16px_center] bg-no-repeat pr-10"></select>
-                </div>
-                <div id="loginDividerLine" class="relative flex items-center justify-center my-2">
-                    <div class="w-full h-px bg-slate-800"></div>
-                    <span class="absolute px-2 bg-slate-950 text-[10px] text-slate-600 font-bold uppercase">Or Register New</span>
-                </div>
-                <div class="space-y-1.5">
-                    <input type="text" id="customUsernameInput" oninput="validateLandingRegisterInput()" placeholder="Enter your name" class="w-full bg-slate-900 p-3 rounded-xl border border-slate-800 text-slate-200 placeholder-slate-600 text-xs focus:outline-none">
-                    <div id="landingRegisterMinCharWarning" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-amber-400/75 pl-0.5">
-                        <i class="fa-solid fa-triangle-exclamation text-[9px]"></i>
-                        <span>Minimum 3 characters required</span>
-                    </div>
-                    <div id="landingRegisterNameTakenWarning" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-red-400/80 pl-0.5">
-                        <i class="fa-solid fa-circle-xmark text-[9px]"></i>
-                        <span>Name not available</span>
-                    </div>
-                </div>
-                <button onclick="handleInitialLoginSubmit()" id="beginSessionBtn" disabled class="w-full bg-gradient-to-r from-emerald-600 to-teal-600 text-center font-black py-3.5 rounded-xl text-white text-xs uppercase tracking-wider opacity-40 cursor-not-allowed transition-all duration-200">
-                    Begin
-                </button>
+
+            <div id="loginDropdownContainer" class="v6-landing-section">
+                <div class="v6-gl">Continue as</div>
+                <div id="v6LandingProfiles" class="v6-grp" role="list"></div>
+                <!-- Legacy select kept for aap.js (_fillUserDropdowns / handleInitialLoginSubmit) -->
+                <select id="user-dropdown-select" onchange="handleLandingDropdownChange()" class="hidden" aria-hidden="true" tabindex="-1"></select>
+            </div>
+
+            <div id="loginDividerLine" class="v6-landing-or"><span>or</span></div>
+
+            <div class="v6-landing-section">
+                <div class="v6-gl">New here? Create a profile</div>
+                <input type="text" id="customUsernameInput" oninput="validateLandingRegisterInput()" placeholder="Your name"
+                       autocomplete="given-name" enterkeyhint="go" class="v6-input" aria-label="Your name"
+                       onkeydown="if(event.key==='Enter' && !document.getElementById('beginSessionBtn').disabled) handleInitialLoginSubmit()">
+                <div id="landingRegisterMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 3 characters</span></div>
+                <div id="landingRegisterNameTakenWarning" class="hidden v6-field-msg v6-bad"><i class="fa-solid fa-circle-xmark"></i><span>That name is taken. Pick it above or try another.</span></div>
+                <button onclick="handleInitialLoginSubmit()" id="beginSessionBtn" disabled class="v6-btn v6-btn-primary v6-btn-block opacity-40 cursor-not-allowed">Create profile</button>
             </div>
         </div>
     </div>
@@ -2463,62 +2416,26 @@
             </div>
 
             <!-- Header -->
-            <div class="px-4 pb-3 pt-1 flex justify-between items-start">
-                <div class="flex-1 min-w-0 pr-3">
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.28em] text-sky-400/60 mb-1">
-                        Weather Condition
+            <div class="v6-wx-head">
+                <div class="v6-wx-head-main">
+                    <div class="v6-place"><i class="fa-solid fa-location-dot" aria-hidden="true"></i><span id="wdPlaceSource">Near you</span> · <span id="wdCity">…</span></div>
+                    <div class="v6-wx-now">
+                        <span id="wdTempHero" class="v6-wx-temp">—°</span>
+                        <span id="wdCondition" class="v6-wx-cond"><span>Syncing…</span></span>
                     </div>
-                    <div class="flex items-baseline gap-2.5">
-                        <div id="wdCity"
-                             class="text-[22px] font-black text-white leading-tight tracking-tight truncate">
-                            …
-                        </div>
-                        <div id="wdTempHero" class="shrink-0 text-[18px] font-black text-sky-300 leading-tight">
-                            —°
-                        </div>
-                    </div>
-                    <div id="wdCondition"
-                         class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5">
-                        <span class="text-slate-500 text-[10px] italic">Syncing...</span>
-                    </div>
-                    <div id="wdFeelsLine" class="text-[9.5px] text-slate-500 mt-0.5 hidden">
-                        Feels Like <span id="wdFeelsVal" class="font-bold text-slate-400">—°</span>
-                    </div>
-                    <!-- Sync status -->
-                    <div id="wdSyncStatus"
-                         class="flex items-center gap-1 mt-1 text-[9px] font-bold text-slate-600">
-                        <i class="fa-solid fa-rotate fa-spin text-[8px] text-sky-500/60"></i>
-                        <span>Syncing...</span>
+                    <div class="v6-wx-meta">
+                        <span id="wdFeelsLine" class="hidden">Feels like <span id="wdFeelsVal">—°</span> · </span>
+                        <span id="wdSyncStatus"><span>Syncing…</span></span>
                     </div>
                 </div>
-                <button onclick="closeWeatherDrawer()"
-                        class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 mt-0.5 shrink-0 active:bg-red-950/70 transition-colors"
-                        style="-webkit-tap-highlight-color:transparent;">
-                    <i class="fa-solid fa-xmark text-[11px] pointer-events-none"></i>
-                </button>
+                <button class="v6-x" onclick="closeWeatherDrawer()" aria-label="Close weather"><i class="fa-solid fa-xmark"></i></button>
             </div>
 
             <!-- Tab switcher -->
-            <div class="px-4 pb-2.5 border-b border-slate-800/50">
-                <div class="flex gap-1 bg-slate-800/50 rounded-xl p-1">
-                    <button id="wdTabWeather"
-                            onclick="switchWeatherTab('weather')"
-                            class="flex-1 flex items-center justify-center gap-1.5 rounded-lg px-3 py-2
-                                   text-[10px] font-black uppercase tracking-widest transition-all duration-200
-                                   wd-tab-active-wx"
-                            style="-webkit-tap-highlight-color:transparent;">
-                        <i class="fa-solid fa-cloud-sun text-[9px] pointer-events-none"></i>
-                        <span class="pointer-events-none">Weather</span>
-                    </button>
-                    <button id="wdTabStargazing"
-                            onclick="switchWeatherTab('stargazing')"
-                            class="flex-1 flex items-center justify-center gap-1.5 rounded-lg px-3 py-2
-                                   text-[10px] font-black uppercase tracking-widest transition-all duration-200
-                                   wd-tab-inactive"
-                            style="-webkit-tap-highlight-color:transparent;">
-                        <i class="fa-solid fa-star text-[9px] pointer-events-none"></i>
-                        <span class="pointer-events-none">Stargazing</span>
-                    </button>
+            <div class="v6-wx-tabs">
+                <div class="v6-seg" role="tablist" aria-label="Weather view">
+                    <button id="wdTabWeather" onclick="switchWeatherTab('weather')" class="v6-seg-btn wd-tab-active-wx" role="tab">Today</button>
+                    <button id="wdTabStargazing" onclick="switchWeatherTab('stargazing')" class="v6-seg-btn wd-tab-inactive" role="tab">Tonight's sky</button>
                 </div>
             </div>
 
@@ -2540,163 +2457,49 @@
 
         <!-- ── Main content (hidden until data arrives) ───────────────────── -->
         <!-- pb-28 (112px) ensures the forecast strip clears the fixed bottom nav bar -->
-        <div id="wdContent" class="hidden px-4 pb-28 space-y-5 pt-4">
+        <div id="wdContent" class="hidden v6-wx-body">
 
-            <!-- Section 1 · Health Hub -->
-            <div>
-                <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                    Health Hub
+            <div class="v6-gl">Next hours</div>
+            <div id="wdForecastStrip" class="wd-forecast-strip v6-hours"></div>
+
+            <div class="v6-gl">Conditions</div>
+            <div class="v6-grp">
+                <div class="v6-row">
+                    <i class="fa-solid fa-wind v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Air quality</div></div>
+                    <div class="v6-row-val"><span id="wdAqiValue" class="v6-num">—</span> <span id="wdAqiLabel" class="v6-val-tag">—</span></div>
                 </div>
-                <div class="grid grid-cols-2 gap-2.5">
-
-                    <!-- AQI card -->
-                    <div class="bg-slate-900/70 border border-sky-500/20 rounded-2xl p-3.5">
-                        <div class="flex items-center gap-1.5 mb-2">
-                            <i class="fa-solid fa-wind text-sky-400 text-[10px]"></i>
-                            <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                Air Quality
-                            </span>
-                        </div>
-                        <div id="wdAqiValue"
-                             class="text-[26px] font-black leading-none text-sky-300">—</div>
-                        <div id="wdAqiLabel"
-                             class="text-[10px] font-bold text-sky-400/70 mt-1">—</div>
-                    </div>
-
-                    <!-- UV card -->
-                    <div class="bg-slate-900/70 border border-amber-500/20 rounded-2xl p-3.5">
-                        <div class="flex items-center gap-1.5 mb-2">
-                            <i class="fa-solid fa-sun text-amber-400 text-[10px]"></i>
-                            <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                UV Index
-                            </span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <div id="wdUvValue"
-                                 class="text-[26px] font-black leading-none text-amber-300">—</div>
-                            <div id="wdUvPulse"
-                                 class="hidden w-2.5 h-2.5 rounded-full bg-amber-400"></div>
-                        </div>
-                        <div id="wdUvLabel"
-                             class="text-[10px] font-bold text-amber-400/70 mt-1">—</div>
-                        <div id="wdUvAdvice"
-                             class="text-[9px] text-slate-500 mt-0.5 leading-snug">—</div>
-                    </div>
+                <div class="v6-row">
+                    <i class="fa-solid fa-sun v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">UV index</div><div id="wdUvAdvice" class="v6-row-sub">—</div></div>
+                    <div class="v6-row-val"><span id="wdUvValue" class="v6-num">—</span> <span id="wdUvLabel" class="v6-val-tag">—</span><span id="wdUvPulse" class="hidden"></span></div>
                 </div>
             </div>
 
-            <!-- Section 2 · Photographer's Grid -->
-            <div>
-                <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                    Photographer's Grid
+            <div class="v6-gl">Light</div>
+            <div class="v6-grp">
+                <div class="v6-row">
+                    <i class="fa-solid fa-sun v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Sunrise · sunset</div></div>
+                    <div class="v6-row-val"><span id="wdSunrise">—</span> · <span id="wdSunset">—</span></div>
                 </div>
-                <div class="grid grid-cols-2 gap-2.5">
-
-                    <!-- Golden Hour -->
-                    <div class="bg-slate-900/70 border border-amber-600/20 rounded-2xl p-3.5">
-                        <div class="flex items-center gap-1.5 mb-2">
-                            <i class="fa-solid fa-camera text-amber-500 text-[10px]"></i>
-                            <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                Golden Hour
-                            </span>
-                        </div>
-                        <div id="wdGoldenHour"
-                             class="text-[12px] font-black text-amber-300 leading-snug">—</div>
-                    </div>
-
-                    <!-- Blue Hour -->
-                    <div class="bg-slate-900/70 border border-indigo-500/20 rounded-2xl p-3.5">
-                        <div class="flex items-center gap-1.5 mb-2">
-                            <i class="fa-solid fa-camera text-indigo-400 text-[10px]"></i>
-                            <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                Blue Hour
-                            </span>
-                        </div>
-                        <div id="wdBlueHour"
-                             class="text-[12px] font-black text-indigo-300 leading-snug">—</div>
-                    </div>
+                <div class="v6-row">
+                    <i class="fa-solid fa-camera v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Golden hour</div><div class="v6-row-sub">Warm, soft light for photos</div></div>
+                    <div class="v6-row-val" id="wdGoldenHour">—</div>
+                </div>
+                <div class="v6-row">
+                    <i class="fa-solid fa-moon v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Blue hour</div><div class="v6-row-sub">Deep blue sky after sunset</div></div>
+                    <div class="v6-row-val" id="wdBlueHour">—</div>
                 </div>
             </div>
 
-            <!-- Section 3 · Solar Cycle -->
-            <div>
-                <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                    Solar Cycle
-                </div>
-                <div class="bg-slate-900/70 border border-slate-700/40 rounded-2xl px-4 py-3.5
-                            flex justify-around items-center">
-                    <!-- Sunrise -->
-                    <div class="flex flex-col items-center gap-1.5">
-                        <i class="fa-solid fa-sun text-orange-400 text-[18px]"></i>
-                        <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                            Sunrise
-                        </span>
-                        <span id="wdSunrise"
-                              class="text-[14px] font-black text-orange-300 tabular-nums">—</span>
-                    </div>
-                    <!-- Divider -->
-                    <div class="flex items-center gap-1 text-slate-700">
-                        <div class="w-4 h-px bg-slate-700/60"></div>
-                        <i class="fa-solid fa-circle text-[5px]"></i>
-                        <div class="w-4 h-px bg-slate-700/60"></div>
-                    </div>
-                    <!-- Sunset -->
-                    <div class="flex flex-col items-center gap-1.5">
-                        <i class="fa-solid fa-moon text-indigo-400 text-[18px]"></i>
-                        <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                            Sunset
-                        </span>
-                        <span id="wdSunset"
-                              class="text-[14px] font-black text-indigo-300 tabular-nums">—</span>
-                    </div>
-                </div>
+            <!-- "Don't show on map" lives in Settings now; kept hidden for JS -->
+            <div class="hidden" aria-hidden="true">
+                <button id="wdHideCapsuleToggle" class="cd-toggle-track" aria-pressed="false"><span class="cd-toggle-knob"></span></button>
+                <div id="wdHideCapsuleInfo"></div>
             </div>
-
-            <!-- Section 4 · Hourly Forecast -->
-            <div>
-                <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                    Hourly Forecast
-                </div>
-                <div id="wdForecastStrip"
-                     class="wd-forecast-strip flex gap-2.5 overflow-x-auto pb-0.5">
-                    <!-- forecast pills injected by JS -->
-                </div>
-            </div>
-
-            <!-- ── Divider ─────────────────────────────────────────────────── -->
-            <div class="border-t border-slate-800/60"></div>
-
-            <!-- ── Don't show on map toggle ──────────────────────────────── -->
-            <div class="bg-slate-900/70 border border-slate-700/40 rounded-2xl px-4 py-3.5">
-                <div class="flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <div class="text-[11.5px] font-black text-slate-300 leading-tight">
-                            Don't show on map
-                        </div>
-                        <div class="text-[9.5px] text-slate-500 mt-0.5 leading-relaxed">
-                            Hide weather capsule from the map screen
-                        </div>
-                    </div>
-                    <button id="wdHideCapsuleToggle"
-                            onclick="toggleWeatherHidePreference()"
-                            class="cd-toggle-track"
-                            aria-pressed="false">
-                        <span class="cd-toggle-knob"></span>
-                    </button>
-                </div>
-                <!-- Info banner — visible only when toggle is ON -->
-                <div id="wdHideCapsuleInfo"
-                     class="hidden mt-3 bg-amber-500/8 border border-amber-500/20 rounded-xl
-                            px-3 py-2.5 flex items-start gap-2">
-                    <i class="fa-solid fa-circle-info text-amber-400 text-[11px] mt-0.5 shrink-0
-                               pointer-events-none"></i>
-                    <p class="text-[10px] text-amber-200/70 leading-relaxed">
-                        Closing this drawer hides the weather from your map. Turn it on anytime in
-                        <span class="font-black text-amber-300">Settings</span>.
-                    </p>
-                </div>
-            </div>
-
         </div>
         </div>
         <!-- END WEATHER TAB PANEL -->
@@ -2715,16 +2518,10 @@
             </div>
 
             <!-- Main stargazing content -->
-            <div id="sgContent" class="hidden px-4 pb-28 pt-4 space-y-5 sg-panel-in">
+            <div id="sgContent" class="hidden v6-wx-body sg-panel-in">
 
-                <!-- Section 1 · Tonight's Seeing Score -->
-                <div>
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2.5 pl-0.5">
-                        Tonight's Seeing Score
-                    </div>
-                    <div class="bg-[#0d0a1a] border border-violet-500/20 rounded-2xl p-4 flex items-center gap-4">
-                        <!-- Gauge SVG (r=48, circumference≈301.6) -->
-                        <div class="relative flex-shrink-0" id="sgGaugeWrapper">
+            <div class="v6-grp v6-sky-score">
+                <div class="relative flex-shrink-0" id="sgGaugeWrapper">
                             <svg viewBox="0 0 120 120" width="108" height="108">
                                 <!-- Background track -->
                                 <circle cx="60" cy="60" r="48"
@@ -2762,230 +2559,65 @@
                                       letter-spacing="1.8"
                                       font-family="system-ui,ui-sans-serif,sans-serif">SEEING</text>
                             </svg>
-                        </div>
-                        <!-- Right side info -->
-                        <div class="flex-1 min-w-0">
-                            <div id="sgQualLabel"
-                                 class="text-[20px] font-black text-violet-300 leading-none">—</div>
-                            <div id="sgBestWindow"
-                                 class="text-[10px] text-slate-400 mt-2 leading-snug">—</div>
-                            <div class="flex items-center gap-1.5 mt-2.5">
-                                <i class="fa-solid fa-map-pin text-slate-600 text-[8px]"></i>
-                                <span id="sgBortleText"
-                                      class="text-[9px] text-slate-500 leading-snug">—</span>
-                            </div>
-                            <!-- Sub-score chips: Transparency + Seeing -->
-                            <div class="flex items-center gap-2 mt-2.5 flex-wrap">
-                                <span id="sgTransparencyScore"
-                                      class="text-[9px] font-black tabular-nums px-2 py-0.5 rounded-full"
-                                      style="background:rgba(139,92,246,0.10);border:1px solid rgba(139,92,246,0.18);color:#a78bfa;">
-                                    ☁ Transparency —
-                                </span>
-                                <span id="sgSeeingScore"
-                                      class="text-[9px] font-black tabular-nums px-2 py-0.5 rounded-full"
-                                      style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.18);color:#7dd3fc;">
-                                    ✦ Seeing —
-                                </span>
-                                <span id="sgCalibrationBadge"
-                                      class="hidden text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full"
-                                      style="background:rgba(52,211,153,0.10);border:1px solid rgba(52,211,153,0.20);color:#34d399;"
-                                      title="Score calibrated with 7Timer! ASTRO data">
-                                    7T✓
-                                </span>
-                            </div>
-                        </div>
+                    </div>
+                <div class="v6-sky-score-main">
+                    <div id="sgQualLabel" class="v6-sky-qual">—</div>
+                    <div id="sgBestWindow" class="v6-row-sub">—</div>
+                    <div class="v6-row-sub"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> <span id="sgBortleText">—</span></div>
+                    <div class="v6-sky-chips">
+                        <span id="sgTransparencyScore" class="v6-mini-chip">Transparency —</span>
+                        <span id="sgSeeingScore" class="v6-mini-chip">Seeing —</span>
+                        <span id="sgCalibrationBadge" class="hidden v6-mini-chip" title="Score calibrated with 7Timer! ASTRO data">7Timer ✓</span>
                     </div>
                 </div>
-
-                <!-- Section 2 · Moon -->
-                <div>
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                        Moon
-                    </div>
-                    <div class="bg-[#0d0a1a] border border-indigo-500/20 rounded-2xl p-3.5">
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-3">
-                                <div id="sgMoonEmoji" class="w-9 flex items-center justify-center select-none"></div>
-                                <div>
-                                    <div id="sgMoonName"
-                                         class="text-[13px] font-black text-indigo-300 leading-tight">—</div>
-                                    <div id="sgMoonIllum"
-                                         class="text-[10px] text-slate-400 mt-0.5">—% illuminated</div>
-                                </div>
-                            </div>
-                            <div class="flex flex-col items-end gap-1.5 text-[10px] text-slate-400">
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-[8.5px] text-slate-600 font-bold">RISES</span>
-                                    <span id="sgMoonrise">—</span>
-                                </div>
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-[8.5px] text-slate-600 font-bold">SETS</span>
-                                    <span id="sgMoonset">—</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div id="sgMoonImpact"
-                             class="mt-3 text-[9.5px] text-indigo-200/55 leading-relaxed
-                                    bg-indigo-500/5 rounded-xl px-3 py-2.5 border border-indigo-500/10">
-                            —
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 3 · Conditions grid -->
-                <div>
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                        Atmospheric Conditions
-                    </div>
-                    <div class="grid grid-cols-2 gap-2.5">
-
-                        <!-- Cloud cover -->
-                        <div class="bg-[#0d0a1a] border border-slate-700/30 rounded-2xl p-3.5">
-                            <div class="flex items-center gap-1.5 mb-2">
-                                <i class="fa-solid fa-cloud text-slate-400 text-[10px]"></i>
-                                <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                    Cloud Cover
-                                </span>
-                            </div>
-                            <div id="sgCloudVal" class="text-[24px] font-black text-slate-200 leading-none">—</div>
-                            <div id="sgCloudLabel" class="text-[9.5px] text-slate-500 mt-1 leading-snug">—</div>
-                        </div>
-
-                        <!-- Humidity / dew point -->
-                        <div class="bg-[#0d0a1a] border border-slate-700/30 rounded-2xl p-3.5">
-                            <div class="flex items-center gap-1.5 mb-2">
-                                <i class="fa-solid fa-droplet text-cyan-500/50 text-[10px]"></i>
-                                <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                    Humidity
-                                </span>
-                            </div>
-                            <div id="sgHumidVal" class="text-[24px] font-black text-slate-200 leading-none">—</div>
-                            <div id="sgHumidLabel" class="text-[9.5px] text-slate-500 mt-1 leading-snug">—</div>
-                        </div>
-
-                        <!-- Wind -->
-                        <div class="bg-[#0d0a1a] border border-slate-700/30 rounded-2xl p-3.5">
-                            <div class="flex items-center gap-1.5 mb-2">
-                                <i class="fa-solid fa-wind text-slate-400 text-[10px]"></i>
-                                <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                    Wind
-                                </span>
-                            </div>
-                            <div id="sgWindVal" class="text-[24px] font-black text-slate-200 leading-none">—</div>
-                            <div id="sgWindLabel" class="text-[9.5px] text-slate-500 mt-1 leading-snug">—</div>
-                        </div>
-
-                        <!-- Dew point spread -->
-                        <div class="bg-[#0d0a1a] border border-slate-700/30 rounded-2xl p-3.5">
-                            <div class="flex items-center gap-1.5 mb-2">
-                                <i class="fa-solid fa-temperature-low text-sky-500/50 text-[10px]"></i>
-                                <span class="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                    Dew Point
-                                </span>
-                            </div>
-                            <div id="sgDewVal" class="text-[24px] font-black text-slate-200 leading-none">—</div>
-                            <div id="sgDewLabel" class="text-[9.5px] text-slate-500 mt-1 leading-snug">—</div>
-                        </div>
-
-                    </div>
-                </div>
-
-                <!-- Section 4 · Hourly seeing forecast -->
-                <div>
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                        Hourly Seeing Forecast
-                    </div>
-                    <div id="sgHourlyStrip"
-                         class="wd-forecast-strip flex gap-2.5 overflow-x-auto pb-0.5">
-                        <!-- injected by JS -->
-                    </div>
-                </div>
-
-                <!-- Section 5 · Heatmap overlay toggle -->
-                <div>
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-2 pl-0.5">
-                        Map Overlay
-                    </div>
-                    <div class="bg-[#0d0a1a] border border-violet-500/20 rounded-2xl p-3.5 space-y-3">
-
-                        <!-- Toggle row -->
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-2.5">
-                                <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                                     style="background:rgba(139,92,246,0.14);border:1px solid rgba(139,92,246,0.25);">
-                                    <i class="fa-solid fa-layer-group text-violet-400 text-[10px]"></i>
-                                </div>
-                                <div>
-                                    <div class="text-[11px] font-black text-violet-200 leading-tight">Stargazing Heatmap</div>
-                                    <div class="text-[8.5px] text-slate-500 mt-0.5">Overlay cloud &amp; seeing on the map</div>
-                                </div>
-                            </div>
-                            <!-- Toggle switch -->
-                            <button id="sgHeatmapToggle"
-                                    onclick="sgToggleHeatmap()"
-                                    aria-label="Toggle stargazing heatmap"
-                                    class="relative w-10 h-[22px] rounded-full transition-colors duration-200 flex-shrink-0 focus:outline-none"
-                                    style="background:#1e1b2e;border:1px solid rgba(139,92,246,0.25);">
-                                <span id="sgHeatmapThumb"
-                                      class="absolute top-[3px] left-[3px] w-4 h-4 rounded-full transition-transform duration-200"
-                                      style="background:#4c1d95;box-shadow:0 0 0 1px rgba(139,92,246,0.4);"></span>
-                            </button>
-                        </div>
-
-                        <!-- Radius slider (hidden until toggle is on) -->
-                        <div id="sgHeatmapRadiusRow" class="hidden">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <span class="text-[8.5px] font-bold uppercase tracking-wider text-slate-500">Search Radius</span>
-                                <span id="sgHeatmapRadiusLabel" class="text-[9px] font-black text-violet-300">150 km</span>
-                            </div>
-                            <input id="sgHeatmapRadiusSlider"
-                                   type="range" min="25" max="600" step="25" value="150"
-                                   oninput="sgOnRadiusInput(this.value)"
-                                   class="w-full h-1 rounded-full appearance-none cursor-pointer"
-                                   style="accent-color:#7c3aed;background:rgba(139,92,246,0.15);">
-                            <div class="flex justify-between text-[7.5px] text-slate-700 mt-1">
-                                <span>25 km</span>
-                                <span>600 km</span>
-                            </div>
-                        </div>
-
-                        <!-- Status / loading indicator -->
-                        <div id="sgHeatmapStatus"
-                             class="hidden text-[8.5px] text-violet-300/60 flex items-center gap-1.5">
-                            <span class="inline-block w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse"></span>
-                            <span id="sgHeatmapStatusText">Fetching grid data…</span>
-                        </div>
-
-                    </div>
-                </div>
-
-                <!-- Stargazing Location Planner CTA -->
-                <div onclick="_sgpOpenPlanner()"
-                     class="flex items-center justify-between px-4 py-3.5 rounded-2xl"
-                     style="background:rgba(139,92,246,0.07);border:1px solid rgba(139,92,246,0.18);-webkit-tap-highlight-color:transparent;cursor:pointer;">
-                    <div class="flex items-center gap-3">
-                        <div class="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                             style="background:rgba(139,92,246,0.14);border:1px solid rgba(139,92,246,0.25);">
-                            <i class="fa-solid fa-earth-americas text-violet-400 text-[14px] pointer-events-none"></i>
-                        </div>
-                        <div>
-                            <div class="text-[12px] font-black text-violet-200 leading-tight pointer-events-none">Plan a Stargazing Trip</div>
-                            <div class="text-[9px] text-slate-500 mt-0.5 pointer-events-none">Search any location · 7-day forecast</div>
-                        </div>
-                    </div>
-                    <i class="fa-solid fa-chevron-right text-slate-600 text-[11px] pointer-events-none"></i>
-                </div>
-
-                <!-- Divider -->
-                <div class="border-t border-slate-800/50"></div>
-
-                <!-- Attribution note -->
-                <div class="text-[8px] text-slate-700 text-center leading-relaxed pb-1">
-                    Seeing score: cloud cover (50%) · humidity &amp; dew point (25%) · wind (15%) · moon (10%)<br>
-                    Bortle scale is a regional estimate based on location type.
-                </div>
-
             </div>
+
+            <button class="v6-btn v6-btn-primary v6-btn-block v6-sky-cta" onclick="v6ShowSkyOnMap()">
+                <i class="fa-solid fa-layer-group" aria-hidden="true"></i> <span id="v6SkyCtaText">Show sky overlay on map</span>
+            </button>
+
+            <div class="v6-gl">Moon</div>
+            <div class="v6-grp">
+                <div class="v6-row">
+                    <div id="sgMoonEmoji" class="v6-row-ico" style="width:28px"></div>
+                    <div class="v6-row-main"><div id="sgMoonName" class="v6-row-title">—</div><div id="sgMoonIllum" class="v6-row-sub">—% illuminated</div></div>
+                    <div class="v6-row-val v6-row-val-sm"><div>Rises <span id="sgMoonrise">—</span></div><div>Sets <span id="sgMoonset">—</span></div></div>
+                </div>
+                <div class="v6-row"><div id="sgMoonImpact" class="v6-row-sub" style="padding-left:32px">—</div></div>
+            </div>
+
+            <div class="v6-gl">Conditions</div>
+            <div class="v6-grp">
+                <div class="v6-row"><i class="fa-solid fa-cloud v6-row-ico" aria-hidden="true"></i><div class="v6-row-main"><div class="v6-row-title">Cloud cover</div><div id="sgCloudLabel" class="v6-row-sub">—</div></div><div id="sgCloudVal" class="v6-row-val">—</div></div>
+                <div class="v6-row"><i class="fa-solid fa-droplet v6-row-ico" aria-hidden="true"></i><div class="v6-row-main"><div class="v6-row-title">Humidity</div><div id="sgHumidLabel" class="v6-row-sub">—</div></div><div id="sgHumidVal" class="v6-row-val">—</div></div>
+                <div class="v6-row"><i class="fa-solid fa-wind v6-row-ico" aria-hidden="true"></i><div class="v6-row-main"><div class="v6-row-title">Wind</div><div id="sgWindLabel" class="v6-row-sub">—</div></div><div id="sgWindVal" class="v6-row-val">—</div></div>
+                <div class="v6-row"><i class="fa-solid fa-temperature-low v6-row-ico" aria-hidden="true"></i><div class="v6-row-main"><div class="v6-row-title">Dew point</div><div id="sgDewLabel" class="v6-row-sub">—</div></div><div id="sgDewVal" class="v6-row-val">—</div></div>
+            </div>
+
+            <div class="v6-gl">Seeing by hour</div>
+            <div id="sgHourlyStrip" class="wd-forecast-strip v6-hours"></div>
+
+            <div class="v6-gl">Map overlay</div>
+            <div class="v6-grp">
+                <div class="v6-row">
+                    <i class="fa-solid fa-layer-group v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Sky overlay</div><div class="v6-row-sub">Seeing score across the map</div></div>
+                    <button id="sgHeatmapToggle" onclick="sgToggleHeatmap()" aria-label="Sky overlay on map" class="v6-switch"><span id="sgHeatmapThumb"></span></button>
+                </div>
+                <div id="sgHeatmapRadiusRow" class="hidden v6-row v6-row-stack">
+                    <div class="v6-row-top"><div class="v6-row-main"><div class="v6-row-title">Search radius</div></div><span id="sgHeatmapRadiusLabel" class="v6-row-val">150 km</span></div>
+                    <input id="sgHeatmapRadiusSlider" type="range" min="25" max="600" step="25" value="150" oninput="sgOnRadiusInput(this.value)" class="v6-range" aria-label="Search radius">
+                </div>
+                <div id="sgHeatmapStatus" class="hidden v6-row v6-row-sub"><span class="v6-dot-pulse"></span><span id="sgHeatmapStatusText">Fetching grid data…</span></div>
+                <button class="v6-row" onclick="_sgpOpenPlanner()">
+                    <i class="fa-solid fa-earth-americas v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Plan a stargazing trip</div><div class="v6-row-sub">Any place · 7-day forecast</div></div>
+                    <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <p class="v6-footnote">Score: cloud cover 50%, humidity and dew point 25%, wind 15%, moon 10%. Light pollution (Bortle) is a regional estimate.</p>
+        </div>
         </div>
         <!-- END STARGAZING TAB PANEL -->
 
@@ -3086,7 +2718,7 @@
         <div id="sgpEmpty" class="py-16 flex flex-col items-center gap-4 text-center px-10">
             <i class="fa-solid fa-earth-americas text-slate-700 text-[36px]"></i>
             <div>
-                <div class="text-[11px] font-black uppercase tracking-widest text-slate-700 mb-2">Find Your Perfect Dark Sky</div>
+                <div class="text-[11px] font-black uppercase tracking-widest text-slate-700 mb-2">Find a dark sky</div>
                 <div class="text-[10px] text-slate-600 leading-relaxed">
                     Search any location by name, GPS coordinates,<br>or paste a Google Maps URL to plan your trip.
                 </div>
@@ -3111,140 +2743,40 @@
          class="fixed bottom-0 left-0 right-0 z-[63] bg-slate-900 rounded-t-2xl shadow-2xl weather-drawer-sheet"
          style="transform:translateY(100%); max-height:95dvh; overflow-y:auto; -webkit-overflow-scrolling:touch;">
 
-        <!-- Drag handle -->
-        <div class="flex justify-center pt-3 pb-1 sticky top-0 bg-slate-900 z-10">
-            <div class="w-10 h-1 bg-slate-700/80 rounded-full"></div>
+        <div class="v6-wx-head" style="padding-top:12px">
+            <div class="v6-wx-head-main">
+                <div class="v6-place"><i class="fa-solid fa-location-dot" aria-hidden="true"></i><span id="cdPlaceSource">Your trip</span> · <span id="cdLocation">…</span></div>
+                <div class="v6-sh-title">Currency</div>
+                <div id="cdLocalCurrencyLabel" class="v6-row-sub"><span>Detecting…</span></div>
+            </div>
+            <button class="v6-x" onclick="closeCurrencyDrawer()" aria-label="Close currency"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
-        <!-- ── Header ──────────────────────────────────────────────────────── -->
-        <div class="px-4 pb-4 pt-1 flex justify-between items-start border-b border-slate-800/50">
-            <div class="flex-1 min-w-0 pr-3">
-                <div class="text-[8.5px] font-black uppercase tracking-[0.28em] text-emerald-400/60 mb-1">
-                    Currency Exchange
-                </div>
-                <div id="cdLocation"
-                     class="text-[18px] font-black text-white leading-tight tracking-tight truncate">
-                    Your Location
-                </div>
-                <div id="cdLocalCurrencyLabel"
-                     class="text-[11px] text-slate-400 mt-0.5">
-                    <span class="text-slate-500 text-[10px] italic">Detecting...</span>
-                </div>
-            </div>
-            <button onclick="closeCurrencyDrawer()"
-                    class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center
-                           justify-center text-red-400 mt-0.5 shrink-0 active:bg-red-950/70 transition-colors"
-                    style="-webkit-tap-highlight-color:transparent;">
-                <i class="fa-solid fa-xmark text-[11px] pointer-events-none"></i>
-            </button>
-        </div>
+        <div id="cdContent" class="v6-wx-body">
+            <div id="cdLoading" class="v6-skel"><div></div><div style="width:60%"></div></div>
 
-        <!-- ── Content ─────────────────────────────────────────────────────── -->
-        <!-- pb-28 (112px) clears the fixed bottom nav bar (76px) + safe-area  -->
-        <div id="cdContent" class="px-4 pt-5 pb-28 space-y-5"
-             style="padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px))">
-
-            <!-- Loading skeleton -->
-            <div id="cdLoading" class="space-y-3">
-                <div class="h-16 bg-slate-800/60 rounded-2xl animate-pulse"></div>
-                <div class="h-5 bg-slate-800/40 rounded-xl animate-pulse w-2/3"></div>
-            </div>
-
-            <!-- Rate block (hidden until data loads) -->
-            <div id="cdRateBlock" class="hidden">
-                <div class="bg-slate-800/60 border border-slate-700/40 rounded-2xl px-5 py-5">
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-3">
-                        Live Rate
-                    </div>
-                    <div id="cdRatePrimary"
-                         class="text-[30px] font-black text-emerald-300 leading-none tabular-nums tracking-tight">
-                        —
-                    </div>
-                    <div id="cdRateInverse"
-                         class="text-[14px] font-bold text-slate-500 tabular-nums mt-2 hidden">
-                        —
-                    </div>
-                    <div class="mt-3 flex items-center gap-1.5">
-                        <div class="w-1.5 h-1.5 rounded-full bg-emerald-500/60"></div>
-                        <span id="cdRateAttrib"
-                              class="text-[8.5px] text-slate-600 font-medium tracking-wide">
-                            ECB · Updated daily
-                        </span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ── Amount Converter ───────────────────────────────────────── -->
             <div id="cdConverterBlock" class="hidden">
-                <div class="bg-slate-800/60 border border-slate-700/40 rounded-2xl px-4 py-4 space-y-2">
-                    <div class="text-[8.5px] font-black uppercase tracking-[0.22em] text-slate-500 mb-1">
-                        Convert
-                    </div>
-
-                    <!-- FROM row — tappable currency selector + editable amount -->
-                    <div class="bg-slate-950 border border-slate-700/50 rounded-xl flex items-center gap-0 px-3 py-3">
-                        <button id="cdConvFromSelector" onclick="openConverterCurrencyPicker('from')"
-                                class="shrink-0 flex items-center gap-1.5 pr-3 active:opacity-60 transition-opacity"
-                                style="-webkit-tap-highlight-color:transparent;">
-                            <span id="cdConvFromSymbol"
-                                  class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20
-                                         flex items-center justify-center text-[13px] font-black text-emerald-300">
-                                ₹
-                            </span>
-                            <div class="text-left">
-                                <div id="cdConvFromCode"
-                                     class="text-[9px] text-slate-300 font-black uppercase tracking-wider leading-none">
-                                    INR
-                                </div>
-                                <i class="fa-solid fa-chevron-down text-slate-600 text-[7px] mt-0.5 block"></i>
-                            </div>
-                        </button>
-                        <div class="w-px self-stretch bg-slate-700/50 shrink-0 mx-0.5"></div>
-                        <input id="cdConverterInput"
-                               type="number" inputmode="decimal" min="0" placeholder="0"
-                               oninput="onCurrencyConverterInput()"
-                               class="flex-1 min-w-0 bg-transparent text-slate-100 text-[22px] font-black leading-none
-                                      outline-none pl-3"
-                               style="-webkit-appearance:none;-moz-appearance:textfield;appearance:textfield;">
-                    </div>
-
-                    <!-- Swap button -->
-                    <div class="flex items-center justify-center py-0.5">
-                        <button onclick="swapCurrencyDirection()"
-                                class="w-9 h-9 rounded-full bg-slate-700/80 border border-slate-600/50
-                                       flex items-center justify-center text-slate-300 active:bg-slate-600
-                                       transition-colors shadow-md"
-                                style="-webkit-tap-highlight-color:transparent;">
-                            <i class="fa-solid fa-arrow-down-up-across-line text-[13px]"></i>
+                <div class="v6-grp v6-conv">
+                    <div class="v6-conv-label">You pay</div>
+                    <div class="v6-conv-row">
+                        <input id="cdConverterInput" type="number" inputmode="decimal" min="0" placeholder="0"
+                               oninput="onCurrencyConverterInput()" aria-label="Amount to convert" class="v6-conv-input">
+                        <button id="cdConvFromSelector" onclick="openConverterCurrencyPicker('from')" class="v6-cur-btn" aria-label="Change currency you pay in">
+                            <span id="cdConvFromSymbol">€</span><span id="cdConvFromCode">EUR</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                         </button>
                     </div>
-
-                    <!-- TO row — tappable currency selector + read-only result -->
-                    <div class="bg-slate-900/50 border border-slate-800/60 rounded-xl flex items-center gap-0 px-3 py-3">
-                        <button id="cdConvToSelector" onclick="openConverterCurrencyPicker('to')"
-                                class="shrink-0 flex items-center gap-1.5 pr-3 active:opacity-60 transition-opacity"
-                                style="-webkit-tap-highlight-color:transparent;">
-                            <span id="cdConvToSymbol"
-                                  class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700/40
-                                         flex items-center justify-center text-[13px] font-black text-slate-400">
-                                €
-                            </span>
-                            <div class="text-left">
-                                <div id="cdConvToCode"
-                                     class="text-[9px] text-slate-300 font-black uppercase tracking-wider leading-none">
-                                    EUR
-                                </div>
-                                <i class="fa-solid fa-chevron-down text-slate-600 text-[7px] mt-0.5 block"></i>
-                            </div>
-                        </button>
-                        <div class="w-px self-stretch bg-slate-700/50 shrink-0 mx-0.5"></div>
-                        <div id="cdConverterResult"
-                             class="flex-1 min-w-0 text-slate-200 text-[22px] font-black leading-none tabular-nums truncate pl-3">
-                            —
-                        </div>
+                    <div class="v6-conv-mid">
+                        <span></span>
+                        <button onclick="swapCurrencyDirection()" class="v6-swap" aria-label="Swap currencies"><i class="fa-solid fa-arrow-right-arrow-left fa-rotate-90"></i></button>
+                        <span></span>
                     </div>
-
-                    <!-- Inline currency picker panel (shared for FROM/TO) -->
+                    <div class="v6-conv-label">That's about</div>
+                    <div class="v6-conv-row">
+                        <div id="cdConverterResult" class="v6-conv-result">—</div>
+                        <button id="cdConvToSelector" onclick="openConverterCurrencyPicker('to')" class="v6-cur-btn" aria-label="Change currency to convert to">
+                            <span id="cdConvToSymbol">₹</span><span id="cdConvToCode">INR</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                        </button>
+                    </div>
                     <div id="cdPickerPanel"
                          class="hidden overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-950 mt-1">
 
@@ -3288,63 +2820,35 @@
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <!-- Home currency zone message -->
-            <div id="cdHomeCurrencyZone" class="hidden">
-                <div class="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl px-5 py-4 flex items-center gap-3.5">
-                    <i class="fa-solid fa-circle-check text-emerald-400 text-[20px] shrink-0"></i>
-                    <div>
-                        <div id="cdZoneLabel" class="text-[12px] font-black text-emerald-300 leading-tight">Home currency zone</div>
-                        <div class="text-[10px] text-slate-500 mt-0.5 leading-relaxed">You're already paying in your home currency here.</div>
-                    </div>
+                <div class="v6-quick" id="v6QuickAmounts" role="group" aria-label="Quick amounts">
+                    <button onclick="setConverterAmount(10)">10</button>
+                    <button onclick="setConverterAmount(50)">50</button>
+                    <button onclick="setConverterAmount(100)">100</button>
+                    <button onclick="setConverterAmount(500)">500</button>
+                    <button onclick="setConverterAmount(1000)">1,000</button>
                 </div>
             </div>
 
-            <!-- Error state -->
-            <div id="cdError" class="hidden">
-                <div class="bg-slate-800/60 border border-slate-700/40 rounded-2xl px-4 py-4 flex items-center gap-3">
-                    <i class="fa-solid fa-triangle-exclamation text-amber-400 text-[16px] shrink-0"></i>
-                    <span id="cdErrorText" class="text-[11px] text-slate-400 leading-relaxed">Rate unavailable</span>
-                </div>
+            <div id="cdRateBlock" class="hidden v6-rate-line">
+                <span id="cdRatePrimary">—</span> <span class="v6-muted-txt">·</span> <span id="cdRateInverse" class="hidden v6-muted-txt">—</span>
+                <div class="v6-row-sub"><span class="v6-dot-ok"></span><span id="cdRateAttrib">ECB · Updated daily</span></div>
             </div>
 
-            <!-- ── Divider ─────────────────────────────────────────────────── -->
-            <div class="border-t border-slate-800/60"></div>
-
-            <!-- ── Don't show on map toggle ──────────────────────────────── -->
-            <div class="bg-slate-900/70 border border-slate-700/40 rounded-2xl px-4 py-3.5">
-                <div class="flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <div class="text-[11.5px] font-black text-slate-300 leading-tight">
-                            Don't show on map
-                        </div>
-                        <div class="text-[9.5px] text-slate-500 mt-0.5 leading-relaxed">
-                            Hide the currency capsule from the map screen
-                        </div>
-                    </div>
-                    <button id="cdHideCapsuleToggle"
-                            onclick="toggleCurrencyHidePreference()"
-                            class="cd-toggle-track"
-                            aria-pressed="false">
-                        <span class="cd-toggle-knob"></span>
-                    </button>
-                </div>
-                <!-- Info banner — visible only when toggle is ON -->
-                <div id="cdHideCapsuleInfo"
-                     class="hidden mt-3 bg-amber-500/8 border border-amber-500/20 rounded-xl
-                            px-3 py-2.5 flex items-start gap-2">
-                    <i class="fa-solid fa-circle-info text-amber-400 text-[11px] mt-0.5 shrink-0
-                               pointer-events-none"></i>
-                    <p class="text-[10px] text-amber-200/70 leading-relaxed">
-                        Closing this drawer will hide the currency capsule from your map.
-                        Re-enable it anytime from
-                        <span class="font-black text-amber-300">Settings → Show Currency On Map</span>.
-                    </p>
-                </div>
+            <div id="cdHomeCurrencyZone" class="hidden v6-grp" style="margin-top:12px">
+                <div class="v6-row"><i class="fa-solid fa-circle-check v6-row-ico" style="color:var(--v6-ok)" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div id="cdZoneLabel" class="v6-row-title">Home currency zone</div><div class="v6-row-sub">You're already paying in your home currency here.</div></div></div>
             </div>
 
+            <div id="cdError" class="hidden v6-grp" style="margin-top:12px">
+                <div class="v6-row"><i class="fa-solid fa-triangle-exclamation v6-row-ico" style="color:var(--v6-warn)" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div id="cdErrorText" class="v6-row-sub">Rate unavailable</div></div></div>
+            </div>
 
+            <!-- "Don't show on map" lives in Settings now; kept hidden for JS -->
+            <div class="hidden" aria-hidden="true">
+                <button id="cdHideCapsuleToggle" class="cd-toggle-track" aria-pressed="false"><span class="cd-toggle-knob"></span></button>
+                <div id="cdHideCapsuleInfo"></div>
+            </div>
         </div>
     </div>
     <!-- END CURRENCY DRAWER -->
@@ -3355,5 +2859,6 @@
     <script src="smart_search.js"></script>
     <script src="map.js"></script>
     <script src="itinerary.js"></script>
+    <script src="ui_v6.js"></script>
 </body>
 </html>

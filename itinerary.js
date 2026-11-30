@@ -891,13 +891,13 @@ function isItineraryCacheWhollyEmpty() {
            (!itineraryItems["3"] || itineraryItems["3"].length === 0);
 }
 
-function forceClearItinerarySavedCache() {
-    if (!confirm("Force clear saved itinerary data? All timeline maps will be reset.")) return;
+async function forceClearItinerarySavedCache() {
+    if (!(await v6Confirm({ title: 'Clear saved itineraries?', body: 'All day plans on this device will be removed.', action: 'Clear', danger: true }))) return;
     itineraryItems = { "1": [], "2": [], "3": [] };
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     if(typeof toggleSettingsMenu === 'function') toggleSettingsMenu(false);
     renderItineraryMasterDashboardWorkspace();
-    alert("Itinerary registry wiped.");
+    v6Toast('Itineraries cleared');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1162,12 +1162,12 @@ function injectActiveSpotToItineraryDay(dayIndex, fallbackRowId, event) {
         const actionBtn = document.getElementById('trayActionBtn');
         if (actionBtn) resolvedRowId = actionBtn.getAttribute('data-row-id');
     }
-    if (!resolvedRowId) { alert("Select a location asset card payload first."); return; }
+    if (!resolvedRowId) { v6Alert('Pick a spot first', 'Open a spot, then add it to a day.'); return; }
     
     const numericId = parseInt(resolvedRowId);
     if (!itineraryItems[dayIndex]) itineraryItems[dayIndex] = [];
     if (itineraryItems[dayIndex].includes(numericId)) {
-        alert(`Asset row #${numericId} is already mapped to Day ${dayIndex}.`); return;
+        v6Alert(`Already in Day ${dayIndex}`, `This spot is already planned for Day ${dayIndex}.`); return;
     }
     
     itineraryItems[dayIndex].push(numericId);
@@ -1175,7 +1175,7 @@ function injectActiveSpotToItineraryDay(dayIndex, fallbackRowId, event) {
     renderItineraryMasterDashboardWorkspace();
     
     const notificationTarget = event ? event.target : document.body;
-    if(typeof triggerCuteSpeechBubbleHUD === 'function') triggerCuteSpeechBubbleHUD(`Added to Day ${dayIndex}!`, notificationTarget, event);
+    if(typeof triggerCuteSpeechBubbleHUD === 'function') triggerCuteSpeechBubbleHUD(`Added to Day ${dayIndex}`, notificationTarget, event);
 }
 
 function selectActiveItineraryDayIndex(dayIndex) {
@@ -1194,8 +1194,8 @@ function selectActiveItineraryDayIndex(dayIndex) {
     renderItineraryMasterDashboardWorkspace();
 }
 
-function clearItineraryDay() {
-    if (!confirm(`Flush all matrix sequence records mapped to Day ${activeItineraryDayTracker}?`)) return;
+async function clearItineraryDay() {
+    if (!(await v6Confirm({ title: `Clear Day ${activeItineraryDayTracker}?`, body: 'All spots planned for this day will be removed.', action: 'Clear day', danger: true }))) return;
     itineraryItems[activeItineraryDayTracker] = [];
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     renderItineraryMasterDashboardWorkspace();
@@ -1261,7 +1261,7 @@ function saveGeneratedWizardSequenceToActiveDay() {
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     toggleItineraryWizardModalTray(false);
     renderItineraryMasterDashboardWorkspace();
-    alert(`Surgically compiled matrix track. Injecting ${injectionCounter} sequence units into Day ${activeItineraryDayTracker}.`);
+    v6Toast(`Added ${injectionCounter} ${injectionCounter === 1 ? 'spot' : 'spots'} to Day ${activeItineraryDayTracker}`, 2600, 'ok');
 }
 
 function toggleItineraryCreationDrawerForm(show) {
@@ -1556,8 +1556,8 @@ function removeCategoryFromSequenceByIndex(index) {
 
 function compileItineraryFromSequencePatternForm() {
     const chosenCity = document.getElementById('itin-new-city').value;
-    if (!chosenCity) { alert("Please assign a valid target city boundary first."); return; }
-    if (itinSelectedCategorySequence.length === 0) { alert("Please select at least one pattern category element to construct the timeline matrix."); return; }
+    if (!chosenCity) { v6Alert('Pick a city', 'Choose which city this day is in.'); return; }
+    if (itinSelectedCategorySequence.length === 0) { v6Alert('Pick a type of place', 'Choose at least one category to build the day from.'); return; }
 
     let calculatedTrackIds = [];
     let utilizedRowIds = new Set();
@@ -1578,7 +1578,7 @@ function compileItineraryFromSequencePatternForm() {
     });
 
     if (calculatedTrackIds.length === 0) {
-        alert(`No database assets found inside ${chosenCity} matching your precise sequence blueprint.`);
+        v6Alert('No matching spots', `None of your saved spots in ${chosenCity} match those categories.`);
         return;
     }
 
@@ -1586,7 +1586,7 @@ function compileItineraryFromSequencePatternForm() {
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     toggleItineraryCreationDrawerForm(false);
     renderItineraryMasterDashboardWorkspace();
-    alert(`Surgically compiled matrix track sequence pattern mapping. Injected ${calculatedTrackIds.length} path targets.`);
+    v6Toast(`Planned ${calculatedTrackIds.length} ${calculatedTrackIds.length === 1 ? 'spot' : 'spots'} for Day ${activeItineraryDayTracker}`, 2600, 'ok');
 }
 
 function openThematicConfirm(title, desc, confirmText, callback, theme = 'pink', cancelCb = null) {

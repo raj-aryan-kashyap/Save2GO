@@ -516,12 +516,12 @@ function setMapTileProvider(provider) {
     if (provider === 'carto' && !CARTO_API_KEY) {
         if (hint) {
             hint.textContent = 'CARTO needs an API key in map.js (CARTO_API_KEY). Using Stadia.';
-            hint.className = 'text-[9.5px] text-amber-400 leading-relaxed';
+            hint.className = 'v6-row-sub v6-warn';
         }
         provider = 'stadia';
     } else if (hint) {
-        hint.textContent = 'Dark, Light & Terrain styles. Satellite always uses Esri.';
-        hint.className = 'text-[9.5px] text-slate-500 leading-relaxed';
+        hint.textContent = 'Dark, Light and Terrain styles. Satellite always uses Esri.';
+        hint.className = 'v6-row-sub';
     }
     try { localStorage.setItem(TILE_PROVIDER_LS_KEY, provider); } catch (_) {}
     _syncTileProviderButtons();
@@ -533,8 +533,8 @@ function _syncTileProviderButtons() {
     Object.keys(TILE_PROVIDERS).forEach(k => {
         const btn = document.getElementById(`tileProvBtn-${k}`);
         if (!btn) return;
-        btn.className = 'flex-1 py-1.5 text-[10px] font-bold transition-colors ' +
-            (k === active ? 'text-white bg-blue-600/80' : 'text-slate-400 bg-slate-900');
+        btn.classList.toggle('is-on', k === active);
+        btn.setAttribute('aria-pressed', String(k === active));
     });
 }
 
@@ -662,24 +662,24 @@ function _showGpsErrorModal(errorType) {
     if (errorType === 'permission_denied') {
         iconEl.className      = 'text-3xl text-red-500';
         iconEl.innerHTML      = '<i class="fa-solid fa-ban"></i>';
-        titleEl.textContent   = 'Location Access Blocked';
-        msgEl.textContent     = 'Location permission denied. Please enable it in your device settings and try again.';
-        btnEl.textContent     = 'Got It';
+        titleEl.textContent   = 'Location is blocked';
+        msgEl.textContent     = 'Allow location for this site in your browser or phone settings, then try again.';
+        btnEl.textContent     = 'OK';
         btnEl.onclick         = () => modal.classList.add('hidden');
     } else if (errorType === 'signal_timeout') {
         iconEl.className      = 'text-3xl text-amber-400';
         iconEl.innerHTML      = '<i class="fa-solid fa-satellite-dish"></i>';
-        titleEl.textContent   = 'GPS Signal Timeout';
-        msgEl.textContent     = 'Could not get a GPS signal. Tap Retry.';
-        btnEl.textContent     = 'Retry';
+        titleEl.textContent   = 'No GPS signal';
+        msgEl.textContent     = "We couldn't get a GPS fix. Move near a window or outside, then try again.";
+        btnEl.textContent     = 'Try again';
         btnEl.onclick         = () => { modal.classList.add('hidden'); startLiveHardwareGPSTracking(); };
     } else {
         // 'unavailable' or any unknown type
         iconEl.className      = 'text-3xl text-red-500';
         iconEl.innerHTML      = '<i class="fa-solid fa-location-crosshairs"></i>';
-        titleEl.textContent   = 'Location Unavailable';
-        msgEl.textContent     = 'Could not determine your location. Check that location services are enabled, then tap Retry.';
-        btnEl.textContent     = 'Retry';
+        titleEl.textContent   = "Can't find your location";
+        msgEl.textContent     = 'Check that location services are on, then try again.';
+        btnEl.textContent     = 'Try again';
         btnEl.onclick         = () => { modal.classList.add('hidden'); startLiveHardwareGPSTracking(); };
     }
 
@@ -1204,7 +1204,7 @@ function snapMapViewportToSelectedCityBounds(event) {
         }
         // Day exists but has no mappable spots — surface a helpful bubble
         if (typeof triggerCuteSpeechBubbleHUD === 'function')
-            triggerCuteSpeechBubbleHUD('No map pins found for this day!', magnifyingButton, event);
+            triggerCuteSpeechBubbleHUD('No spots on the map for this day', magnifyingButton, event);
         return;
     }
 
@@ -1214,7 +1214,7 @@ function snapMapViewportToSelectedCityBounds(event) {
             void magnifyingButton.offsetWidth; 
             magnifyingButton.classList.add('thematic-pink-glow');
         }
-        if(typeof triggerCuteSpeechBubbleHUD === 'function') triggerCuteSpeechBubbleHUD("Select a city filter first!", magnifyingButton, event);
+        if(typeof triggerCuteSpeechBubbleHUD === 'function') triggerCuteSpeechBubbleHUD("Pick a city first", magnifyingButton, event);
         return;
     }
 
@@ -1229,7 +1229,7 @@ function snapMapViewportToSelectedCityBounds(event) {
             void magnifyingButton.offsetWidth;
             magnifyingButton.classList.add('thematic-pink-glow');
         }
-        if(typeof triggerCuteSpeechBubbleHUD === 'function') triggerCuteSpeechBubbleHUD("No pins found for this city!", magnifyingButton, event);
+        if(typeof triggerCuteSpeechBubbleHUD === 'function') triggerCuteSpeechBubbleHUD("No spots on the map for this city", magnifyingButton, event);
         return;
     }
 
@@ -1254,7 +1254,7 @@ function snapMapViewportToSelectedCityBounds(event) {
                     ? checkedCitiesStateArray[0]
                     : 'this city';
                 triggerCuteSpeechBubbleHUD(
-                    `"Starred" filter is on — no starred spots in ${_cityName}!`,
+                    `No starred spots in ${_cityName}. Turn off Starred to see all.`,
                     magnifyingButton, event
                 );
             }
@@ -1669,8 +1669,8 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const titleWidget = document.getElementById('traySpotTitle');
     const notesWidget = document.getElementById('traySpotNotes');
     
-    titleWidget.innerText = spotObj.spot_name || "Unnamed Destination";
-    notesWidget.innerText = spotObj.notes || "No custom notes assigned.";
+    titleWidget.innerText = spotObj.spot_name || "Unnamed spot";
+    notesWidget.innerText = spotObj.notes || "No notes yet.";
     // Badge: [icon] category • city  — uses the same icon helper as list cards and drawer rows
     const trayBadgeCatIcon = (typeof getCategoryIconClass === 'function')
         ? getCategoryIconClass(spotObj.category)
@@ -1736,10 +1736,10 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const hasValidMapDestination = (directMapsUrl !== "" && directMapsUrl !== "N/A") || (rawLat !== "" && rawLat !== "0" && rawLng !== "" && rawLng !== "0");
 
     if (!hasValidMapDestination) {
-        actionBtn.innerHTML = "<i class='fa-solid fa-triangle-exclamation'></i>"; 
+        actionBtn.innerHTML = "<i class='fa-solid fa-location-pin-lock'></i> No location"; 
         actionBtn.className = "px-6 bg-slate-950 border border-slate-800 text-amber-400 flex items-center justify-center rounded-xl text-sm font-black h-12 whitespace-nowrap";
     } else {
-        actionBtn.innerHTML = "<i class='fa-solid fa-map mr-1.5 text-sm'></i> Directions";
+        actionBtn.innerHTML = "<i class='fa-solid fa-diamond-turn-right'></i> Directions";
         actionBtn.className = "px-4 bg-slate-950 border border-slate-800 text-slate-300 flex items-center justify-center rounded-xl text-xs font-bold h-12 whitespace-nowrap";
     }
 
@@ -1761,7 +1761,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const doneBtn = document.getElementById('trayDoneToggleBtn');
     const starBtn = document.getElementById('trayStarToggleBtn');
 
-    doneBtn.innerHTML = isDone ? '<i class="fa-solid fa-arrow-rotate-left mr-1"></i> Undo' : '<i class="fa-solid fa-check mr-1"></i> Mark Done';
+    doneBtn.innerHTML = isDone ? '<i class="fa-solid fa-arrow-rotate-left"></i> Not done' : '<i class="fa-solid fa-check"></i> Mark done';
     doneBtn.onclick = function() {
         if(typeof updateCloudAction === 'function') updateCloudAction(spotObj.rowid, 'update_status', isDone ? 'Pending' : 'Done');
         dismissMapDetailTrayHUDCard();
@@ -1811,7 +1811,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     };
 
     const backDesc = document.getElementById('trayBackLongDescription');
-    backDesc.innerText = (spotObj.long_description && spotObj.long_description !== "N/A") ? spotObj.long_description : "Disclaimer: Detailed background information unavailable.";
+    backDesc.innerText = (spotObj.long_description && spotObj.long_description !== "N/A") ? spotObj.long_description : "No description added yet.";
 
     const hoursGrid = document.getElementById('trayBackHoursGrid');
     hoursGrid.innerHTML = '';
@@ -1826,7 +1826,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
             hoursGrid.appendChild(rowDiv);
         });
     } else {
-        hoursGrid.innerHTML = `<div class="text-slate-500 italic text-[10px] p-1">Disclaimer: Schedule data unavailable.</div>`;
+        hoursGrid.innerHTML = `<div class="v6-hours-empty">Opening hours not added yet.</div>`;
     }
 
     const warningCard = document.getElementById('trayBackBookingWarningCard');
@@ -2199,8 +2199,12 @@ function refreshMapWeatherWidget() {
 
     // ── Step 1: resolve coordinates ──────────────────────────────────────────
     let lat = null, lon = null;
+    const _pt = (typeof getPlaceTarget === 'function') ? getPlaceTarget() : null;
 
-    if (typeof gpsStatusCachedBool !== 'undefined' && gpsStatusCachedBool &&
+    if (_pt && _pt.source === 'trip') {
+        // Trip city selected and you're not there → show that city's weather
+        lat = _pt.lat; lon = _pt.lon;
+    } else if (typeof gpsStatusCachedBool !== 'undefined' && gpsStatusCachedBool &&
         typeof userLat !== 'undefined' && userLat) {
         // Live GPS available
         lat = userLat; lon = userLon;
@@ -2220,7 +2224,7 @@ function refreshMapWeatherWidget() {
     }
 
     // ── Step 3: check weatherCache before hitting the network ─────────────────
-    const key = `${parseFloat(lat).toFixed(3)},${parseFloat(lon).toFixed(3)}`;
+    const key = (typeof _wxCellKey === 'function' ? _wxCellKey(lat, lon) : `${parseFloat(lat).toFixed(1)},${parseFloat(lon).toFixed(1)}`);
     if (typeof weatherCache !== 'undefined' && typeof WEATHER_CACHE_TTL !== 'undefined') {
         const hit = weatherCache.get(key);
         if (hit && (Date.now() - hit.fetchedAt) < WEATHER_CACHE_TTL) {
@@ -2441,6 +2445,11 @@ function _sgOnMapMove() {
 
 // ── Internal: resolve best-available coords (GPS > cache > map centre)
 function _sgGetGpsCenter() {
+    // Same place rule as the weather panel (trip city unless you're there)
+    if (typeof getPlaceTarget === 'function') {
+        const pt = getPlaceTarget();
+        if (pt) return { lat: pt.lat, lon: pt.lon };
+    }
     // userLat/userLon and cachedUserCoords are globals from aap.js
     if (typeof userLat !== 'undefined' && userLat && typeof userLon !== 'undefined' && userLon) {
         return { lat: userLat, lon: userLon };

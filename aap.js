@@ -129,6 +129,40 @@ let cachedUserCoords = (() => {
         ? { lat, lon: lng }
         : null;
 })();
+/**
+ * ONE PLACE RULE for weather, stargazing, the sky overlay and currency:
+ *   • a trip city is selected and you're NOT there  → that city ("Your trip")
+ *   • otherwise (no city, or you're within 60 km)   → your location ("Near you")
+ * Before this, weather used GPS while currency used the city filter, so the
+ * two panels described different places.
+ */
+function getPlaceTarget() {
+    const gps = (cachedUserCoords && cachedUserCoords.lat) ? cachedUserCoords
+              : (userLat && userLon ? { lat: userLat, lon: userLon } : null);
+    const city = (typeof checkedCitiesStateArray !== 'undefined' && checkedCitiesStateArray.length)
+        ? checkedCitiesStateArray[0] : null;
+    let centre = null;
+    if (city) {
+        const pts = (travelSpots || []).filter(s => String(s.city || '').trim() === city)
+            .map(s => [parseFloat(s.latitude), parseFloat(s.longitude)])
+            .filter(([a, b]) => isFinite(a) && isFinite(b) && a !== 0 && b !== 0);
+        if (pts.length) {
+            const med = arr => { const v = arr.slice().sort((x, y) => x - y); return v[Math.floor(v.length / 2)]; };
+            centre = { lat: med(pts.map(p => p[0])), lon: med(pts.map(p => p[1])) };
+        }
+    }
+    const km = (a, b) => {
+        const R = 6371, r = d => d * Math.PI / 180;
+        const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
+        return 2 * R * Math.asin(Math.sqrt(h));
+    };
+    if (centre && (!gps || km(gps, centre) > 60)) {
+        return { lat: centre.lat, lon: centre.lon, source: 'trip', city, label: 'Your trip · ' + city };
+    }
+    if (gps) return { lat: gps.lat, lon: gps.lon, source: 'gps', city, label: 'Near you' };
+    return centre ? { lat: centre.lat, lon: centre.lon, source: 'trip', city, label: 'Your trip · ' + city } : null;
+}
+
 let isCameraLocked = false;
 let gpsLastKnownDenied = false; // true only after a PERMISSION_DENIED error — enables instant modal-show
 let _gpsSyncingInProgress = false; // true while a GPS request is in-flight — prevents duplicate pings
@@ -579,8 +613,8 @@ async function submitNewSpotToCloud() {
     const notes = document.getElementById('new-notes').value;
     const submitBtn = document.getElementById('form-submit-btn');
 
-    if(!keyword) { alert("Enter a name for the spot."); return; }
-    if(!url && !mapsUrl) { alert("Please provide a reference link or a Google Maps link."); return; }
+    if(!keyword) { v6Alert('Add a name', 'Give this spot a name so you can find it later.'); return; }
+    if(!url && !mapsUrl) { v6Alert('Add a link', 'Paste a reference link (Instagram, website) or a Google Maps link.'); return; }
     
     submitBtn.innerHTML = "<i class='fa-solid fa-arrows-rotate animate-spin mr-2'></i> Saving to database..."; 
     submitBtn.disabled = true;
@@ -607,7 +641,7 @@ async function submitNewSpotToCloud() {
         document.getElementById('new-keyword').value = ''; 
         document.getElementById('new-notes').value = '';
         toggleQuickAddModal(false); setTimeout(() => syncData(true), 1000);
-    } catch(err) { alert("Submission timed out"); } 
+    } catch(err) { v6Alert("Couldn't save the spot", 'The connection timed out. Check your internet and try again.', 'error'); } 
     finally { submitBtn.innerHTML = "<i class='fa-solid fa-floppy-disk mr-2'></i> Save"; submitBtn.disabled = false; }
 }
 
@@ -2515,34 +2549,86 @@ function getWeatherFAIconClass(owmIconCode) {
  * Fetches current weather for the given lat/lon via Open-Meteo.
  * Returns { iconClass, temp, feelsLike, country, city } on success, or null.
  */
-async function fetchWeatherForCoords(lat, lon) {
-    const key    = `${parseFloat(lat).toFixed(3)},${parseFloat(lon).toFixed(3)}`;
-    const cached = weatherCache.get(key);
-    if (cached && (Date.now() - cached.fetchedAt) < WEATHER_CACHE_TTL) return cached;
+// Weather is fetched per ~10 km grid cell (0.1°), not per spot: Open-Meteo's
+// model resolution is coarser than that anyway, and per-spot keys meant one
+// list render fired ~680 requests and tripped the hourly API limit (429),
+// which then blanked the map weather for an hour.
+//  • in-flight requests are shared (no duplicate calls for the same cell)
+//  • results persist in localStorage for WEATHER_CACHE_TTL across reloads
+//  • the place-name lookup (Nominatim, 1 req/s policy) only runs when asked
+const _WX_LS_KEY   = 'compass_wx_cache_v2';
+const _wxInflight  = new Map();
+let   _wxBackoffUntil = 0;   // after a 429 / network error, pause all weather calls briefly
+const _wxCellKey   = (lat, lon) => `${parseFloat(lat).toFixed(1)},${parseFloat(lon).toFixed(1)}`;
+(function _wxLoadPersisted() {
     try {
-        const latStr = parseFloat(lat).toFixed(4);
-        const lonStr = parseFloat(lon).toFixed(4);
-        const [wxResp, geo] = await Promise.all([
-            fetch(
-                `https://api.open-meteo.com/v1/forecast` +
-                `?latitude=${latStr}&longitude=${lonStr}` +
-                `&current=temperature_2m,apparent_temperature,weather_code,is_day` +
-                `&timezone=auto&forecast_days=1`
-            ),
-            _reverseGeocode(lat, lon),
-        ]);
-        const wx = await wxResp.json();
-        if (!wx.current) return null;
-        const cur       = wx.current;
-        const iconClass = _wmoIconClass(cur.weather_code, cur.is_day === 1);
-        const temp      = Math.round(cur.temperature_2m      ?? 0);
-        const feelsLike = Math.round(cur.apparent_temperature ?? cur.temperature_2m ?? 0);
-        const result    = { iconClass, temp, feelsLike, country: geo.country, city: geo.city, fetchedAt: Date.now() };
-        weatherCache.set(key, result);
-        return result;
-    } catch (_) {
-        return null;
+        const saved = JSON.parse(localStorage.getItem(_WX_LS_KEY) || '{}');
+        const now = Date.now();
+        Object.entries(saved).forEach(([k, v]) => { if (v && now - v.fetchedAt < WEATHER_CACHE_TTL) weatherCache.set(k, v); });
+    } catch (_) {}
+})();
+function _wxPersist() {
+    try {
+        const now = Date.now(), out = {};
+        weatherCache.forEach((v, k) => { if (now - v.fetchedAt < WEATHER_CACHE_TTL) out[k] = v; });
+        localStorage.setItem(_WX_LS_KEY, JSON.stringify(out));
+    } catch (_) {}
+}
+
+async function fetchWeatherForCoords(lat, lon, opts = {}) {
+    const withPlace = opts.place !== false;
+    const key    = _wxCellKey(lat, lon);
+    const cached = weatherCache.get(key);
+    if (cached && (Date.now() - cached.fetchedAt) < WEATHER_CACHE_TTL) {
+        if (withPlace && !cached.country) {
+            const geo = await _reverseGeocode(lat, lon).catch(() => ({}));
+            if (geo && geo.country) { cached.country = geo.country; cached.city = geo.city; _wxPersist(); }
+        }
+        return cached;
     }
+    if (Date.now() < _wxBackoffUntil) return null;   // rate-limited — don't hammer the API
+    if (_wxInflight.has(key)) {
+        const r = await _wxInflight.get(key);
+        if (r && withPlace && !r.country) return fetchWeatherForCoords(lat, lon, opts);
+        return r;
+    }
+    const p = (async () => {
+        try {
+            const latStr = parseFloat(lat).toFixed(4);
+            const lonStr = parseFloat(lon).toFixed(4);
+            const [wxResp, geo] = await Promise.all([
+                fetch(
+                    `https://api.open-meteo.com/v1/forecast` +
+                    `?latitude=${latStr}&longitude=${lonStr}` +
+                    `&current=temperature_2m,apparent_temperature,weather_code,is_day` +
+                    `&timezone=auto&forecast_days=1`
+                ),
+                withPlace ? _reverseGeocode(lat, lon).catch(() => ({})) : Promise.resolve({}),
+            ]);
+            if (!wxResp.ok) {
+                // 429 = hourly quota hit → back off 5 min; other errors → 30 s
+                _wxBackoffUntil = Date.now() + (wxResp.status === 429 ? 5 * 60 * 1000 : 30 * 1000);
+                return null;
+            }
+            const wx = await wxResp.json();
+            if (!wx.current) return null;
+            const cur       = wx.current;
+            const iconClass = _wmoIconClass(cur.weather_code, cur.is_day === 1);
+            const temp      = Math.round(cur.temperature_2m      ?? 0);
+            const feelsLike = Math.round(cur.apparent_temperature ?? cur.temperature_2m ?? 0);
+            const result    = { iconClass, temp, feelsLike, country: (geo || {}).country || '', city: (geo || {}).city || '', fetchedAt: Date.now() };
+            weatherCache.set(key, result);
+            _wxPersist();
+            return result;
+        } catch (_) {
+            _wxBackoffUntil = Date.now() + 30 * 1000;
+            return null;
+        } finally {
+            _wxInflight.delete(key);
+        }
+    })();
+    _wxInflight.set(key, p);
+    return p;
 }
 
 // Walks all currently-rendered list cards and fills in their weather badges.
@@ -2554,7 +2640,7 @@ async function refreshAllWeatherBadges() {
         if (!latStr || latStr === '0' || !lngStr || lngStr === '0') continue;
         const el = document.getElementById(`weather-badge-${spot.rowid}`);
         if (!el) continue;
-        const w = await fetchWeatherForCoords(parseFloat(latStr), parseFloat(lngStr));
+        const w = await fetchWeatherForCoords(parseFloat(latStr), parseFloat(lngStr), { place: false });
         if (w) {
             el.innerHTML = `<i class="fa-solid ${w.iconClass} text-[10px]"></i><span>${w.temp}°</span>`;
         }
@@ -2668,9 +2754,11 @@ function openWeatherDrawer() {
     // Restore last-visited tab (weather or stargazing)
     _wdSwitchTabUI(_wdActiveTab || 'weather');
 
-    // Resolve best-available coordinates (live GPS → last-known → globals)
-    let lat = userLat, lon = userLon;
-    if (cachedUserCoords) { lat = cachedUserCoords.lat; lon = cachedUserCoords.lon; }
+    // Same place as the map pill and currency (see getPlaceTarget)
+    const _pt = getPlaceTarget();
+    let lat = _pt ? _pt.lat : userLat, lon = _pt ? _pt.lon : userLon;
+    const _src = document.getElementById('wdPlaceSource');
+    if (_src) _src.textContent = _pt ? (_pt.source === 'trip' ? 'Your trip' : 'Near you') : 'Weather';
 
     const loading = document.getElementById('wdLoading');
     const content = document.getElementById('wdContent');
@@ -3396,8 +3484,8 @@ function _sgLoadAndRender() {
         if (sgContent) sgContent.classList.add('hidden');
     }
 
-    let lat = userLat, lon = userLon;
-    if (cachedUserCoords) { lat = cachedUserCoords.lat; lon = cachedUserCoords.lon; }
+    const _pt = getPlaceTarget();
+    let lat = _pt ? _pt.lat : userLat, lon = _pt ? _pt.lon : userLon;
     if (!lat || !lon) {
         if (!alreadyRendered && sgLoading) {
             sgLoading.innerHTML =
@@ -5101,8 +5189,8 @@ async function _resolveCityCountry(cityName) {
         const lat = parseFloat(spot.latitude);
         const lon = parseFloat(spot.longitude);
 
-        // Check weatherCache instantly (key format matches map.js)
-        const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+        // Check weatherCache instantly (same ~10 km cell key as fetchWeatherForCoords)
+        const key = _wxCellKey(lat, lon);
         const hit = weatherCache.get(key);
         if (hit && hit.country) return hit.country;
 
@@ -5135,14 +5223,7 @@ function openCurrencyDrawer() {
     const sheet   = document.getElementById('currencyDrawerSheet');
     if (!overlay || !sheet) return;
 
-    // ── Guard: no city filter active → speech bubble hint, same as magnifying glass ──
-    if (!checkedCitiesStateArray || checkedCitiesStateArray.length === 0) {
-        const capsule = document.getElementById('mapCurrencyWidget');
-        if (typeof triggerCuteSpeechBubbleHUD === 'function') {
-            triggerCuteSpeechBubbleHUD('Select a city filter first!', capsule, null);
-        }
-        return;
-    }
+    const _pt = getPlaceTarget();
 
     _setFabsVisible(false);
 
@@ -5163,8 +5244,20 @@ function openCurrencyDrawer() {
 
     initHomeCurrency();
 
-    // ── Derive location from the active city filter (not GPS) ─────────────────
-    const cityName = checkedCitiesStateArray[0];
+    // ── Same place rule as weather (getPlaceTarget) ──────────────────────────
+    const _cdSrc = document.getElementById('cdPlaceSource');
+    if (_cdSrc) _cdSrc.textContent = (_pt && _pt.source === 'trip') ? 'Your trip' : 'Near you';
+    if (!_pt || _pt.source === 'gps') {
+        const cc = _currencyCurrentCountryCode;
+        _populateCurrencyDrawerContent(cc || null, _currencyCurrentCityLabel || 'Near you');
+        if (!cc && _pt) {
+            fetchWeatherForCoords(_pt.lat, _pt.lon).then(w => {
+                if (w && w.country) { _currencyCurrentCountryCode = w.country; _populateCurrencyDrawerContent(w.country, w.city || 'Near you'); }
+            });
+        }
+        return;
+    }
+    const cityName = _pt.city;
     _currencyCurrentCityLabel = cityName;
 
     // Show loading skeleton immediately, then fill in once the country resolves
@@ -5305,13 +5398,15 @@ function _updateCurrencyCapsuleText(fromCur, toCur, rate, amount) {
     const spanB  = document.getElementById('mapCurrencyRateB');
     if (!ticker || !spanA || !spanB) return;
 
+    // The pill is a glanceable rate, not a mirror of the converter: always
+    // "1 <stronger currency> = N <weaker>", whatever amount/direction was typed.
     let text;
-    if (fromCur && toCur && rate != null && isFinite(rate) && rate >= 0) {
-        const fromSym      = _CURRENCY_SYMBOLS[fromCur] || fromCur;
-        const toSym        = _CURRENCY_SYMBOLS[toCur]   || toCur;
-        const displayAmt   = (amount != null && isFinite(amount) && amount > 0) ? amount : 1;
-        const converted    = _fmtAmount(displayAmt * rate);
-        text = `${fromSym}${_fmtAmount(displayAmt)} = ${toSym}${converted}`;
+    if (fromCur && toCur && rate != null && isFinite(rate) && rate > 0) {
+        let a = fromCur, b = toCur, r = rate;
+        if (r < 1) { a = toCur; b = fromCur; r = 1 / rate; }
+        const aSym = _CURRENCY_SYMBOLS[a] || a;
+        const bSym = _CURRENCY_SYMBOLS[b] || b;
+        text = `${aSym}1 = ${bSym}${typeof _fmtFXRate === 'function' ? _fmtFXRate(r) : _fmtAmount(r)}`;  // same rounding as the sheet
     } else {
         text = 'Exchange';
     }
@@ -5338,7 +5433,17 @@ async function _updateCurrencyCapsule(countryCode, rate, sameZone) {
         return;
     }
 
-    // No converter state yet — try to infer from country
+    // No converter state yet this session — use the pair the user last chose in
+    // the Currency sheet so the pill and the sheet always show the same currencies
+    const savedFrom = localStorage.getItem(_CD_FROM_LS_KEY);
+    const savedTo   = localStorage.getItem(_CD_TO_LS_KEY);
+    if (savedFrom && savedTo && savedFrom !== savedTo) {
+        const r2 = await _fetchFXRate(savedFrom, savedTo);
+        _updateCurrencyCapsuleText(savedFrom, savedTo, r2, null);
+        return;
+    }
+
+    // Nothing chosen yet — infer from country
     const localCur = _COUNTRY_CURRENCY_MAP[(countryCode || '').toUpperCase()] || null;
     const homeCur  = _homeCurrency;
     if (!localCur) {
@@ -5559,6 +5664,18 @@ let _cdCurrentRate  = null;   // FROM→TO rate
  * Formats a converted amount for display in the converter result field.
  * Always shows at least 2 significant decimal places.
  */
+/** Plain number for <input type=number> (never locale-formatted — "1,234" is invalid there). */
+function _cdInputValue(v) {
+    if (!isFinite(v)) return '';
+    const dp = v >= 100 ? 0 : v >= 1 ? 2 : 4;
+    return String(parseFloat(v.toFixed(dp)));
+}
+/** A friendly starting amount: ~10 of a strong currency, 1,000 of a weak one. */
+function _cdDefaultAmount(rate) {
+    if (!rate || !isFinite(rate)) return 10;
+    return rate > 20 ? 10 : (rate < 0.05 ? 1000 : 10);
+}
+
 function _fmtAmount(v) {
     if (!isFinite(v) || v === 0) return '0';
     if (v >= 10000) return v.toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -5647,10 +5764,10 @@ async function _refreshConverterRate() {
 function swapCurrencyDirection() {
     if (!_cdFromCur || !_cdToCur) return;
 
-    // Capture the current result to use as the new input after swap
-    const resultEl   = document.getElementById('cdConverterResult');
+    // Capture the current numeric result (input × rate) to use as the new input
     const inputEl    = document.getElementById('cdConverterInput');
-    const prevResult = resultEl ? resultEl.textContent : '';
+    const prevAmt    = parseFloat(inputEl ? inputEl.value : '');
+    const prevResultNum = (!isNaN(prevAmt) && _cdCurrentRate) ? prevAmt * _cdCurrentRate : NaN;
 
     // Swap codes and invert the cached rate so we don't need to re-fetch
     [_cdFromCur, _cdToCur] = [_cdToCur, _cdFromCur];
@@ -5668,16 +5785,13 @@ function swapCurrencyDirection() {
     _updateConverterRowUI('to',   _cdToCur);
 
     // Mirror result → input (only if it looks like a number)
-    const numericResult = parseFloat((prevResult || '').replace(/,/g, ''));
     let newAmt;
-    if (!isNaN(numericResult) && numericResult > 0) {
-        newAmt = numericResult;
-    } else if (_cdCurrentRate) {
-        newAmt = 1 / _cdCurrentRate;
+    if (!isNaN(prevResultNum) && prevResultNum > 0) {
+        newAmt = parseFloat(_cdInputValue(prevResultNum));
     } else {
-        newAmt = 1;
+        newAmt = _cdDefaultAmount(_cdCurrentRate);
     }
-    if (inputEl) inputEl.value = _fmtAmount(newAmt);
+    if (inputEl) inputEl.value = _cdInputValue(newAmt);
     try { localStorage.setItem(_CD_AMOUNT_LS_KEY, String(newAmt)); } catch (_) {}
     _updateConverterDisplay(newAmt);
 }
@@ -5715,13 +5829,11 @@ function _initCurrencyConverter(fromCur, toCur, rate) {
     let displayAmt;
     if (!isNaN(persistedAmt) && persistedAmt > 0) {
         displayAmt = persistedAmt;
-    } else if (rate && rate !== 0 && rate !== 1) {
-        displayAmt = 1 / rate; // "how many fromCur to get 1 toCur"
     } else {
-        displayAmt = 1;
+        displayAmt = _cdDefaultAmount(rate);
     }
 
-    if (inputEl) inputEl.value = _fmtAmount(displayAmt);
+    if (inputEl) inputEl.value = _cdInputValue(displayAmt);
     _updateConverterDisplay(displayAmt);
 }
 
@@ -5729,6 +5841,14 @@ function _initCurrencyConverter(fromCur, toCur, rate) {
  * Called on every keystroke in the converter input.
  * Persists the entered amount so it survives drawer close/reopen.
  */
+/** Quick-amount chips (10 / 50 / 100 …) */
+function setConverterAmount(v) {
+    const inputEl = document.getElementById('cdConverterInput');
+    if (!inputEl) return;
+    inputEl.value = _cdInputValue(v);
+    onCurrencyConverterInput();
+}
+
 function onCurrencyConverterInput() {
     const inputEl = document.getElementById('cdConverterInput');
     if (!inputEl) return;
@@ -6368,7 +6488,7 @@ function handleAdaptiveDirectionClick(buttonElement, event) {
     } else if (lat !== "" && lat !== "0" && lng !== "" && lng !== "0") {
         window.open(`https://maps.google.com/?q=${lat},${lng}`, '_blank');
     } else {
-        triggerCuteSpeechBubbleHUD("No map data", buttonElement, event);
+        triggerCuteSpeechBubbleHUD("This spot has no map location yet", buttonElement, event);
     }
 }
 
@@ -7385,9 +7505,9 @@ function triggerClearItineraryData() {
     openSettingsConfirmModal({
         faIcon: 'fa-trash-can', iconBg: 'bg-red-500/10', iconColor: 'text-red-400',
         topBar: 'h-0.5 w-full bg-gradient-to-r from-red-500 to-rose-500',
-        title: 'Clear Itinerary',
-        body:  'All timeline maps and saved itinerary schedules will be permanently reset. This cannot be undone.',
-        btnLabel: 'Clear All Data',
+        title: 'Clear all itineraries?',
+        body:  'Every saved itinerary and day plan will be deleted. This can\'t be undone.',
+        btnLabel: 'Clear itineraries',
         btnClass: 'bg-gradient-to-r from-red-600 to-rose-700',
         callback: () => {
             // Reset the in-memory itinerary cache
@@ -7430,9 +7550,9 @@ function switchUserSessionViaSettings() {
     openSettingsConfirmModal({
         faIcon: 'fa-user-gear', iconBg: 'bg-violet-500/10', iconColor: 'text-violet-400',
         topBar: 'h-0.5 w-full bg-gradient-to-r from-violet-500 to-pink-500',
-        title: 'Switch User',
-        body:  `Switch active session to "${selectedUser}"? Your cached data will reload for this profile.`,
-        btnLabel: 'Switch Session',
+        title: `Switch to ${selectedUser}?`,
+        body:  `You'll see ${selectedUser}'s itineraries. Saved spots stay the same.`,
+        btnLabel: 'Switch profile',
         btnClass: 'bg-gradient-to-r from-violet-600 to-pink-600',
         cancelCallback: () => toggleProfileDrawer(true),
         callback: () => {
@@ -7501,6 +7621,10 @@ function validateProfileRenameInput() {
     minCharWarn.classList.add('hidden');
     const nameTaken = registeredUsersList.some(u => u.toLowerCase() === val.toLowerCase());
     if (nameTaken) {
+        // Say *why*: your own current name vs. someone else's
+        const msgEl = nameTakenWarn.querySelector('span');
+        if (msgEl) msgEl.textContent = (currentUser && val.toLowerCase() === currentUser.toLowerCase())
+            ? "That's already your name" : 'Name already taken by another profile';
         nameTakenWarn.classList.remove('hidden');
         submitBtn.disabled = true;
         submitBtn.classList.add('opacity-40', 'cursor-not-allowed');
@@ -7540,9 +7664,9 @@ function commitProfileRename() {
     openSettingsConfirmModal({
         faIcon: 'fa-user-pen', iconBg: 'bg-violet-500/10', iconColor: 'text-violet-400',
         topBar: 'h-0.5 w-full bg-gradient-to-r from-violet-500 to-pink-500',
-        title: 'Rename Profile',
-        body:  `Change your name from "${oldName}" to "${newName}"?`,
-        btnLabel: 'Update Profile',
+        title: 'Rename profile?',
+        body:  `"${oldName}" will become "${newName}" on every device.`,
+        btnLabel: 'Rename',
         cancelCallback: () => toggleProfileDrawer(true),
         btnClass: 'bg-gradient-to-r from-violet-600 to-pink-600',
         showLoading:  true,
@@ -7622,9 +7746,9 @@ function clearDeviceSessionAndLogout() {
     openSettingsConfirmModal({
         faIcon: 'fa-right-from-bracket', iconBg: 'bg-red-500/10', iconColor: 'text-red-400',
         topBar: 'h-0.5 w-full bg-gradient-to-r from-red-500 to-rose-500',
-        title: 'Logout Session',
-        body:  'You will be logged out and your saved offline cache data will be completely reset.',
-        btnLabel: 'Log Out And Reset',
+        title: 'Log out?',
+        body:  'Offline data on this device will be cleared. Your spots stay safe in the cloud.',
+        btnLabel: 'Log out',
         btnClass: 'bg-gradient-to-r from-red-600 to-rose-700',
         callback: () => {
             // Preserve the registered-users list across logout so the login
@@ -8218,20 +8342,34 @@ function _tasksComputeAction(spot) {
     ];
 
     // ── Tier 1: explicit booking_requirement field ─────────────────────────
+    // The field is free text ("No entry tickets are needed…", "Paid tickets are
+    // required…; the courtyard is free"), so read it sentence by sentence:
+    // a clause only creates a task if it asks for booking/tickets AND doesn't
+    // negate it. Optional bookings and transit passes never create tasks.
     if (bookingReq && bookingReq !== 'n/a' && bookingReq !== 'none'
         && bookingReq !== '-' && bookingReq !== 'no' && bookingReq.length > 2) {
 
-        // If the value explicitly says no action → exclude
         for (const phrase of NON_ACTIONABLE) {
-            if (bookingReq.includes(phrase)) return null;
+            if (bookingReq.startsWith(phrase)) return null;
         }
+        if (/(booking|reservations?|registration)[^.;!]{0,25}\boptional\b/.test(bookingReq)) return null;
 
-        // Non-empty, not excluded → actionable; derive urgency from wording
+        const NEG   = /\bno\b[^.;]{0,30}(book|ticket|fee|entry|admission|reserv|registration|advance|pass)|\bnot (required|needed|necessary)\b|\b(isn't|aren't) (required|needed|necessary)\b|\bwithout (a |any )?(booking|ticket|reserv)|\bfree (entry|admission|access|of charge|to (the )?public)|\bcompletely free\b|\b100% free\b|\b(is|are) free\b|metro|navigo|transit|bus ticket|city pass|travel pass/;
+        const WHAT  = /book|reserv|ticket|timed|time slot|slot|admission|registration/;
+        const NEED  = /required|mandatory|must|essential|strict|recommend|advised|advance|ahead|sell out|sold out|only/;
+        const STRONG = /required|mandatory|must|essential|strict|sell out|sold out|\bonly\b/;
+
+        let urgency = 0;
+        for (const clause of bookingReq.split(/[.;!]+|,?\s+but\s+/)) {
+            const c = clause.trim();
+            if (!c || NEG.test(c) || !WHAT.test(c) || !NEED.test(c)) continue;
+            urgency = Math.max(urgency, STRONG.test(c) ? 3 : 2);
+        }
+        if (!urgency) return null;
+
         const raw = (spot.booking_requirement || '').trim();
-        const urgency = /required|mandatory|must|essential/.test(bookingReq) ? 3
-                      : /recommend|advised|suggested|preferred/.test(bookingReq) ? 2
-                      : 2; // default to recommended if wording is ambiguous
-        return { label: raw.length <= 48 ? raw : 'Booking required', urgency };
+        const label = raw.length <= 48 ? raw : (urgency >= 3 ? 'Booking required' : 'Booking recommended');
+        return { label, urgency };
     }
 
     // ── Before Tiers 2+3: bail out if any non-actionable phrase appears
@@ -8313,19 +8451,16 @@ function toggleTasksDrawer(show) {
 function _syncTasksTabUI() {
     const savedBtn = document.getElementById('tasksTabBtnSaved');
     const itinBtn  = document.getElementById('tasksTabBtnItin');
-    const activeC  = 'bg-pink-600 text-white';
-    const inactiveC = 'bg-slate-800 text-slate-400';
-    if (savedBtn) savedBtn.className = `flex-1 text-[10px] font-bold py-1.5 rounded-xl transition-colors ${_tasksTab === 'saved' ? activeC : inactiveC}`;
-    if (itinBtn)  itinBtn.className  = `flex-1 text-[10px] font-bold py-1.5 rounded-xl transition-colors ${_tasksTab === 'itin'  ? activeC : inactiveC}`;
+    savedBtn?.classList.toggle('is-on', _tasksTab === 'saved');
+    itinBtn?.classList.toggle('is-on',  _tasksTab === 'itin');
+    savedBtn?.setAttribute('aria-selected', String(_tasksTab === 'saved'));
+    itinBtn?.setAttribute('aria-selected',  String(_tasksTab === 'itin'));
 }
 
 function _syncTasksFilterUI() {
-    const allBtn   = document.getElementById('tasksToggleBtnAll');
+    // Single "Muted" link toggles between the to-do list and muted items
     const mutedBtn = document.getElementById('tasksToggleBtnMuted');
-    const activeC  = 'bg-slate-700 text-slate-200';
-    const inactiveC = 'text-slate-500';
-    if (allBtn)   allBtn.className   = `text-[9px] font-bold px-2.5 py-1 rounded-lg transition-colors ${_tasksFilter === 'all'   ? activeC : inactiveC}`;
-    if (mutedBtn) mutedBtn.className = `text-[9px] font-bold px-2.5 py-1 rounded-lg transition-colors ${_tasksFilter === 'muted' ? activeC : inactiveC}`;
+    if (mutedBtn) mutedBtn.textContent = _tasksFilter === 'muted' ? 'Back to tasks' : 'Muted';
 }
 
 function switchTasksTab(tab) {
@@ -8358,9 +8493,32 @@ function _tasksUpdatePendingNotch(pending, total) {
     if (tEl) tEl.textContent = String(total);
 }
 
+/**
+ * Saved-spot tasks are scoped to what the user is planning right now:
+ *  • only the selected city (when one is selected), and
+ *  • never spots already marked Done (visited — booking no longer relevant).
+ * Without this the list mixed every city (300+ items) and the badge was always 99+.
+ */
+function _tasksScopedRows() {
+    const rows = Array.isArray(travelSpots) ? travelSpots : [];
+    const city = (typeof checkedCitiesStateArray !== 'undefined' && checkedCitiesStateArray.length)
+        ? String(checkedCitiesStateArray[0]).trim() : null;
+    return rows.filter(r =>
+        (!city || String(r.city || '').trim() === city) &&
+        String(r.status || '').toLowerCase().trim() !== 'done');
+}
+
+function _tasksUpdateScopeLabel() {
+    const el = document.getElementById('tasksScopeLabel');
+    if (!el) return;
+    const city = (typeof checkedCitiesStateArray !== 'undefined' && checkedCitiesStateArray.length)
+        ? checkedCitiesStateArray[0] : null;
+    el.textContent = (_tasksTab === 'saved') ? (city ? ' · ' + city : ' · All cities') : '';
+}
+
 /** Called after data loads — pre-computes the pending count for the HUD badge. */
 function initTasksBadge() {
-    const rows  = Array.isArray(travelSpots) ? travelSpots : [];
+    const rows  = _tasksScopedRows();
     const done  = _tasksGetDone();
     const muted = _tasksGetMuted();
     let count = 0;
@@ -8381,50 +8539,47 @@ function _tasksUrgencyPill(urgency) {
 
 // ── Row builder ───────────────────────────────────────────────────────────
 function _tasksBuildRow(spot, taskKey, action, isDone, isMuted) {
-    const row = document.createElement('div');
-    row.className = `flex items-start gap-2.5 bg-slate-800/40 border border-slate-700/30 rounded-2xl px-3 py-2.5 transition-opacity ${isDone ? 'opacity-40' : ''}`;
-
-    const _esc    = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-    const noteRaw = (spot.notes || spot.long_description || '').trim();
-    const note    = noteRaw.length > 68 ? noteRaw.slice(0, 68) + '…' : noteRaw;
-    const pillCls = _tasksUrgencyPill(action.urgency);
+    const _esc    = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const safeKey = _esc(taskKey);
     const rowid   = _esc(String(spot.rowid || ''));
+    const label   = isDone ? 'Booked' : action.label;
+    const dotCls  = action.urgency >= 3 ? 'is-urgent' : 'is-normal';
 
+    const row = document.createElement('div');
+    row.className = 'v6-task-row' + (isDone ? ' is-done' : '');
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
+    row.onclick = () => tasksOpenTray(String(spot.rowid || ''));
+    row.onkeydown = e => { if (e.key === 'Enter') tasksOpenTray(String(spot.rowid || '')); };
     row.innerHTML = `
-        <button onclick="tasksToggleDone('${safeKey}')"
-                title="${isDone ? 'Mark pending' : 'Mark done'}"
-                class="mt-1 shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all active:scale-90
-                       ${isDone ? 'bg-emerald-500 border-emerald-500' : 'border-slate-500 hover:border-emerald-500/70'}">
-            <i class="fa-solid fa-check text-[7px] ${isDone ? 'text-white' : 'text-transparent'}"></i>
+        <button class="v6-task-check${isDone ? ' is-on' : ''}" onclick="event.stopPropagation(); tasksToggleDone('${safeKey}')"
+                aria-label="${isDone ? 'Mark as not booked' : 'Mark as booked'}" aria-pressed="${isDone}">
+            <i class="fa-solid fa-check"></i>
         </button>
-        <div class="flex-1 min-w-0">
-            <p class="text-[12px] font-black text-slate-200 leading-tight truncate">${_esc(spot.spot_name)}</p>
-            <div class="flex items-center gap-1.5 mt-1 mb-1 min-w-0 overflow-hidden">
-                <span class="text-[8px] font-black px-1.5 py-0.5 rounded-lg min-w-0 truncate ${pillCls}">${_esc(action.label)}</span>
-                <button onclick="tasksToggleMute('${safeKey}')"
-                        class="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[9px] font-bold text-slate-500 border border-slate-700/50 rounded-lg px-2 py-0.5 active:bg-slate-800 transition-colors">
-                    <i class="fa-solid ${isMuted ? 'fa-bell' : 'fa-bell-slash'} text-[8px]"></i>
-                    ${isMuted ? 'Unmute' : "Don't Remind"}
-                </button>
-            </div>
-            ${note ? `<p class="text-[10px] text-slate-500 font-medium line-clamp-1">${_esc(note)}</p>` : ''}
+        <div class="v6-task-main">
+            <div class="v6-task-name">${_esc(spot.spot_name)}</div>
+            <div class="v6-task-meta">${isDone ? '' : `<span class="v6-task-dot ${dotCls}"></span>`}<span>${_esc(label)}</span></div>
         </div>
-        <button onclick="tasksOpenTray('${rowid}')"
-                title="View details"
-                class="mt-0.5 shrink-0 w-7 h-7 flex items-center justify-center rounded-xl bg-slate-700/30 border border-slate-700/40 text-slate-400 active:bg-slate-700 transition-colors">
-            <i class="fa-solid fa-circle-info text-[11px]"></i>
+        <button class="v6-task-mute" onclick="event.stopPropagation(); tasksToggleMute('${safeKey}')"
+                aria-label="${isMuted ? 'Remind me again' : "Don't remind me"}" title="${isMuted ? 'Remind me again' : "Don't remind me"}">
+            <i class="fa-solid ${isMuted ? 'fa-bell' : 'fa-bell-slash'}"></i>
         </button>`;
-
     return row;
+}
+
+/** Small section heading inside the tasks list */
+function _tasksGroupHeader(container, text, count) {
+    const h = document.createElement('div');
+    h.className = 'v6-task-group';
+    h.innerHTML = `<span>${String(text).replace(/</g, '&lt;')}</span>${count != null ? `<span class="v6-muted-txt">${count}</span>` : ''}`;
+    container.appendChild(h);
 }
 
 // ── Empty-state helper ────────────────────────────────────────────────────
 function _tasksEmptyState(container, msg) {
     const el = document.createElement('div');
-    el.className = 'flex flex-col items-center gap-2 mt-10 px-4 text-center';
-    el.innerHTML = `<i class="fa-solid fa-circle-check text-slate-700 text-2xl"></i>
-                    <p class="text-[11px] text-slate-500 font-medium">${msg}</p>`;
+    el.className = 'v6-empty';
+    el.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size:22px;opacity:.5;display:block;margin-bottom:8px"></i>${msg}`;
     container.appendChild(el);
 }
 
@@ -8433,13 +8588,14 @@ function _renderTasksList() {
     const container = document.getElementById('tasksListContent');
     if (!container) return;
     container.innerHTML = '';
+    _tasksUpdateScopeLabel();
     if (_tasksTab === 'saved') _tasksRenderSavedTab(container);
     else                       _tasksRenderItinTab(container);
 }
 
 // ── Saved Spots tab ───────────────────────────────────────────────────────
 function _tasksRenderSavedTab(container) {
-    const rows = Array.isArray(travelSpots) ? travelSpots : [];
+    const rows = _tasksScopedRows();
     if (!rows.length) { _tasksEmptyState(container, 'No saved spots yet'); return; }
 
     const done  = _tasksGetDone();
@@ -8465,7 +8621,7 @@ function _tasksRenderSavedTab(container) {
     const visible = _tasksFilter === 'muted' ? all.filter(i => i.isMuted)
                                               : all.filter(i => !i.isMuted);
     if (!visible.length) {
-        _tasksEmptyState(container, _tasksFilter === 'muted' ? 'No muted items' : 'All clear. Nothing pending!');
+        _tasksEmptyState(container, _tasksFilter === 'muted' ? 'Nothing muted.' : 'All booked. Nothing left to do.');
         return;
     }
 
@@ -8475,8 +8631,20 @@ function _tasksRenderSavedTab(container) {
         return b.action.urgency - a.action.urgency;
     });
 
-    for (const item of visible) {
-        container.appendChild(_tasksBuildRow(item.row, item.key, item.action, item.isDone, item.isMuted));
+    if (_tasksFilter === 'muted') {
+        _tasksGroupHeader(container, 'Muted', visible.length);
+        visible.forEach(i => container.appendChild(_tasksBuildRow(i.row, i.key, i.action, i.isDone, i.isMuted)));
+        return;
+    }
+    const groups = [
+        ['Book now',    visible.filter(i => !i.isDone && i.action.urgency >= 3)],
+        ['Recommended', visible.filter(i => !i.isDone && i.action.urgency <  3)],
+        ['Booked',      visible.filter(i =>  i.isDone)],
+    ];
+    for (const [title, items] of groups) {
+        if (!items.length) continue;
+        _tasksGroupHeader(container, title, items.length);
+        items.forEach(i => container.appendChild(_tasksBuildRow(i.row, i.key, i.action, i.isDone, i.isMuted)));
     }
 }
 
@@ -8526,7 +8694,7 @@ function _tasksRenderItinTab(container) {
     const visible = _tasksFilter === 'muted' ? all.filter(i => i.isMuted)
                                               : all.filter(i => !i.isMuted);
     if (!visible.length) {
-        _tasksEmptyState(container, _tasksFilter === 'muted' ? 'No muted items' : 'All clear. Nothing pending!');
+        _tasksEmptyState(container, _tasksFilter === 'muted' ? 'Nothing muted.' : 'All booked. Nothing left to do.');
         return;
     }
 
@@ -8541,11 +8709,7 @@ function _tasksRenderItinTab(container) {
     let lastTitle = null;
     for (const item of visible) {
         if (item.itinTitle !== lastTitle) {
-            const header = document.createElement('div');
-            header.className = 'flex items-center gap-1.5 px-1 pt-2 pb-1';
-            header.innerHTML = `<i class="fa-solid fa-route text-pink-500/50 text-[9px]"></i>
-                                <span class="text-[9px] font-black uppercase tracking-widest text-slate-500">${(item.itinTitle).replace(/</g,'&lt;')}</span>`;
-            container.appendChild(header);
+            _tasksGroupHeader(container, item.itinTitle);
             lastTitle = item.itinTitle;
         }
         container.appendChild(_tasksBuildRow(item.row, item.key, item.action, item.isDone, item.isMuted));
@@ -8665,7 +8829,7 @@ function tasksOpenTray(rowid) {
     // ── Spot title ────────────────────────────────────────────────────────
     const titleEl = document.getElementById('tspSpotTitle');
     if (titleEl) {
-        titleEl.innerText = row.spot_name || 'Unnamed Destination';
+        titleEl.innerText = row.spot_name || 'Unnamed spot';
         titleEl.className = isDone
             ? 'text-base font-black text-slate-500 line-through mt-2 truncate'
             : 'text-base font-black text-slate-200 mt-2 truncate';
@@ -8674,7 +8838,7 @@ function tasksOpenTray(rowid) {
     // ── Notes ─────────────────────────────────────────────────────────────
     const notesEl = document.getElementById('tspSpotNotes');
     if (notesEl) {
-        notesEl.innerText = row.notes || 'No custom notes assigned';
+        notesEl.innerText = row.notes || 'No notes yet.';
         notesEl.className = isDone
             ? 'text-xs text-slate-500 leading-relaxed overflow-y-auto subtle-scrollbar max-h-[220px] line-through pr-1 select-none'
             : 'text-xs text-slate-400 leading-relaxed overflow-y-auto subtle-scrollbar max-h-[220px] pr-1 select-none';
@@ -8694,10 +8858,10 @@ function tasksOpenTray(rowid) {
                             (rawLat !== '' && rawLat !== '0' && rawLng !== '' && rawLng !== '0');
     if (actionBtn) {
         if (!hasValidMapDest) {
-            actionBtn.innerHTML = "<i class='fa-solid fa-triangle-exclamation'></i>";
+            actionBtn.innerHTML = "<i class='fa-solid fa-location-pin-lock'></i> No location";
             actionBtn.className = "px-6 bg-slate-950 border border-slate-800 text-amber-400 flex items-center justify-center rounded-xl text-sm font-black h-12 whitespace-nowrap";
         } else {
-            actionBtn.innerHTML = "<i class='fa-solid fa-map mr-1.5 text-sm'></i> Directions";
+            actionBtn.innerHTML = "<i class='fa-solid fa-map'></i> Show on map";
             actionBtn.className = "px-4 bg-slate-950 border border-slate-800 text-slate-300 flex items-center justify-center rounded-xl text-xs font-bold h-12 whitespace-nowrap";
         }
     }
@@ -8719,8 +8883,8 @@ function tasksOpenTray(rowid) {
     // ── Done button ───────────────────────────────────────────────────────
     const doneBtn = document.getElementById('tspDoneToggleBtn');
     if (doneBtn) doneBtn.innerHTML = isDone
-        ? '<i class="fa-solid fa-arrow-rotate-left mr-1"></i> Undo'
-        : '<i class="fa-solid fa-check mr-1"></i> Mark Done';
+        ? '<i class="fa-solid fa-arrow-rotate-left"></i> Not done'
+        : '<i class="fa-solid fa-check"></i> Mark done';
 
     // ── Star button ───────────────────────────────────────────────────────
     const starBtn = document.getElementById('tspStarToggleBtn');
@@ -8731,7 +8895,7 @@ function tasksOpenTray(rowid) {
     // ── Back face: long description ───────────────────────────────────────
     const backDesc = document.getElementById('tspBackLongDescription');
     if (backDesc) backDesc.innerText = (row.long_description && row.long_description !== 'N/A')
-        ? row.long_description : 'Disclaimer: Detailed background information unavailable.';
+        ? row.long_description : 'No description added yet.';
 
     // ── Back face: opening hours grid ────────────────────────────────────
     const hoursGrid = document.getElementById('tspBackHoursGrid');
@@ -8747,7 +8911,7 @@ function tasksOpenTray(rowid) {
                 hoursGrid.appendChild(d);
             });
         } else {
-            hoursGrid.innerHTML = '<div class="text-slate-500 italic text-[10px] p-1">Disclaimer: Schedule data unavailable.</div>';
+            hoursGrid.innerHTML = '<div class="v6-hours-empty">Opening hours not added yet.</div>';
         }
     }
 
@@ -8924,10 +9088,11 @@ function sgToggleHeatmap() {
 
         const km = parseInt(document.getElementById('sgHeatmapRadiusSlider')?.value || '150', 10);
 
-        // Close the weather drawer so the map is visible
-        const drawerEl = document.getElementById('weatherDrawer');
-        if (drawerEl && drawerEl.classList.contains('open')) {
-            toggleWeatherDrawer?.();
+        // Close the weather drawer so the overlay is actually visible
+        // (the old code looked for a non-existent #weatherDrawer, so it never closed)
+        const wdOverlay = document.getElementById('weatherDrawerOverlay');
+        if (wdOverlay && !wdOverlay.classList.contains('hidden') && typeof closeWeatherDrawer === 'function') {
+            closeWeatherDrawer();
         }
 
         // Activate overlay via map.js
