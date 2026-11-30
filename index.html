@@ -1142,6 +1142,22 @@
         </button>
     </div>
 
+    <!-- ═══ V6: Filter sheet (filter_v6.js) ═══ -->
+    <div id="v6FOverlay" class="v6-sheet-overlay hidden"></div>
+    <div id="v6FSheet" class="v6-sheet v6-fsheet" role="dialog" aria-modal="true" aria-labelledby="v6FTitle">
+        <div class="v6-sheet-handle"></div>
+        <div class="v6-sheet-head">
+            <span id="v6FTitle" class="v6-sheet-title">Filters</span>
+            <button id="v6FClose" class="v6-sheet-close" aria-label="Close filters"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="v6FBody" class="v6-fbody"></div>
+        <div id="v6FEmptyHint" class="v6-fempty hidden">Nothing matches all of these. Try turning one filter off.</div>
+        <div class="v6-ffoot">
+            <button id="v6FClear" class="v6-btn v6-btn-ghost">Clear all</button>
+            <button id="v6FShow" class="v6-btn v6-btn-primary">Show spots</button>
+        </div>
+    </div>
+
     <!-- ═══ V6: Directions sheet (Route Planner, opened from the + menu) ═══ -->
     <div id="v6RouteOverlay" class="v6-sheet-overlay hidden"></div>
     <div id="v6RouteSheet" class="v6-sheet" role="dialog" aria-label="Directions">
@@ -2860,5 +2876,6 @@
     <script src="map.js"></script>
     <script src="itinerary.js"></script>
     <script src="ui_v6.js"></script>
+    <script src="filter_v6.js"></script>
 </body>
 </html>

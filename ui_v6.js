@@ -62,7 +62,11 @@
         const input = $('v6SearchInput');
         const q = input.value.trim();
         if (!q) return;
-        if (isAiQuery(q)) {
+        if (has('v6FilterSearch')) {
+            // filter_v6.js: AI opens the filter sheet with tags; keyword applies directly
+            // (and never saves a search with 0 results)
+            v6FilterSearch(q, isAiQuery(q) ? 'ai' : 'keyword');
+        } else if (isAiQuery(q)) {
             const ai = $('aiAssistFilterInput');
             if (!ai || !has('submitSmartSearch')) return;
             ai.value = q;
@@ -228,16 +232,17 @@
         if (spotsTab) {
             if (itin) {
                 const it = read.itins().find(i => i.id === itin.itineraryId);
-                const lbl = `Day ${(itin.dayIndex || 0) + 1}${it && it.name ? ' · ' + it.name : ''}`;
+                const nm = it && (it.title || it.name); const lbl = `Day ${(itin.dayIndex || 0) + 1}${nm ? ' · ' + nm : ''}`;
                 html += chip({ act: 'itin-off', icon: 'fa-solid fa-route', label: lbl, on: true, x: true, title: 'Remove itinerary day filter' });
             }
             custom.forEach(f => {
                 html += chip({ act: 'custom-off', val: f.id, icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', label: f.name, on: true, x: true, title: `Remove ${f.name} filter` });
             });
-            // Active categories first, then the most common ones for this city
-            const quick = cats.slice();
-            topCategories(city, 3).forEach(c => { if (!quick.includes(c)) quick.push(c); });
-            quick.slice(0, Math.max(3, cats.length)).forEach(c => {
+            // Active categories first, then the most common ones for this city.
+            // While an itinerary day is on, categories are paused → no category chips.
+            const quick = itin ? [] : cats.slice();
+            if (!itin) topCategories(city, 3).forEach(c => { if (!quick.includes(c)) quick.push(c); });
+            quick.slice(0, itin ? 0 : Math.max(3, cats.length)).forEach(c => {
                 html += chip({ act: 'cat', val: c, label: c, on: cats.includes(c) });
             });
         }
@@ -257,6 +262,7 @@
         setTimeout(renderChips, 340); // after the star-toggle lock releases
     }
     function clearItineraryFilter() {
+        if (has('v6ClearItineraryDay')) { v6ClearItineraryDay(); return; }   // restores paused categories
         try { activeItineraryFilter = null; } catch (_) { return; }
         try { localStorage.removeItem('compass_itinerary_filter'); } catch (_) {}
         if (has('updateHeaderBadgeHUDCounters'))  updateHeaderBadgeHUDCounters();
