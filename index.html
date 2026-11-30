@@ -1655,6 +1655,18 @@
                                 <span class="cd-toggle-knob"></span>
                             </button>
                         </div>
+                        <div class="border-t border-slate-800/60"></div>
+                        <!-- Map tile provider: Stadia (default) / CARTO -->
+                        <div class="space-y-1.5">
+                            <div class="text-[11.5px] font-bold text-slate-300 leading-tight">Map Tiles</div>
+                            <div class="flex rounded-lg overflow-hidden border border-slate-800">
+                                <button id="tileProvBtn-stadia" onclick="setMapTileProvider('stadia')"
+                                    class="flex-1 py-1.5 text-[10px] font-bold text-white bg-blue-600/80 transition-colors">Stadia</button>
+                                <button id="tileProvBtn-carto" onclick="setMapTileProvider('carto')"
+                                    class="flex-1 py-1.5 text-[10px] font-bold text-slate-400 bg-slate-900 transition-colors">CARTO</button>
+                            </div>
+                            <div id="tileProvHint" class="text-[9.5px] text-slate-500 leading-relaxed">Dark, Light &amp; Terrain styles. Satellite always uses Esri.</div>
+                        </div>
                     </div>
                 </div>
                 <hr class="border-slate-800">

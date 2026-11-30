@@ -10,14 +10,14 @@
 //  • Static assets from CDNs       → Cache-first (Leaflet, FA, Tailwind)
 // ================================================================
 
-const CACHE_VERSION  = 'save2go-v5-r16';
+const CACHE_VERSION  = 'save2go-v5-r18';
 const SHELL_CACHE    = CACHE_VERSION + '-shell';
 const CDN_CACHE      = CACHE_VERSION + '-cdn';
 
 // App-shell assets to pre-cache on install.
 // Relative paths resolve against the SW's own URL
-// (https://raj-aryan-kashyap.github.io/Save2GO---V5/sw.js),
-// so they correctly target the /Save2GO---V5/ subdirectory
+// (e.g. https://raj-aryan-kashyap.github.io/Save2GO/sw.js),
+// so they correctly target the repo subdirectory (whatever its name)
 // rather than the bare GitHub Pages root domain.
 const SHELL_ASSETS = [
     './',
@@ -29,6 +29,10 @@ const SHELL_ASSETS = [
     './notification.js',
     './ai_assist.js',
     './manifest.json',
+    './style.css',
+    './favicon.png',
+    './save2go_app_icon_192x192.png',
+    './save2go_app_icon_512x512.png',
 ];
 
 // Hostname patterns that must ALWAYS go to the network (never cached)
@@ -55,7 +59,9 @@ const NETWORK_ONLY_HOSTS = [
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(SHELL_CACHE)
-            .then(cache => cache.addAll(SHELL_ASSETS))
+            // cache:'reload' bypasses the browser HTTP cache so a new SW version
+            // never pre-caches a stale index.html / JS from the previous deploy.
+            .then(cache => cache.addAll(SHELL_ASSETS.map(u => new Request(u, { cache: 'reload' }))))
             .catch(() => {
                 // Non-fatal: shell pre-cache failure should not block SW install.
                 // Assets will be cached on first use instead.

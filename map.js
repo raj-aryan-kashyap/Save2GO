@@ -369,6 +369,10 @@ function initLeafletMapEngineCanvas() {
         fadeAnimation: false
     }).setView([initialView.lat, initialView.lng], initialView.zoom);
 
+    // Tile credit line — required by Stadia / CARTO / Esri free-tier terms.
+    // Styled small and translucent in style.css (.leaflet-control-attribution).
+    L.control.attribution({ position: 'bottomright', prefix: false }).addTo(leafletMapInstance);
+
     setMapBaseLayerProviderSource(currentMapStyleKey);
     mapMarkersLayerGroup = L.layerGroup().addTo(leafletMapInstance);
 
@@ -452,49 +456,128 @@ function initLeafletMapEngineCanvas() {
     if (debugNode) debugNode.innerText = `Zoom: ${leafletMapInstance.getZoom()}`;
 }
 
+// ════════════════════════════════════════════════════════════════
+//  MAP TILE PROVIDERS
+//  ─────────────────
+//  DEFAULT_TILE_PROVIDER  → used when the user hasn't picked one in Settings.
+//  CARTO_API_KEY          → paste the free key CARTO emails you. Leave '' to
+//                           disable CARTO (the app silently falls back to Stadia).
+//                           CARTO keys are domain-restricted, so it's safe to ship.
+//  Stadia needs no key: localhost works as-is, and production works once the
+//  GitHub Pages domain is added in the Stadia dashboard (domain auth).
+//  Satellite always uses Esri World Imagery regardless of provider.
+// ════════════════════════════════════════════════════════════════
+const DEFAULT_TILE_PROVIDER = 'stadia';   // 'stadia' | 'carto'
+const CARTO_API_KEY         = 'cb1_5ikr_1_9c44152a26f92e3f3bdeb932'; // restricted to raj-aryan-kashyap.github.io (won't work on localhost)
+const TILE_PROVIDER_LS_KEY  = 'save2go_tile_provider';
+
+const _OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
+const TILE_PROVIDERS = {
+    stadia: {
+        label: 'Stadia',
+        attribution: '&copy; <a href="https://stadiamaps.com/" target="_blank">Stadia Maps</a> &copy; <a href="https://openmaptiles.org/" target="_blank">OpenMapTiles</a> ' + _OSM_ATTR,
+        urls: {
+            dark:    'https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png',
+            light:   'https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png',
+            terrain: 'https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png',
+        },
+        bg: { dark: '#1a1a2e', light: '#f5f3f0', terrain: '#e8e0d4' },
+        extra: {},
+    },
+    carto: {
+        label: 'CARTO',
+        attribution: _OSM_ATTR + ' &copy; <a href="https://carto.com/attribution/" target="_blank">CARTO</a>',
+        urls: {
+            dark:    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key={cartoKey}',
+            light:   'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key={cartoKey}',
+            terrain: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key={cartoKey}',
+        },
+        bg: { dark: '#0e0e0e', light: '#f2f2f0', terrain: '#e0d7c7' },
+        extra: { subdomains: 'abcd', cartoKey: CARTO_API_KEY },
+    },
+};
+const _ESRI_SAT = {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Imagery &copy; <a href="https://www.esri.com/" target="_blank">Esri</a>, Maxar, Earthstar Geographics',
+};
+
+// Which provider is actually usable right now (CARTO needs a key)
+function getActiveTileProvider() {
+    let p = DEFAULT_TILE_PROVIDER;
+    try { p = localStorage.getItem(TILE_PROVIDER_LS_KEY) || DEFAULT_TILE_PROVIDER; } catch (_) {}
+    if (!TILE_PROVIDERS[p]) p = 'stadia';
+    if (p === 'carto' && !CARTO_API_KEY) p = 'stadia';
+    return p;
+}
+
+// Settings toggle handler
+function setMapTileProvider(provider) {
+    const hint = document.getElementById('tileProvHint');
+    if (provider === 'carto' && !CARTO_API_KEY) {
+        if (hint) {
+            hint.textContent = 'CARTO needs an API key in map.js (CARTO_API_KEY). Using Stadia.';
+            hint.className = 'text-[9.5px] text-amber-400 leading-relaxed';
+        }
+        provider = 'stadia';
+    } else if (hint) {
+        hint.textContent = 'Dark, Light & Terrain styles. Satellite always uses Esri.';
+        hint.className = 'text-[9.5px] text-slate-500 leading-relaxed';
+    }
+    try { localStorage.setItem(TILE_PROVIDER_LS_KEY, provider); } catch (_) {}
+    _syncTileProviderButtons();
+    setMapBaseLayerProviderSource(currentMapStyleKey || 'dark');
+}
+
+function _syncTileProviderButtons() {
+    const active = getActiveTileProvider();
+    Object.keys(TILE_PROVIDERS).forEach(k => {
+        const btn = document.getElementById(`tileProvBtn-${k}`);
+        if (!btn) return;
+        btn.className = 'flex-1 py-1.5 text-[10px] font-bold transition-colors ' +
+            (k === active ? 'text-white bg-blue-600/80' : 'text-slate-400 bg-slate-900');
+    });
+}
+
 function setMapBaseLayerProviderSource(styleKey) {
     if(!leafletMapInstance) return;
     if(activeBaseTileLayer) leafletMapInstance.removeLayer(activeBaseTileLayer);
 
-    let providerUrl = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-    
-    let attributionMeta = { 
+    if (!['dark', 'light', 'terrain', 'satellite'].includes(styleKey)) styleKey = 'dark';
+    const prov = TILE_PROVIDERS[getActiveTileProvider()];
+
+    let attributionMeta = {
         maxZoom: 20,
         preload: true,
-        keepBuffer: 4, 
-        updateWhenIdle: false, 
-        updateWhenZooming: false
+        keepBuffer: 4,
+        updateWhenIdle: false,
+        updateWhenZooming: false,
     };
-    let visibleLabel = "Style: Dark";
+    let providerUrl, bgColour;
+    const visibleLabel = { dark: 'Style: Dark', light: 'Style: Light', terrain: 'Style: Terrain', satellite: 'Style: Sat' }[styleKey];
 
-    if(styleKey === 'light') {
-        providerUrl = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-        visibleLabel = "Style: Light";
-    } else if(styleKey === 'terrain') {
-        providerUrl = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-        visibleLabel = "Style: Terrain";
-    } else if(styleKey === 'satellite') {
-        providerUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+    if (styleKey === 'satellite') {
+        providerUrl = _ESRI_SAT.url;
         attributionMeta.maxZoom = 18;
-        visibleLabel = "Style: Sat";
+        attributionMeta.attribution = _ESRI_SAT.attribution;
+        bgColour = '#000000';
+    } else {
+        providerUrl = prov.urls[styleKey];
+        Object.assign(attributionMeta, prov.extra);
+        attributionMeta.attribution = prov.attribution;
+        bgColour = prov.bg[styleKey];
     }
 
     activeBaseTileLayer = L.tileLayer(providerUrl, attributionMeta).addTo(leafletMapInstance);
     currentMapStyleKey = styleKey;
     localStorage.setItem('compass_map_style', styleKey);
+    _syncTileProviderButtons();
 
     // Match the map container background to the incoming tile palette so that
     // any tiles still loading (including after recenter) show a colour-matched
     // placeholder rather than the default dark background — eliminating the
     // stark black-patch artefact that is most visible on the Light style.
     const mapEl = document.getElementById('map-render-element');
-    if (mapEl) {
-        const bgColour = styleKey === 'light'   ? '#f2f2f0'  // CartoCDN light_all land colour
-                       : styleKey === 'terrain' ? '#e0d7c7'  // CartoCDN Voyager land colour
-                       : styleKey === 'satellite' ? '#000000' // satellite imagery is black
-                       :                           '#1a1a2e'; // dark_all
-        mapEl.style.backgroundColor = bgColour;
-    }
+    if (mapEl) mapEl.style.backgroundColor = bgColour;
 
     const displayLabelNode = document.getElementById('activeLayerDisplayLabel');
     if(displayLabelNode) displayLabelNode.innerText = visibleLabel;
