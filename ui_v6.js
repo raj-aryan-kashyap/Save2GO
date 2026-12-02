@@ -232,7 +232,12 @@
         if (spotsTab) {
             if (itin) {
                 const it = read.itins().find(i => i.id === itin.itineraryId);
-                const nm = it && (it.title || it.name); const lbl = `Day ${(itin.dayIndex || 0) + 1}${nm ? ' · ' + nm : ''}`;
+                const nm = it && (it.title || it.name);
+                // V6: "Day 1 · Tue 14 Jul" (itinerary name lives in the day bar / day sheet)
+                const dc = typeof window.v6ItinDayContext === 'function' ? window.v6ItinDayContext() : null;
+                const dd = dc && dc.day && dc.day.date ? new Date(dc.day.date + 'T00:00:00') : null;
+                const lbl = dc ? `Day ${dc.dayNo}${dd && !isNaN(dd) ? ' · ' + dd.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : (nm ? ' · ' + nm : '')}`
+                               : `Day ${(itin.dayIndex || 0) + 1}${nm ? ' · ' + nm : ''}`;
                 html += chip({ act: 'itin-off', icon: 'fa-solid fa-route', label: lbl, on: true, x: true, title: 'Remove itinerary day filter' });
             }
             custom.forEach(f => {
