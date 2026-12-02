@@ -102,6 +102,14 @@ Before/after on the 7 Paris test itineraries: closed-venue clashes 12 → 0, too
 
 ---
 
+## 11. ✅ Itinerary tab V6 (built 2 Dec, `itin_tab_v6.js`)
+
+Trips list grouped Happening now / Upcoming / Past (progress, next stop, weather, star), day agenda with travel legs, day summary (stops, hours, km on foot, cost, weather) and Route · Add stop · Share. One sheet per stop: directions, done, star, details, start time, length, keep this time (pin), booked time, confirmation code, ticket link, note, price, swap (3 nearby + open + similar), move to another day, skip (stays greyed), remove. Drag (or arrow keys on the handle) to reorder; times re-flow and warn about closed places, tight travel and odd meal times. Undo snackbar on every change. Add stop picker (also "Add to trip" on the map spot card). Google Maps route for the rest of the day, .ics export (trip or day, 30 min reminders), share as text / read-only `#trip=` link (compressed, viewer with "Save a copy") / print-PDF. Sync: slim payload (~60% smaller), `updatedAt` newest-wins merge with a notice, offline queue with Saved / Saving / Offline status. Creation form, calendar, empty state, menu, recalc results and delete dialog restyled.
+
+**Follow-ups:** Apps Script could return real success for saves (currently no-cors = "sent"); suggested/move banners still use old inline styles (CSS-overridden); swipe gestures between days; share link for very large trips can get long (~1.5 KB for 31 stops).
+
+---
+
 ## 2. ⚪ Stargazing data quirks
 
 - Tonight's sky showed **"Best window: 12 AM – 12 AM"** (likely an empty/unsorted window when all hours score similarly). Code: `aap.js` → `_sgLoadAndRender()` / best-window calculation.
@@ -134,7 +142,6 @@ List weather badges now fetch per ~10 km cell with caching and back-off (fixed 3
 ## 9. ⚪ Screens not yet reviewed in the V6 pass
 
 - **Saved Spots tab** list cards (still old style: gradient buttons, all-caps labels, flip cards).
-- **Itinerary tab** (master list cards, "0 Days Remaining" on past trips, day timeline, wizard, calendar modal).
 - **Add spot** form and **AI assist** notepad (FAB satellites).
 - **Stargazing spot detail** bottom HUD and **public holiday** notifier.
 

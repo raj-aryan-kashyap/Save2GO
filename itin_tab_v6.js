@@ -1,0 +1,1195 @@
+// ================================================================
+//  itin_tab_v6.js  —  Save2Go V6 · itinerary tab
+//
+//  1. Trips list (Happening now / Upcoming / Past) + day agenda with travel
+//     between stops, day summary and one action sheet per stop
+//  2. Manual edits: drag to reorder, change a time, pin a time
+//  3. Add a stop (search saved spots → best slot), also from the map card
+//  4. Swap for 3 nearby, open, similar alternatives
+//  5. Undo for done / skip / remove / move / swap / add / reorder / time
+//  6. Open the day's route in Google Maps
+//  7. Add trip or day to calendar (.ics with reminders)
+//  8. Share: text, read-only link (plan packed in the URL), print / PDF
+//  9. Tickets + notes per stop, booked time = fixed time
+// 10. Day cost estimate from prices in the sheet's booking text
+// 11. Slimmer cloud payload, "last updated" conflict handling, offline queue
+//     and a visible saved / syncing / offline status
+//
+//  Reuses itinerary.js data (savedItineraries, activeItineraryId, …) and
+//  planner_v6.js helpers (travel, opening hours, categories).
+// ================================================================
+(function () {
+    'use strict';
+    window.__v6ItinTab = true;
+
+    const $ = id => document.getElementById(id);
+    const has = n => typeof window[n] === 'function';
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const P = () => window.v6Planner;
+    const itins = () => { try { return savedItineraries || []; } catch (_) { return []; } };
+    const spots = () => { try { return travelSpots || []; } catch (_) { return []; } };
+    const active = () => (has('getActiveItinerary') ? getActiveItinerary() : null);
+    const dayIdx = () => { try { return activeItineraryDayTracker || 0; } catch (_) { return 0; } };
+    const today = () => (has('_getLocalYMD') ? _getLocalYMD(0) : new Date().toISOString().slice(0, 10));
+    const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+    const toast = (m, ms) => { if (has('v6Toast')) v6Toast(m, ms); };
+    const snack = (m, label, fn, ms) => { if (has('v6Snack')) v6Snack(m, label, fn, ms || 6000); else toast(m); };
+    const isStar = s => ['high', '🔥', 'must do', 'starred'].includes(String((s && s.priority) || '').toLowerCase());
+
+    function fmtT(min) {
+        if (min == null || isNaN(min)) return '';
+        const d = new Date(2000, 0, 1, 0, Math.round(min));
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    function dateObj(ds) { const [y, m, d] = String(ds).split('-').map(Number); return new Date(y, m - 1, d); }
+    const fmtD = (ds, o) => ds ? dateObj(ds).toLocaleDateString([], o || { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+    function fmtRange(a, b) {
+        if (!a) return 'No dates';
+        if (!b || a === b) return fmtD(a, { day: 'numeric', month: 'short' });
+        const A = dateObj(a), B = dateObj(b);
+        if (A.getMonth() === B.getMonth()) return `${A.getDate()}–${B.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+        return `${fmtD(a, { day: 'numeric', month: 'short' })} – ${fmtD(b, { day: 'numeric', month: 'short' })}`;
+    }
+    const daysBetween = (a, b) => Math.round((dateObj(b) - dateObj(a)) / 864e5);
+    function durTxt(m) { m = Math.round(m); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`; }
+
+    // ── data helpers ─────────────────────────────────────────────────────────
+    const DESC = ['spot_name', 'category', 'notes', 'long_description', 'opening_hours', 'booking_requirement', 'instagram_url', 'ticket_url', 'maps_url', 'latitude', 'longitude', 'city', 'status'];
+    function live(item) { return item ? spots().find(s => String(s.rowid) === String(item.rowid)) : null; }
+    function hydrate(item) {
+        const l = live(item); if (!l) return item;
+        const out = Object.assign({}, item);
+        DESC.forEach(k => { if (l[k] != null && l[k] !== '') out[k] = l[k]; });
+        return out;
+    }
+    function hydrateAll() {
+        if (!spots().length) return;
+        itins().forEach(it => (it.days || []).forEach(d => (d.timeline || []).forEach(item => {
+            const l = live(item); if (!l) return;
+            DESC.forEach(k => { if ((item[k] == null || item[k] === '') && l[k] != null) item[k] = l[k]; });
+        })));
+    }
+    function coords(o) { const c = o && P() ? (function () { const la = parseFloat(o.latitude ?? o._lat), lo = parseFloat(o.longitude ?? o._lng); return (!isNaN(la) && !isNaN(lo) && !(la === 0 && lo === 0)) ? { lat: la, lon: lo } : null; })() : null; return c; }
+    function realDays(it) { return (it.days || []).filter(d => d && !d.isSuggested && d.date); }
+    function saveAndSync(it) { if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save'); else if (has('_saveItineraries')) _saveItineraries(); }
+    const snap = it => JSON.stringify(it.days);
+    function restore(it, json, msg) { it.days = JSON.parse(json); saveAndSync(it); render(); if (msg) toast(msg); }
+
+    // ── trip status ──────────────────────────────────────────────────────────
+    function tripInfo(it) {
+        const rd = realDays(it).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+        const first = rd[0] && rd[0].date, last = rd.length ? rd[rd.length - 1].date : null;
+        const t = today();
+        const all = rd.flatMap(d => d.timeline || []);
+        const done = all.filter(s => s.isDone).length;
+        let status = !first ? 'upcoming' : t < first ? 'upcoming' : t > last ? 'past' : 'now';
+        let next = null, nextDay = null;
+        if (status === 'now') {
+            const td = rd.find(d => d.date === t);
+            if (td) next = (td.timeline || []).find(s => !s.isDone && (s.sch_end || 0) > nowMin()) || null, nextDay = td;
+            if (!next) { const fd = rd.find(d => d.date > t && (d.timeline || []).some(s => !s.isDone)); if (fd) { nextDay = fd; next = fd.timeline.find(s => !s.isDone); } }
+        }
+        const dayNo = status === 'now' ? rd.findIndex(d => d.date >= t) + 1 : 0;
+        return { rd, first, last, status, total: all.length, done, next, nextDay, dayNo, days: rd.length };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  11. SYNC — slim payload, updatedAt, offline queue, status
+    // ════════════════════════════════════════════════════════════════════
+    const HEAVY = ['notes', 'long_description', 'opening_hours', 'booking_requirement', 'search_keywords', 'parsed_query', 'instagram_url', 'ticket_url', 'maps_url', 'reference_link', 'distStr'];
+    function slimItem(x) { const o = {}; Object.keys(x || {}).forEach(k => { if (!HEAVY.includes(k) && x[k] !== undefined) o[k] = x[k]; }); return o; }
+    function slimDays(days) { return Array.isArray(days) ? days.map(d => Object.assign({}, d, { timeline: (d.timeline || []).map(slimItem) })) : days; }
+    function slim(it) {
+        const o = Object.assign({}, it);
+        o.days = slimDays(it.days);
+        ['_preRecalcSnapshot', '_recalcBaseSnapshot', '_pendingSuggestedDays'].forEach(k => { if (o[k]) o[k] = slimDays(o[k]); });
+        return o;
+    }
+    window.v6SlimItinerary = slim;
+    const userKey = () => { try { return String(currentUser || '').trim().toLowerCase().replace(/\s+/g, '_'); } catch (_) { return ''; } };
+    const pendKey = () => `v6_itin_pending_${userKey()}`;
+    const pending = () => { try { return JSON.parse(localStorage.getItem(pendKey()) || '{}'); } catch (_) { return {}; } };
+    const setPending = p => { try { localStorage.setItem(pendKey(), JSON.stringify(p)); } catch (_) {} };
+    const syncState = {};   // id → 'syncing' | 'saved' | 'offline'
+    function setSync(id, st) { syncState[id] = st; paintSync(); }
+    function paintSync() {
+        const it = active();
+        const sub = $('v6ItdSub');
+        if (sub && it) sub.innerHTML = subLine(it);
+        const p = Object.keys(pending()).length;
+        const head = $('v6TripsSync');
+        if (head) head.innerHTML = p ? `<i class="fa-solid fa-cloud-arrow-up"></i> ${p} ${p === 1 ? 'change' : 'changes'} waiting to sync` : '';
+    }
+    function syncLabel(id) {
+        const p = pending()[id];
+        const st = syncState[id];
+        if (st === 'syncing') return '<span class="v6-sync is-busy"><i class="fa-solid fa-arrows-rotate"></i> Saving…</span>';
+        if (p || st === 'offline') return '<span class="v6-sync is-warn"><i class="fa-solid fa-cloud-arrow-up"></i> Offline · will sync</span>';
+        if (st === 'saved') return '<span class="v6-sync is-ok"><i class="fa-solid fa-check"></i> Saved</span>';
+        return '';
+    }
+    const origSync = window.syncItineraryToCloud;
+    async function syncV6(itin, action) {
+        const del = action === 'delete';
+        const real = itin && itin.id ? itins().find(i => i.id === itin.id) : null;
+        if (!del && real) real.updatedAt = Date.now();
+        if (has('_saveItineraries')) _saveItineraries();
+        if (!itin || !itin.id) return;
+        let user = null; try { user = currentUser || null; } catch (_) {}
+        if (!user) return;
+        let backend = null; try { backend = (typeof BACKEND_URL !== 'undefined') ? BACKEND_URL : (typeof API_URL !== 'undefined' ? API_URL : null); } catch (_) {}
+        if (!backend) return;
+        const p = pending(); p[itin.id] = del ? 'delete' : 'save'; setPending(p);
+        if (!navigator.onLine) { setSync(itin.id, 'offline'); return; }
+        setSync(itin.id, 'syncing');
+        const payload = { action: 'sync_itinerary', user, itin_id: itin.id, method: del ? 'delete' : 'save', data: del ? undefined : slim(real || itin) };
+        try {
+            await fetch(backend, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            const q = pending(); delete q[itin.id]; setPending(q);
+            setSync(itin.id, 'saved');
+        } catch (err) {
+            console.warn('[Itinerary V6] sync failed, queued', err);
+            setSync(itin.id, 'offline');
+        }
+    }
+    async function flushPending() {
+        const p = pending();
+        for (const id of Object.keys(p)) {
+            if (p[id] === 'delete') await syncV6({ id }, 'delete');
+            else { const it = itins().find(i => i.id === id); if (it) await syncV6(it, 'save'); else { const q = pending(); delete q[id]; setPending(q); } }
+        }
+        paintSync();
+    }
+    window.v6FlushItinSync = flushPending;
+
+    // Merge after a cloud load: newer local edits win; deletes made offline stay deleted
+    async function mergeAfterLoad(localBefore) {
+        const p = pending();
+        let changed = false;
+        Object.keys(p).forEach(id => { if (p[id] === 'delete') { const i = savedItineraries.findIndex(x => x.id === id); if (i > -1) { savedItineraries.splice(i, 1); changed = true; } } });
+        localBefore.forEach(L => {
+            const i = savedItineraries.findIndex(x => x.id === L.id);
+            if (i < 0) return;
+            const C = savedItineraries[i];
+            const lu = L.updatedAt || 0, cu = C.updatedAt || 0;
+            if (lu > cu) { savedItineraries[i] = L; changed = true; }
+            else if (cu > lu && p[L.id] === 'save') { toast(`“${C.title}” was changed on another device — showing the newer version`, 4500); const q = pending(); delete q[L.id]; setPending(q); }
+        });
+        hydrateAll();
+        if (changed && has('_saveItineraries')) _saveItineraries();
+        if (Object.keys(pending()).length && navigator.onLine) await flushPending();
+        paintSync();
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  9 + 10. Tickets, notes, prices
+    // ════════════════════════════════════════════════════════════════════
+    const CUR = { '€': 'EUR', '$': 'USD', '£': 'GBP', '₹': 'INR', '¥': 'JPY', 'EUR': 'EUR', 'USD': 'USD', 'GBP': 'GBP', 'INR': 'INR', 'CHF': 'CHF', 'JPY': 'JPY' };
+    const SYM = { EUR: '€', USD: '$', GBP: '£', INR: '₹', JPY: '¥', CHF: 'CHF ' };
+    function price(item) {
+        if (item._price != null && item._price !== '') return { amt: Number(item._price), cur: item._priceCur || 'EUR', own: true };
+        const t = String(item.booking_requirement || '') + ' ' + String(item._note || '');
+        const re = /(€|\$|£|₹|¥|\b(?:EUR|USD|GBP|INR|CHF|JPY)\b)\s?(\d+(?:[.,]\d{1,2})?)(?:\s?(?:–|-|to)\s?(?:€|\$|£|₹|¥|EUR|USD|GBP|INR|CHF|JPY)?\s?(\d+(?:[.,]\d{1,2})?))?|(\d+(?:[.,]\d{1,2})?)\s?(€|\b(?:EUR|USD|GBP|INR|CHF|JPY)\b)/i;
+        const m = t.match(re);
+        if (m) {
+            if (m[1]) { const a = parseFloat(m[2].replace(',', '.')), b = m[3] ? parseFloat(m[3].replace(',', '.')) : a; return { amt: (a + b) / 2, cur: CUR[m[1].toUpperCase()] || CUR[m[1]] || 'EUR', range: !!m[3] }; }
+            return { amt: parseFloat(m[4].replace(',', '.')), cur: CUR[m[5].toUpperCase()] || 'EUR' };
+        }
+        if (/\bfree\b/i.test(t) && !/not free/i.test(t)) return { amt: 0, cur: null, free: true };
+        return null;
+    }
+    const money = (a, cur) => `${SYM[cur] || (cur ? cur + ' ' : '')}${a >= 100 ? Math.round(a).toLocaleString() : Math.round(a)}`;
+    function dayCost(day) {
+        const by = {}; let unknown = 0, counted = 0;
+        (day.timeline || []).filter(x => !x.isSkipped).forEach(x => {
+            const h = hydrate(x);
+            if (x._meal || /food|restaurant/i.test(h.category || '')) return;
+            const p = price(h);
+            if (!p) { unknown++; return; }
+            counted++;
+            if (p.cur) by[p.cur] = (by[p.cur] || 0) + p.amt;
+        });
+        const cur = Object.keys(by).sort((a, b) => by[b] - by[a])[0];
+        return { cur, amt: cur ? by[cur] : 0, unknown, counted };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  2. Retime after manual changes
+    // ════════════════════════════════════════════════════════════════════
+    const isFixed = x => !!(x._pinned || x._bookedTime != null);
+    function retime(it, day, startAt) {
+        const T = day.timeline || [];
+        const date = day.date;
+        const dayEnd = (it.config && it.config.end) ?? 1260;
+        const base = it.config && it.config.base;
+        let prevEnd = null, prevPos = base && base.lat != null ? { lat: base.lat, lon: base.lon } : null;
+        T.forEach((x, i) => {
+            if (x.isSkipped) { x._warn = undefined; return; }
+            const h = hydrate(x);
+            const pos = coords(h);
+            const dur = Math.max(10, (x.sch_end - x.sch_start) || x.logicDur || 60);
+            let warn = '';
+            const tr = prevPos && pos && P() ? P().travel(prevPos, pos) : null;
+            if (tr) { x._travelMin = tr.min; x._travelMode = tr.mode; }
+            if (x.isDone) { /* keep done times */ }
+            else if (isFixed(x)) {
+                if (prevEnd != null && tr && prevEnd + tr.min > x.sch_start) warn = `Not enough time to get here (${prevEnd + tr.min - x.sch_start} min short)`;
+                else if (prevEnd != null && prevEnd > x.sch_start) warn = 'Overlaps the stop before';
+            } else {
+                let start = prevEnd == null ? (startAt != null ? startAt : x.sch_start) : prevEnd + (tr ? tr.min : 10) + 5;
+                start = Math.ceil(start / 5) * 5;
+                if (P()) {
+                    const info = P().catInfo(h.category);
+                    const hr = P().hoursFor(h, info, date);
+                    let ok = false;
+                    for (const r of hr.ranges) { const s0 = Math.max(start, r[0]); if (s0 + dur <= r[1] && s0 - start <= 60) { start = s0; ok = true; break; } }
+                    if (!ok && hr.real) warn = hr.ranges.length ? `Closes at ${fmtT(Math.min(...hr.ranges.map(r => r[1])) % 1440)} — before you'd finish` : `Closed on ${fmtD(date, { weekday: 'long' })}s`;
+                }
+                x.sch_start = start; x.sch_end = start + dur;
+            }
+            if (!warn && x._meal && !x.isDone) {
+                const W = { breakfast: [420, 630, 'breakfast'], lunch: [690, 870, 'lunch'], dinner: [1080, 1290, 'dinner'] }[x._meal];
+                if (W && (x.sch_start < W[0] || x.sch_start > W[1])) warn = `${fmtT(x.sch_start)} is ${x.sch_start < W[0] ? 'early' : 'late'} for ${W[2]}`;
+            }
+            if (!warn && x.sch_end > dayEnd + 120) warn = `Ends after your day (${fmtT(dayEnd)})`;
+            x._warn = warn || undefined;
+            prevEnd = x.sch_end; if (pos) prevPos = pos;
+        });
+        return T.filter(x => x._warn).length;
+    }
+    function firstStart(day, it) {
+        const t = (day.timeline || []).filter(x => !x.isDone).map(x => x.sch_start).filter(n => n != null);
+        return t.length ? Math.min(...t) : ((it.config && it.config.start) ?? 540);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  1. TRIPS LIST
+    // ════════════════════════════════════════════════════════════════════
+    const origRenderMaster = window.renderItineraryMasterDashboardWorkspace;
+    let pastOpen = false;
+    function renderMaster() {
+        const list = $('itineraryMasterListScroll');
+        if (!list || !itins().length) return origRenderMaster.apply(this, arguments);
+        $('itineraryMasterListView').classList.remove('hidden');
+        $('itineraryDetailView').classList.add('hidden');
+        $('itineraryMasterListHeader').classList.remove('hidden');
+        $('itineraryEmptyStateLanding').classList.add('hidden');
+        Array.from(list.children).forEach(el => { if (el.id !== 'itineraryEmptyStateLanding') el.remove(); });
+        hydrateAll();
+        let starOnly = false, cities = [];
+        try { starOnly = !!itinShowStarredOnly; cities = checkedCitiesStateArray || []; } catch (_) {}
+        const vis = itins().filter(it => (!starOnly || it.starred) && (!cities.length || cities.includes(it.city)));
+        const groups = { now: [], upcoming: [], past: [] };
+        vis.forEach(it => { const ti = tripInfo(it); groups[ti.status].push({ it, ti }); });
+        const byStar = (a, b) => (b.it.starred ? 1 : 0) - (a.it.starred ? 1 : 0);
+        groups.now.sort((a, b) => byStar(a, b) || (a.ti.first < b.ti.first ? -1 : 1));
+        groups.upcoming.sort((a, b) => byStar(a, b) || ((a.ti.first || '9') < (b.ti.first || '9') ? -1 : 1));
+        groups.past.sort((a, b) => byStar(a, b) || (a.ti.last > b.ti.last ? -1 : 1));
+        const wrap = document.createElement('div');
+        wrap.className = 'v6-trips';
+        let html = '';
+        if (!vis.length) {
+            html = `<div class="v6-empty-card"><i class="fa-regular fa-star"></i><div class="v6-row-title">${starOnly ? 'No starred trips' : 'No trips in this city'}</div><div class="v6-row-sub">${starOnly ? 'Star a trip to keep it here.' : 'Clear the city filter to see all trips.'}</div>
+                <button class="v6-btn v6-btn-ghost" data-act="${starOnly ? 'allstars' : 'allcities'}">Show all trips</button></div>`;
+        }
+        const sec = (title, arr, cls) => arr.length ? `<div class="v6-trips-sec ${cls || ''}">${title}</div>` + arr.map(card).join('') : '';
+        html += sec('Happening now', groups.now) + sec('Upcoming', groups.upcoming);
+        if (groups.past.length) {
+            const shown = pastOpen ? groups.past : groups.past.slice(0, 2);
+            html += `<div class="v6-trips-sec">Past · ${groups.past.length}</div>` + shown.map(card).join('');
+            if (groups.past.length > 2) html += `<button class="v6-trips-more" data-act="past">${pastOpen ? 'Show fewer' : `Show ${groups.past.length - 2} more`}</button>`;
+        }
+        wrap.innerHTML = html;
+        list.appendChild(wrap);
+        wrap.onclick = e => {
+            const b = e.target.closest('[data-act]');
+            if (b) {
+                e.stopPropagation();
+                if (b.dataset.act === 'star') return toggleItineraryStar(b.dataset.id);
+                if (b.dataset.act === 'past') { pastOpen = !pastOpen; return renderMaster(); }
+                if (b.dataset.act === 'allstars') return setItinFilterState(false);
+                if (b.dataset.act === 'allcities') { try { checkedCitiesStateArray = []; if (has('commitFilterChanges')) commitFilterChanges(); } catch (_) {} return renderMaster(); }
+            }
+            const c = e.target.closest('.v6-trip'); if (c) openItineraryDetailView(c.dataset.id);
+        };
+        wrap.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('v6-trip')) { e.preventDefault(); openItineraryDetailView(e.target.dataset.id); } };
+        paintSync();
+        tripWeather(groups.now.concat(groups.upcoming));
+    }
+    function card({ it, ti }) {
+        const pct = ti.total ? Math.round(ti.done / ti.total * 100) : 0;
+        const t = today();
+        const badge = ti.status === 'now' ? `Day ${ti.dayNo} of ${ti.days}`
+            : ti.status === 'upcoming' ? (ti.first ? (daysBetween(t, ti.first) === 1 ? 'Tomorrow' : `in ${daysBetween(t, ti.first)} days`) : 'No dates')
+            : `Ended ${fmtD(ti.last, { day: 'numeric', month: 'short' })}`;
+        const base = it.config && it.config.base && it.config.base.source !== 'centre' ? ` · from ${esc(it.config.base.label)}` : '';
+        let mid = '';
+        if (ti.status === 'now' && ti.next) {
+            const when = ti.nextDay && ti.nextDay.date !== t ? fmtD(ti.nextDay.date, { weekday: 'short' }) + ' ' : '';
+            mid = `<div class="v6-trip-next">Up next · <b>${esc(ti.next.spot_name)}</b> · ${when}${fmtT(ti.next.sch_start)}</div>`;
+        } else if (ti.status === 'now') mid = `<div class="v6-trip-next">All of today's stops are done</div>`;
+        return `<div class="v6-trip is-${ti.status}${it.starred ? ' is-starred' : ''}" id="itin-master-card-${esc(it.id)}" data-id="${esc(it.id)}" role="button" tabindex="0" aria-label="${esc(it.title)}, ${badge}">
+            <div class="v6-trip-top"><span class="v6-trip-title">${esc(it.title)}</span>
+              <button class="v6-trip-star" data-act="star" data-id="${esc(it.id)}" aria-label="${it.starred ? 'Unstar' : 'Star'} trip" aria-pressed="${!!it.starred}"><i class="fa-${it.starred ? 'solid' : 'regular'} fa-star"></i></button>
+              <span class="v6-trip-badge">${badge}</span></div>
+            <div class="v6-trip-sub">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)} · ${ti.days} day${ti.days !== 1 ? 's' : ''}${base}</div>
+            ${mid}
+            ${ti.total ? `<div class="v6-bar"><span style="width:${pct}%"></span></div>` : ''}
+            <div class="v6-trip-foot"><span>${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span><span class="v6-trip-wx" data-wx="${esc(it.id)}"></span></div>
+          </div>`;
+    }
+    async function tripWeather(arr) {
+        for (const { it, ti } of arr) {
+            if (!ti.first || daysBetween(today(), ti.first) > 6 || !has('fetchItineraryForecast') || !has('_getItinLatLon')) continue;
+            try {
+                const [lat, lon] = _getItinLatLon(it.days);
+                const fc = await fetchItineraryForecast(lat, lon, it.city);
+                const ds = (fc && fc.days || []).filter(d => d.date >= ti.first && d.date <= ti.last);
+                if (!ds.length) continue;
+                const hi = Math.max(...ds.map(d => d.tempMax ?? d.temp)), lo = Math.min(...ds.map(d => d.tempMin ?? d.temp));
+                const rain = ds.some(d => { const c = +d.wmoCode; return (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95; });
+                const el = document.querySelector(`[data-wx="${CSS.escape(it.id)}"]`);
+                if (el) el.innerHTML = `<i class="fa-solid ${rain ? 'fa-cloud-rain' : 'fa-cloud-sun'}"></i> ${lo}–${hi}°${rain ? ' · rain' : ''}`;
+            } catch (_) {}
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  1. DAY VIEW
+    // ════════════════════════════════════════════════════════════════════
+    function subLine(it) {
+        const ti = tripInfo(it);
+        return `${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)}${syncLabel(it.id) ? ' · ' + syncLabel(it.id) : ''}`;
+    }
+    const stripReason = r => String(r || '').split(' · ').filter(p => !/(walk|transit|train or car)( from .*)?$/.test(p)).join(' · ');
+    function stopState(x, day, i, T) {
+        if (x.isSkipped) return 'skipped';
+        if (x.isDone) return 'done';
+        if (day.date !== today()) return day.date < today() ? 'missed' : '';
+        const n = nowMin();
+        if (n >= x.sch_start && n < x.sch_end) return 'now';
+        if (n >= x.sch_end) return 'overdue';
+        const firstOpen = T.findIndex(y => !y.isDone && !y.isSkipped && y.sch_end > n);
+        return firstOpen === i ? 'next' : '';
+    }
+    let lastRenderedKey = null;
+    function render() {
+        const it = active();
+        const box = $('itineraryTimelineScrollContainer');
+        if (!it || !box) return;
+        hydrateAll();
+        let di = dayIdx();
+        if (di >= it.days.length) { di = Math.max(0, it.days.length - 1); activeItineraryDayTracker = di; }
+        const day = it.days[di];
+        $('detailItineraryTitle').textContent = it.title || 'Trip';
+        $('v6ItdSub').innerHTML = subLine(it);
+        if (has('_syncDetailViewStarBtn')) _syncDetailViewStarBtn(it);
+        if (has('_updateBurgerMenuUndoBtn')) _updateBurgerMenuUndoBtn();
+        renderStrip(it, di);
+        const key = `${it.id}:${di}`;
+        const keepScroll = key === lastRenderedKey ? box.scrollTop : null;
+        lastRenderedKey = key;
+        box.innerHTML = '';
+        if (!day) { box.innerHTML = '<div class="v6-empty-card"><div class="v6-row-title">This trip has no days</div></div>'; return; }
+        const T = day.timeline || [];
+        retimeWarnOnly(it, day);
+
+        // banners from the recalculate engine (kept as they are)
+        const top = document.createElement('div'); top.className = 'v6-ag-top';
+        box.appendChild(top);
+        try {
+            if (it._recalcMoveGuidance && !day.isSuggested && has('_createRecalcMoveGuidanceBanner')) top.appendChild(_createRecalcMoveGuidanceBanner(it, !!(it._recalcMoveGuidance.liftedByDayIdx || {})[di]));
+            if (it._suggestedBanner && it._suggestedBanner.active && !day.isSuggested && has('_createSuggestedTimelineBanner')) top.appendChild(_createSuggestedTimelineBanner(it));
+        } catch (e) { console.warn(e); }
+        if (has('_injectItinHolidayBanner') && day.date) { try { _injectItinHolidayBanner(top, it, day.date); } catch (_) {} }
+        sentenceCase(top);
+
+        // day summary
+        const walkKm = T.reduce((a, x, i) => a + (i && x._travelMode === 'walk' && P() ? (P().travel(coords(hydrate(T[i - 1])), coords(hydrate(x))).km || 0) : 0), 0);
+        const cost = dayCost(day);
+        const sum = document.createElement('div');
+        sum.className = 'v6-ag-sum';
+        const done = T.filter(x => x.isDone).length;
+        sum.innerHTML = `<div class="v6-ag-chips">
+              <span class="v6-chip">${T.filter(x => !x.isSkipped).length} stop${T.filter(x => !x.isSkipped).length !== 1 ? 's' : ''}${done ? ` · ${done} done` : ''}</span>
+              ${T.length ? `<span class="v6-chip">${fmtT(T[0].sch_start)}–${fmtT(T[T.length - 1].sch_end)}</span>` : ''}
+              ${walkKm >= 0.3 ? `<span class="v6-chip"><i class="fa-solid fa-person-walking"></i> ${walkKm.toFixed(1)} km</span>` : ''}
+              ${cost.cur ? `<button class="v6-chip" id="v6CostChip" data-act="cost" data-unknown="${cost.unknown}" aria-label="Estimated cost for this day">≈ ${money(cost.amt, cost.cur)}${cost.unknown ? '+' : ''}</button>` : ''}
+              <span class="v6-chip" id="detailDayWeatherBadge"></span>
+            </div>
+            <div class="v6-ag-actions">
+              <button class="v6-btn v6-btn-ghost" data-act="route"${T.some(x => !x.isDone) ? '' : ' disabled'}><i class="fa-solid fa-route"></i> Route</button>
+              <button class="v6-btn v6-btn-ghost" data-act="add"><i class="fa-solid fa-plus"></i> Add stop</button>
+              <button class="v6-btn v6-btn-ghost" data-act="share"><i class="fa-solid fa-arrow-up-from-bracket"></i> Share</button>
+            </div>`;
+        box.appendChild(sum);
+        if (has('_fetchAndRenderDetailDayWeather') && day.date) _fetchAndRenderDetailDayWeather(it.city, day.date, di, it.days);
+        convertCost(cost);
+        const notes = has('v6PlanNotesEl') ? v6PlanNotesEl(it, day) : null;
+        if (notes) box.appendChild(notes);
+
+        if (!T.length) {
+            const em = document.createElement('div'); em.className = 'v6-empty-card';
+            em.innerHTML = `<i class="fa-regular fa-calendar"></i><div class="v6-row-title">${day.isSuggested ? 'Nothing fits this extra day' : 'No stops planned'}</div><div class="v6-row-sub">Add places from your saved spots.</div><button class="v6-btn v6-btn-primary" data-act="add"><i class="fa-solid fa-plus"></i> Add a stop</button>`;
+            box.appendChild(em);
+        } else {
+            const list = document.createElement('ol'); list.className = 'v6-ag'; list.setAttribute('aria-label', 'Stops');
+            let html = '';
+            T.forEach((x, i) => {
+                const h = hydrate(x);
+                if ((i > 0 || x._travelMin) && !x.isSkipped) {
+                    const mode = x._travelMode || 'walk';
+                    let pi = i - 1; while (pi >= 0 && T[pi].isSkipped) pi--;
+                    const gap = pi >= 0 ? x.sch_start - T[pi].sch_end - (x._travelMin || 0) : 0;
+                    const short = pi >= 0 && x._travelMin != null && x.sch_start - T[pi].sch_end < x._travelMin;
+                    html += `<li class="v6-leg${short ? ' is-warn' : ''}" aria-hidden="${i === 0}"><i class="fa-solid ${mode === 'walk' ? 'fa-person-walking' : mode === 'transit' ? 'fa-train-subway' : 'fa-car-side'}"></i>
+                        ${x._travelMin != null ? durTxt(x._travelMin) + (mode === 'walk' ? ' walk' : mode === 'transit' ? ' by transit' : ' by train or car') : ''}${i === 0 ? ' from your base' : ''}${gap >= 25 ? ` · ${durTxt(gap)} free` : ''}${short ? ' · tight' : ''}</li>`;
+                }
+                const st = stopState(x, day, i, T);
+                const why = x._warn ? `<div class="v6-stop-warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(x._warn)}</div>`
+                    : stripReason(x._reason) ? `<div class="v6-stop-why">${esc(stripReason(x._reason))}</div>` : '';
+                const p = price(h);
+                const tags = [
+                    st === 'skipped' ? '<span class="v6-tag">Skipped</span>' : st === 'now' ? '<span class="v6-tag is-now">Now</span>' : st === 'next' ? '<span class="v6-tag is-next">Up next</span>' : st === 'overdue' ? '<span class="v6-tag is-warn">Overdue</span>' : '',
+                    isFixed(x) ? `<span class="v6-tag"><i class="fa-solid fa-lock"></i> ${x._bookedTime != null ? 'Booked' : 'Fixed'}</span>` : '',
+                    x._ticketCode || x._ticketUrl ? '<span class="v6-tag"><i class="fa-solid fa-ticket"></i> Ticket</span>' : '',
+                    x._note ? '<span class="v6-tag"><i class="fa-regular fa-note-sticky"></i> Note</span>' : '',
+                    p && !x._meal ? `<span class="v6-tag">${p.free ? 'Free' : '≈ ' + money(p.amt, p.cur)}</span>` : '',
+                    isStar(h) ? '<span class="v6-tag is-star"><i class="fa-solid fa-star"></i></span>' : '',
+                ].join('');
+                html += `<li class="v6-stop is-${st || 'plain'}${x._meal ? ' is-meal' : ''}" data-i="${i}" id="itin-timeline-card-${di}-${i}">
+                    <div class="v6-stop-time"><span>${fmtT(x.sch_start)}</span><small>${durTxt(x.sch_end - x.sch_start)}</small></div>
+                    <button class="v6-stop-check" data-act="done" aria-label="${x.isDone ? 'Mark not done' : 'Mark done'}: ${esc(h.spot_name)}" aria-pressed="${!!x.isDone}"><i class="fa-solid fa-check"></i></button>
+                    <div class="v6-stop-main" data-act="open" role="button" tabindex="0">
+                      <div class="v6-stop-name">${x._meal ? '<i class="fa-solid fa-utensils"></i> ' : ''}${esc(h.spot_name)}</div>
+                      <div class="v6-stop-sub">${esc(String(h.category || '').split(',')[0])}</div>
+                      ${why}
+                      ${tags ? `<div class="v6-stop-tags">${tags}</div>` : ''}
+                    </div>
+                    ${x.isDone ? '' : `<button class="v6-stop-grip" data-act="grip" aria-label="Drag to reorder ${esc(h.spot_name)}"><i class="fa-solid fa-grip-vertical"></i></button>`}
+                  </li>`;
+            });
+            list.innerHTML = html;
+            box.appendChild(list);
+            const foot = document.createElement('div'); foot.className = 'v6-ag-foot';
+            foot.innerHTML = `<button class="v6-btn v6-btn-ghost" data-act="add"><i class="fa-solid fa-plus"></i> Add a stop</button>`;
+            box.appendChild(foot);
+        }
+        box.onclick = onAgendaClick;
+        box.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset.act === 'open') { e.preventDefault(); openStop(+e.target.closest('.v6-stop').dataset.i); } };
+        bindDrag(box);
+        // scroll: keep position on re-render, else land on now / next / first undone
+        requestAnimationFrame(() => {
+            if (keepScroll != null) { box.scrollTop = keepScroll; return; }
+            const target = box.querySelector('.v6-stop.is-now') || box.querySelector('.v6-stop.is-next') || box.querySelector('.v6-stop.is-overdue') || (T.some(x => x.isDone) ? box.querySelector('.v6-stop:not(.is-done)') : null);
+            box.scrollTop = target ? Math.max(0, target.offsetTop - 120) : 0;
+        });
+    }
+    // Old banners use Title Case — bring their copy in line with V6
+    function sentenceCase(root) {
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const fix = t => t.replace(/Suggested Extra (Days?)/g, (m, d) => 'suggested extra ' + d.toLowerCase()).replace(/Add (This Day|These Days) to My Trip/g, (m, d) => 'Add ' + d.toLowerCase() + ' to my trip').replace(/Activities Redistributed/g, 'Stops moved').replace(/— Redistributed Activities/g, '· moved stops').replace(/\bView Day\b/g, 'View day');
+        let n; while ((n = w.nextNode())) { const v = fix(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
+    }
+    // warnings are recomputed on render without moving anything
+    function retimeWarnOnly(it, day) {
+        const copy = JSON.parse(JSON.stringify(day.timeline || []));
+        copy.forEach(x => { x._pinnedTmp = true; });
+        const T = day.timeline || [];
+        // compute travel + warnings with everything treated as fixed
+        const tmp = { date: day.date, timeline: copy.map(x => Object.assign({}, x, { _pinned: true })) };
+        retime(it, tmp);
+        T.forEach((x, i) => {
+            x._travelMin = tmp.timeline[i]._travelMin; x._travelMode = tmp.timeline[i]._travelMode;
+            if (!x.isDone && !x.isSkipped) {
+                let w = tmp.timeline[i]._warn;
+                if (!w && P()) {
+                    const h = hydrate(x), hr = P().hoursFor(h, P().catInfo(h.category), day.date);
+                    if (hr.real && !hr.ranges.some(r => x.sch_start >= r[0] && x.sch_end <= r[1]))
+                        w = hr.ranges.length ? `Open ${hr.ranges.map(r => fmtT(r[0]) + '–' + fmtT(r[1] % 1440)).join(', ')} — outside this time` : `Closed on ${fmtD(day.date, { weekday: 'long' })}s`;
+                }
+                x._warn = w || undefined;
+            }
+        });
+    }
+    async function convertCost(cost) {
+        let home = null; try { home = _homeCurrency; } catch (_) {}
+        if (!cost.cur || !home || home === cost.cur || !has('_fetchFXRate')) return;
+        const r = await _fetchFXRate(cost.cur, home);
+        const chip = $('v6CostChip');
+        if (r && chip) chip.textContent = `≈ ${money(cost.amt, cost.cur)} · ${money(cost.amt * r, home)}${cost.unknown ? '+' : ''}`;
+    }
+    function renderStrip(it, di) {
+        const strip = $('v6DayStrip'); if (!strip) return;
+        const t = today();
+        strip.innerHTML = it.days.map((d, i) => {
+            const isT = d.date === t;
+            const lbl = d.isSuggested ? 'Extra' : `Day ${i + 1}`;
+            const done = (d.timeline || []).length && d.timeline.every(x => x.isDone);
+            return `<button role="tab" aria-selected="${i === di}" class="v6-dchip${i === di ? ' is-on' : ''}${isT ? ' is-today' : ''}${d.isSuggested ? ' is-extra' : ''}${d.isDayTrip ? ' is-trip' : ''}" data-day="${i}">
+                <span>${lbl}${done ? ' <i class="fa-solid fa-check"></i>' : ''}</span><small>${isT ? 'Today' : fmtD(d.date, { weekday: 'short', day: 'numeric' })}</small></button>`;
+        }).join('');
+        strip.onclick = e => { const b = e.target.closest('[data-day]'); if (!b) return; activeItineraryDayTracker = +b.dataset.day; render(); };
+        const on = strip.querySelector('.is-on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+
+    function onAgendaClick(e) {
+        const b = e.target.closest('[data-act]'); if (!b) return;
+        const li = b.closest('.v6-stop'); const i = li ? +li.dataset.i : null;
+        const a = b.dataset.act;
+        if (a === 'done') return toggleDone(i);
+        if (a === 'open') return openStop(i);
+        if (a === 'route') return routeInMaps();
+        if (a === 'add') return openAddStop();
+        if (a === 'share') return openShare();
+        if (a === 'cost') { const u = +b.dataset.unknown; return toast(`Entry prices per person, from your notes${u ? ` · ${u} stop${u !== 1 ? 's have' : ' has'} no price — add one in the stop's details` : ''}. Meals not included.`, 5000); }
+    }
+
+    // ── 5. undoable mutations ────────────────────────────────────────────────
+    function mutate(label, fn, { retimeDay = true, undo = true } = {}) {
+        const it = active(); if (!it) return;
+        const day = it.days[dayIdx()];
+        const before = snap(it);
+        const start = day ? firstStart(day, it) : null;
+        const res = fn(it, day);
+        if (res === false) return;
+        if (retimeDay && day) retime(it, day, start);
+        saveAndSync(it);
+        render();
+        if (undo) snack(typeof label === 'function' ? label(res) : label, 'Undo', () => restore(it, before, 'Undone'));
+        return res;
+    }
+    function toggleDone(i) {
+        const it = active(); const x = it && it.days[dayIdx()].timeline[i]; if (!x) return;
+        const name = hydrate(x).spot_name;
+        mutate(x.isDone ? `${name} marked not done` : `${name} done`, (it2, d) => { d.timeline[i].isDone = !d.timeline[i].isDone; }, { retimeDay: false });
+    }
+
+    // ── 2. drag to reorder ───────────────────────────────────────────────────
+    function bindDrag(box) {
+        box.querySelectorAll('[data-act="grip"]').forEach(g => {
+            g.onpointerdown = ev => startDrag(ev, g.closest('.v6-stop'), box);
+            g.onkeydown = ev => {   // keyboard: arrow up/down moves the stop
+                if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+                ev.preventDefault();
+                const i = +g.closest('.v6-stop').dataset.i, j = i + (ev.key === 'ArrowUp' ? -1 : 1);
+                moveStop(i, j);
+            };
+        });
+    }
+    function startDrag(ev, li, box) {
+        ev.preventDefault();
+        const items = [...box.querySelectorAll('.v6-stop')];
+        const from = +li.dataset.i;
+        const rects = items.map(el => el.getBoundingClientRect());
+        const startY = ev.clientY;
+        let to = from;
+        li.classList.add('is-drag');
+        li.setPointerCapture && li.setPointerCapture(ev.pointerId);
+        const move = e => {
+            const dy = e.clientY - startY;
+            li.style.transform = `translateY(${dy}px)`;
+            const cy = rects[from].top + rects[from].height / 2 + dy;
+            to = from;
+            rects.forEach((r, k) => { if (k !== from && cy > r.top && cy < r.bottom) to = k; });
+            items.forEach((el, k) => {
+                if (k === from) return;
+                const shift = (from < to && k > from && k <= to) ? -rects[from].height - 8 : (from > to && k < from && k >= to) ? rects[from].height + 8 : 0;
+                el.style.transform = shift ? `translateY(${shift}px)` : '';
+            });
+            // auto-scroll near edges
+            const br = box.getBoundingClientRect();
+            if (e.clientY < br.top + 60) box.scrollTop -= 8; else if (e.clientY > br.bottom - 60) box.scrollTop += 8;
+        };
+        const up = () => {
+            document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+            items.forEach(el => { el.style.transform = ''; }); li.classList.remove('is-drag');
+            if (to !== from) moveStop(from, to);
+        };
+        document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    }
+    function moveStop(from, to) {
+        const it = active(); const day = it && it.days[dayIdx()];
+        if (!day || to < 0 || to >= day.timeline.length || from === to) return;
+        if (day.timeline[to].isDone && to < from) { toast('Stops can’t move before ones you’ve already done'); return; }
+        const name = hydrate(day.timeline[from]).spot_name;
+        mutate(() => {
+            const w = day.timeline.filter(x => x._warn).length;
+            return `${name} moved · times updated${w ? ` · ${w} warning${w > 1 ? 's' : ''}` : ''}`;
+        }, (it2, d) => { const [x] = d.timeline.splice(from, 1); d.timeline.splice(to, 0, x); });
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Generic V6 sheet
+    // ════════════════════════════════════════════════════════════════════
+    let sheetOnClose = null;
+    function openSheet(title, html, onBind, onClose) {
+        $('v6ItTitle').textContent = title;
+        $('v6ItBody').innerHTML = html;
+        $('v6ItOverlay').classList.remove('hidden');
+        requestAnimationFrame(() => $('v6ItSheet').classList.add('is-open'));
+        if (has('_setFabsVisible')) _setFabsVisible(false);
+        sheetOnClose = onClose || null;
+        if (onBind) onBind($('v6ItBody'));
+        setTimeout(() => { const f = $('v6ItBody').querySelector('[autofocus]'); if (f) f.focus(); }, 300);
+    }
+    function closeSheet() {
+        $('v6ItSheet').classList.remove('is-open');
+        $('v6ItOverlay').classList.add('hidden');
+        const inItin = (function () { try { return activeTabID === 'itinerary'; } catch (_) { return true; } })();
+        if (has('_setFabsVisible') && !inItin) setTimeout(() => _setFabsVisible(true), 200);
+        if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Stop sheet (all actions for one stop) — 2, 4, 9
+    // ════════════════════════════════════════════════════════════════════
+    const toHHMM = m => m == null ? '' : `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.round(m) % 60).padStart(2, '0')}`;
+    const fromHHMM = v => { const m = String(v || '').match(/^(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+    function openStop(i) {
+        const it = active(); const di = dayIdx(); const day = it && it.days[di]; const x = day && day.timeline[i]; if (!x) return;
+        const h = hydrate(x);
+        const p = price(h);
+        const otherDays = it.days.map((d, k) => ({ d, k })).filter(o => o.k !== di && !o.d.isSuggested);
+        const dur = x.sch_end - x.sch_start;
+        const durOpts = [15, 20, 30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300].concat(dur).filter((v, k, a) => a.indexOf(v) === k).sort((a, b) => a - b);
+        const html = `
+          ${x._warn ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(x._warn)}</div>` : ''}
+          <div class="v6-st-head"><div class="v6-row-sub">${esc(String(h.category || '').split(',')[0])} · Day ${di + 1} · ${fmtT(x.sch_start)}–${fmtT(x.sch_end)}</div>
+            ${stripReason(x._reason) ? `<div class="v6-stop-why">${esc(stripReason(x._reason))}</div>` : ''}</div>
+          <div class="v6-st-quick">
+            <button data-a="dir"><i class="fa-solid fa-diamond-turn-right"></i><span>Directions</span></button>
+            <button data-a="done"><i class="fa-solid ${x.isDone ? 'fa-rotate-left' : 'fa-check'}"></i><span>${x.isDone ? 'Not done' : 'Done'}</span></button>
+            <button data-a="star" aria-pressed="${isStar(h)}"><i class="fa-${isStar(h) ? 'solid' : 'regular'} fa-star"></i><span>${isStar(h) ? 'Starred' : 'Star'}</span></button>
+            <button data-a="details"><i class="fa-solid fa-circle-info"></i><span>Details</span></button>
+          </div>
+          <div class="v6-gl">Time</div>
+          <div class="v6-grp">
+            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Starts</span></span><input type="time" class="v6-input v6-input-time" data-f="start" value="${toHHMM(x.sch_start)}" step="300" ${x.isDone ? 'disabled' : ''}></label>
+            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Time there</span></span><select class="v6-input" data-f="dur" ${x.isDone ? 'disabled' : ''}>${durOpts.map(v => `<option value="${v}"${v === dur ? ' selected' : ''}>${durTxt(v)}</option>`).join('')}</select></label>
+            <div class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Keep this time</span><span class="v6-row-sub">Reordering and Recalculate won't move it</span></span>
+              <button class="v6-switch" data-f="pin" aria-pressed="${isFixed(x)}" aria-label="Keep this time" ${x._bookedTime != null || x.isDone ? 'disabled' : ''}><span></span></button></div>
+          </div>
+          <div class="v6-gl">Booking and notes</div>
+          <div class="v6-grp">
+            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Booked for</span><span class="v6-row-sub">Sets a fixed time</span></span><input type="time" class="v6-input v6-input-time" data-f="booked" value="${toHHMM(x._bookedTime)}" step="300"></label>
+            <label class="v6-row v6-row-stack"><span class="v6-row-title">Confirmation code</span><input class="v6-input" data-f="code" maxlength="60" value="${esc(x._ticketCode || '')}" placeholder="Optional" autocomplete="off"></label>
+            <label class="v6-row v6-row-stack"><span class="v6-row-title">Ticket link</span><input class="v6-input" data-f="url" type="url" maxlength="500" value="${esc(x._ticketUrl || '')}" placeholder="https://…"></label>
+            ${x._ticketUrl ? `<a class="v6-row" href="${esc(x._ticketUrl)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-ticket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Open ticket</span></span><i class="fa-solid fa-arrow-up-right-from-square v6-row-ico"></i></a>` : ''}
+            <label class="v6-row v6-row-stack"><span class="v6-row-title">Note</span><textarea class="v6-input" data-f="note" rows="2" maxlength="500" placeholder="Optional">${esc(x._note || '')}</textarea></label>
+            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Price per person</span><span class="v6-row-sub">${p && !p.own ? (p.free ? 'Free according to your notes' : `≈ ${money(p.amt, p.cur)} from your notes`) : 'Used for the day estimate'}</span></span><input class="v6-input v6-input-num" data-f="price" inputmode="decimal" value="${x._price != null ? x._price : ''}" placeholder="${p && !p.own ? Math.round(p.amt) : '0'}"></label>
+          </div>
+          <div class="v6-gl">Change</div>
+          <div class="v6-grp">
+            ${x.isDone ? '' : `<button class="v6-row" data-a="swap"><i class="fa-solid fa-shuffle v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Swap for something similar</span><span class="v6-row-sub">Nearby, open at this time</span></span><i class="fa-solid fa-chevron-right v6-row-ico"></i></button>`}
+            <div id="v6SwapList"></div>
+            ${otherDays.length && !x.isDone ? `<div class="v6-row v6-row-stack"><span class="v6-row-title">Move to another day</span><div class="v6-fchips">${otherDays.map(o => `<button class="v6-fchip" data-move="${o.k}">Day ${o.k + 1} · ${fmtD(o.d.date, { weekday: 'short', day: 'numeric' })}</button>`).join('')}</div></div>` : ''}
+            ${x.isDone ? '' : x.isSkipped ? `<button class="v6-row" data-a="skip"><i class="fa-solid fa-rotate-left v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Put back in the plan</span></span></button>` : `<button class="v6-row" data-a="skip"><i class="fa-solid fa-forward v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Skip</span><span class="v6-row-sub">Stays on the list, greyed out. Recalculate won't move it.</span></span></button>`}
+            <button class="v6-row v6-danger" data-a="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove from trip</span></span></button>
+          </div>`;
+        const id = String(x.rowid);
+        const cur = () => { const d = active().days[dayIdx()]; const k = d.timeline.findIndex(y => String(y.rowid) === id); return { d, k, x: d.timeline[k] }; };
+        openSheet(h.spot_name, html, body => {
+            body.querySelectorAll('[data-a]').forEach(b => b.onclick = () => stopAction(b.dataset.a, cur));
+            body.querySelectorAll('[data-move]').forEach(b => b.onclick = () => moveToDay(cur, +b.dataset.move));
+            const f = n => body.querySelector(`[data-f="${n}"]`);
+            if (f('start')) f('start').onchange = e => { const v = fromHHMM(e.target.value); if (v == null) return; setTime(cur, v, null); };
+            if (f('dur')) f('dur').onchange = e => setTime(cur, null, +e.target.value);
+            if (f('pin')) f('pin').onclick = e => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); setPin(cur, on); };
+            if (f('booked')) f('booked').onchange = e => setBooked(cur, fromHHMM(e.target.value));
+            const saveField = (k, conv) => e => { const c = cur(); if (!c.x) return; const v = conv ? conv(e.target.value) : e.target.value.trim(); if (v === '' || v == null) delete c.x[k]; else c.x[k] = v; saveAndSync(active()); render(); toast('Saved'); };
+            f('code').onchange = saveField('_ticketCode');
+            f('url').onchange = e => { const v = e.target.value.trim(); if (v && !/^https?:\/\//i.test(v)) { e.target.value = 'https://' + v; } saveField('_ticketUrl')(e); };
+            f('note').onchange = saveField('_note');
+            f('price').onchange = e => {
+                const c = cur(); if (!c.x) return;
+                const fromText = price(Object.assign({}, hydrate(c.x), { _price: null }));
+                let home = null; try { home = _homeCurrency; } catch (_) {}
+                c.x._priceCur = (fromText && fromText.cur) || dayCost(c.d).cur || home || 'EUR';
+                saveField('_price', v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : Math.max(0, n); })(e);
+            };
+        });
+    }
+    function stopAction(a, cur) {
+        const c = cur(); if (!c.x) return closeSheet();
+        const h = hydrate(c.x);
+        if (a === 'dir') {
+            const btn = document.createElement('button'); btn.setAttribute('data-row-id', c.x.rowid);
+            if (has('handleAdaptiveDirectionClick')) handleAdaptiveDirectionClick(btn, { stopPropagation() {}, preventDefault() {} });
+            return;
+        }
+        if (a === 'details') { closeSheet(); if (has('openSpotTrayFromItinerary')) openSpotTrayFromItinerary(h); return; }
+        if (a === 'done') { closeSheet(); return toggleDone(c.k); }
+        if (a === 'star') { closeSheet(); if (has('toggleItinerarySpotStar')) toggleItinerarySpotStar(dayIdx(), c.k); toast(isStar(h) ? 'Unstarred' : 'Starred'); return; }
+        if (a === 'swap') return showSwaps(cur);
+        if (a === 'skip') { closeSheet(); const was = !!c.x.isSkipped; return mutate(was ? `${h.spot_name} back in the plan` : `Skipped ${h.spot_name}`, (it, d) => { d.timeline[c.k].isSkipped = !was; }); }
+        if (a === 'remove') { closeSheet(); return mutate(`Removed ${h.spot_name}`, (it, d) => { d.timeline.splice(c.k, 1); }); }
+    }
+    function setTime(cur, start, dur) {
+        const c = cur(); if (!c.x) return;
+        const name = hydrate(c.x).spot_name;
+        mutate(() => `${name} · ${fmtT(c.x.sch_start)}–${fmtT(c.x.sch_end)}${c.x._warn ? ' · ' + c.x._warn : ''}`, (it, d) => {
+            const x = d.timeline[c.k];
+            const len = dur != null ? dur : x.sch_end - x.sch_start;
+            if (start != null) { x.sch_start = start; x._pinned = true; x.isAnchored = true; }
+            x.sch_end = x.sch_start + len; x.logicDur = len;
+            // keep the list in time order for fixed stops
+            if (start != null) { d.timeline.splice(c.k, 1); let k = d.timeline.findIndex(y => y.sch_start > x.sch_start); if (k < 0) k = d.timeline.length; d.timeline.splice(k, 0, x); }
+        });
+        refreshSheet(cur);
+    }
+    function setPin(cur, on) {
+        const c = cur(); if (!c.x) return;
+        c.x._pinned = on; c.x.isAnchored = on || c.x._bookedTime != null;
+        saveAndSync(active()); render();
+        toast(on ? `Time kept at ${fmtT(c.x.sch_start)}` : 'Time can move again');
+    }
+    function setBooked(cur, t) {
+        const c = cur(); if (!c.x) return;
+        if (t == null) { delete c.x._bookedTime; c.x._pinned = false; c.x.isAnchored = false; saveAndSync(active()); render(); toast('Booking time cleared'); refreshSheet(cur); return; }
+        c.x._bookedTime = t;
+        setTime(cur, t, null);
+    }
+    function refreshSheet(cur) { const c = cur(); if (c.x && $('v6ItSheet').classList.contains('is-open')) openStop(c.k); }
+    function moveToDay(cur, k) {
+        const c = cur(); if (!c.x) return;
+        const it = active(); const target = it.days[k]; const name = hydrate(c.x).spot_name;
+        closeSheet();
+        const before = snap(it);
+        const startA = firstStart(c.d, it), startB = firstStart(target, it);
+        const [x] = c.d.timeline.splice(c.k, 1);
+        x._pinned = false; x.isAnchored = x._bookedTime != null;
+        const pos = bestSlot(it, target, x);
+        target.timeline.splice(pos, 0, x);
+        retime(it, c.d, startA); retime(it, target, startB);
+        saveAndSync(it); render();
+        snack(`${name} moved to Day ${k + 1} · ${fmtT(x.sch_start)}`, 'Undo', () => restore(it, before, 'Undone'));
+    }
+
+    // ── 3. best insertion slot (fewest extra minutes, fewest warnings) ──────
+    function bestSlot(it, day, x) {
+        const T = day.timeline;
+        const firstOpen = Math.max(0, T.reduce((a, y, i) => (y.isDone ? i + 1 : a), 0));
+        const start = firstStart(day, it);
+        let best = T.length, bestSc = Infinity;
+        for (let k = firstOpen; k <= T.length; k++) {
+            const trial = { date: day.date, timeline: JSON.parse(JSON.stringify(T)) };
+            trial.timeline.splice(k, 0, JSON.parse(JSON.stringify(x)));
+            retime(it, trial, start);
+            const w = trial.timeline.filter(y => y._warn).length;
+            const end = trial.timeline.length ? trial.timeline[trial.timeline.length - 1].sch_end : 0;
+            const travel = trial.timeline.reduce((a, y) => a + (y._travelMin || 0), 0);
+            const sc = w * 1000 + travel * 2 + end * 0.2;
+            if (sc < bestSc) { bestSc = sc; best = k; }
+        }
+        return best;
+    }
+    function newItemFrom(s, it) {
+        const info = P() ? P().catInfo(s.category) : { dur: [60, 90] };
+        const relaxed = it.config && it.config.pacing === 'relaxed';
+        const dur = (info.dur && info.dur[relaxed ? 1 : 0]) || 60;
+        const c = coords(s);
+        return Object.assign({}, s, { sch_start: (it.config && it.config.start) ?? 540, sch_end: ((it.config && it.config.start) ?? 540) + dur, logicDur: dur,
+            isDone: false, isAnchored: false, _lat: c && c.lat, _lng: c && c.lon, _reason: 'Added by you', _planner: 'v6' });
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  3. Add a stop
+    // ════════════════════════════════════════════════════════════════════
+    function usedMap(it) { const m = new Map(); it.days.forEach((d, k) => (d.timeline || []).forEach(x => m.set(String(x.rowid), k))); return m; }
+    function dayCentre(it, day) {
+        const pts = (day.timeline || []).map(x => coords(hydrate(x))).filter(Boolean);
+        if (pts.length) return { lat: pts.reduce((a, p) => a + p.lat, 0) / pts.length, lon: pts.reduce((a, p) => a + p.lon, 0) / pts.length };
+        const b = it.config && it.config.base; return b && b.lat != null ? { lat: b.lat, lon: b.lon } : null;
+    }
+    function openAddStop(target) {
+        const it = target ? target.it : active(); if (!it) return;
+        const di = target ? target.di : dayIdx();
+        const day = it.days[di];
+        const used = usedMap(it);
+        const centre = dayCentre(it, day);
+        const pool = spots().filter(s => s.city === it.city).map(s => {
+            const c = coords(s);
+            const d = centre && c && P() ? P().km(centre, c) : null;
+            let open = '';
+            if (P()) { const hr = P().hoursFor(s, P().catInfo(s.category), day.date); if (hr.real) open = hr.ranges.length ? `Open ${hr.ranges.map(r => fmtT(r[0]) + '–' + fmtT(r[1] % 1440)).join(', ')}` : `Closed ${fmtD(day.date, { weekday: 'long' })}`; }
+            return { s, d, open, closed: /^Closed/.test(open), inDay: used.has(String(s.rowid)) ? used.get(String(s.rowid)) : null };
+        }).sort((a, b) => (a.inDay != null) - (b.inDay != null) || (a.d ?? 9999) - (b.d ?? 9999));
+        const rows = arr => arr.slice(0, 60).map(o => `<button class="v6-row v6-add-row${o.inDay != null ? ' is-disabled' : ''}" data-id="${esc(o.s.rowid)}" ${o.inDay != null ? 'aria-disabled="true"' : ''}>
+              <span class="v6-row-main"><span class="v6-row-title">${esc(o.s.spot_name)}</span>
+              <span class="v6-row-sub">${esc(String(o.s.category || '').split(',')[0])}${o.d != null ? ' · ' + (o.d < 1 ? Math.round(o.d * 1000) + ' m' : o.d.toFixed(1) + ' km') : ''}${o.inDay != null ? ` · already on Day ${o.inDay + 1}` : o.open ? ' · ' + esc(o.open) : ''}</span></span>
+              ${o.inDay != null ? '' : `<i class="fa-solid ${o.closed ? 'fa-moon v6-row-ico' : 'fa-plus v6-row-ico v6-add-plus'}"></i>`}</button>`).join('') || '<div class="v6-empty">No saved spots match.</div>';
+        openSheet(`Add to Day ${di + 1} · ${fmtD(day.date, { weekday: 'short', day: 'numeric' })}`, `
+            <div class="v6-fsearch"><i class="fa-solid fa-magnifying-glass"></i><input class="v6-input" id="v6AddQ" type="search" placeholder="Search your saved spots" autocomplete="off" autofocus aria-label="Search your saved spots"></div>
+            <div class="v6-fhint">Sorted by distance from this day's stops. It goes where it fits best — you can move it after.</div>
+            <div class="v6-grp v6-add-list" id="v6AddList">${rows(pool)}</div>`, body => {
+            const q = $('v6AddQ');
+            q.oninput = () => {
+                const t = q.value.trim().toLowerCase();
+                $('v6AddList').innerHTML = rows(t ? pool.filter(o => (o.s.spot_name + ' ' + o.s.category + ' ' + (o.s.search_keywords || '')).toLowerCase().includes(t)) : pool);
+            };
+            body.addEventListener('click', e => {
+                const r = e.target.closest('.v6-add-row'); if (!r || r.classList.contains('is-disabled')) return;
+                const s = spots().find(y => String(y.rowid) === r.dataset.id); if (!s) return;
+                addToDay(it, di, s);
+            });
+        });
+    }
+    function addToDay(it, di, s, fromMap) {
+        const day = it.days[di];
+        const before = snap(it);
+        const start = firstStart(day, it);
+        const x = newItemFrom(s, it);
+        const k = bestSlot(it, day, x);
+        day.timeline.splice(k, 0, x);
+        retime(it, day, start);
+        saveAndSync(it);
+        closeSheet();
+        if (!fromMap) { activeItineraryDayTracker = di; render(); }
+        snack(`${s.spot_name} added to Day ${di + 1} at ${fmtT(x.sch_start)}${x._warn ? ' · ' + x._warn : ''}`, 'Undo', () => {
+            it.days = JSON.parse(before); saveAndSync(it); if (!fromMap) render(); toast('Undone');
+        });
+    }
+
+    // From the map card: pick a trip + day
+    function addFromMap() {
+        const rowid = $('trayActionBtn') && $('trayActionBtn').getAttribute('data-row-id');
+        const s = spots().find(y => String(y.rowid) === String(rowid)); if (!s) return;
+        const list = itins().map(it => ({ it, ti: tripInfo(it) })).filter(o => o.ti.status !== 'past' && o.it.city === s.city);
+        if (!list.length) { if (has('v6Alert')) v6Alert('No trip for this city yet', `Create a trip for ${s.city} in the Itinerary tab first.`); return; }
+        if (has('dismissMapDetailTrayHUDCard')) dismissMapDetailTrayHUDCard();
+        openSheet(`Add ${s.spot_name}`, list.map(({ it, ti }) => {
+            const u = usedMap(it).get(String(s.rowid));
+            return `<div class="v6-gl">${esc(it.title)} · ${fmtRange(ti.first, ti.last)}</div><div class="v6-fchips">${it.days.map((d, k) => d.isSuggested ? '' :
+                `<button class="v6-fchip${u === k ? ' is-on' : ''}" data-it="${esc(it.id)}" data-d="${k}" ${u != null ? 'disabled' : ''}>Day ${k + 1} · ${fmtD(d.date, { weekday: 'short', day: 'numeric' })}</button>`).join('')}</div>
+                ${u != null ? `<div class="v6-fhint">Already on Day ${u + 1}.</div>` : ''}`;
+        }).join(''), body => body.addEventListener('click', e => {
+            const b = e.target.closest('[data-it]'); if (!b || b.disabled) return;
+            const it = itins().find(i => i.id === b.dataset.it);
+            addToDay(it, +b.dataset.d, s, true);
+        }));
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  4. Swap
+    // ════════════════════════════════════════════════════════════════════
+    const normName = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(the|le|la|les|l|de|des|du|eglise|church|avenue|rue|place)\b|[^a-z0-9]/g, '');
+    const sameName = (a, b) => { const x = normName(a), y = normName(b); return x.length > 3 && y.length > 3 && (x.includes(y) || y.includes(x)); };
+    function showSwaps(cur) {
+        const c = cur(); if (!c.x) return;
+        const it = active(); const h = hydrate(c.x);
+        const me = coords(h); const used = usedMap(it);
+        const info = P().catInfo(h.category);
+        const myCats = String(h.category || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+        const dur = c.x.sch_end - c.x.sch_start;
+        const opts = spots().filter(s => s.city === it.city && !used.has(String(s.rowid)) && String(s.rowid) !== String(c.x.rowid)).map(s => {
+            const sc = coords(s); const d = me && sc ? P().km(me, sc) : null;
+            const ci = P().catInfo(s.category);
+            const cats = String(s.category || '').toLowerCase().split(',').map(t => t.trim());
+            const similar = ci.key === info.key || cats.some(t => myCats.includes(t)) || (!!ci.meal === !!info.meal && info.meal);
+            const hr = P().hoursFor(s, ci, c.d.date);
+            const open = hr.ranges.some(r => c.x.sch_start >= r[0] && c.x.sch_start + dur <= r[1]);
+            return { s, d, similar, open, real: hr.real };
+        }).filter(o => o.similar && o.open && o.d != null && o.d <= 3 && !(o.d < 0.25 && sameName(o.s.spot_name, h.spot_name)))
+          .sort((a, b) => a.d - b.d)
+          .filter((o, k, arr) => arr.findIndex(q => sameName(q.s.spot_name, o.s.spot_name) && Math.abs(q.d - o.d) < 0.25) === k)
+          .slice(0, 3);
+        const box = $('v6SwapList'); if (!box) return;
+        box.innerHTML = opts.length ? opts.map(o => `<button class="v6-row v6-swap-row" data-sw="${esc(o.s.rowid)}"><span class="v6-row-main"><span class="v6-row-title">${esc(o.s.spot_name)}</span>
+            <span class="v6-row-sub">${esc(String(o.s.category || '').split(',')[0])} · ${o.d < 1 ? Math.round(o.d * 1000) + ' m' : o.d.toFixed(1) + ' km'} away · ${o.real ? 'open then' : 'hours not confirmed'}</span></span><span class="v6-swap-go">Swap</span></button>`).join('')
+            : `<div class="v6-row"><span class="v6-row-sub">Nothing similar and open within 3 km. Try "Add a stop" to pick anything.</span></div>`;
+        box.onclick = e => {
+            const b = e.target.closest('[data-sw]'); if (!b) return;
+            const s = spots().find(y => String(y.rowid) === b.dataset.sw);
+            closeSheet();
+            mutate(`Swapped for ${s.spot_name}`, (it2, d) => {
+                const old = d.timeline[c.k];
+                const n = newItemFrom(s, it2);
+                n.sch_start = old.sch_start; n.sch_end = old.sch_end; n.logicDur = old.sch_end - old.sch_start; n._reason = `Swapped in for ${hydrate(old).spot_name}`; n._meal = old._meal;
+                d.timeline[c.k] = n;
+            });
+        };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  6. Route in Google Maps
+    // ════════════════════════════════════════════════════════════════════
+    function routeInMaps() {
+        const it = active(); const day = it && it.days[dayIdx()]; if (!day) return;
+        const isToday = day.date === today();
+        // today: what's left from now on (missed / overdue stops are left out)
+        let stops = day.timeline.filter(x => !x.isDone && !x.isSkipped && (!isToday || x.sch_end > nowMin())).map(x => ({ x, c: coords(hydrate(x)) })).filter(o => o.c);
+        if (!stops.length) { toast(isToday ? 'No stops left for the rest of today' : 'No stops with a location on this day'); return; }
+        let origin = null;
+        try { if (day.date === today() && gpsStatusCachedBool && userLat && userLon) origin = `${userLat},${userLon}`; } catch (_) {}
+        const max = origin ? 10 : 11;
+        const cut = stops.length > max;
+        stops = stops.slice(0, max);
+        const ll = o => `${o.c.lat.toFixed(6)},${o.c.lon.toFixed(6)}`;
+        if (!origin) origin = ll(stops.shift());
+        const dest = stops.length ? ll(stops.pop()) : origin;
+        const way = stops.map(ll).join('|');
+        const all = [origin].concat(stops.map(ll), dest);
+        const walk = stops.length < 12 && day.timeline.every(x => x.isDone || x.isSkipped || !x._travelMode || x._travelMode === 'walk' || (x._travelMin || 0) <= 25);
+        const url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}${way ? '&waypoints=' + encodeURIComponent(way) : ''}${walk ? '&travelmode=walking' : ''}`;
+        window.open(url, '_blank', 'noopener');
+        if (cut) toast(`Opened the next ${max} stops — Maps allows up to ${max}`);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  7. Calendar (.ics)
+    // ════════════════════════════════════════════════════════════════════
+    function icsText(it, only) {
+        const e = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+        const dt = (ds, m) => `${ds.replace(/-/g, '')}T${String(Math.floor(m / 60) % 24).padStart(2, '0')}${String(m % 60).padStart(2, '0')}00`;
+        const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+        const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Save2Go//Itinerary//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${e(it.title)}`];
+        it.days.forEach(d => {
+            if (d.isSuggested || !d.date || (only && d !== only)) return;
+            (d.timeline || []).filter(x => !x.isSkipped).forEach(x => {
+                const h = hydrate(x); const c = coords(h);
+                const endDate = x.sch_end >= 1440 ? (function () { const o = dateObj(d.date); o.setDate(o.getDate() + 1); return `${o.getFullYear()}-${String(o.getMonth() + 1).padStart(2, '0')}-${String(o.getDate()).padStart(2, '0')}`; })() : d.date;
+                const desc = [stripReason(x._reason), x._note, x._ticketCode ? 'Confirmation: ' + x._ticketCode : '', x._ticketUrl, c ? `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}` : ''].filter(Boolean).join('\n');
+                L.push('BEGIN:VEVENT', `UID:${it.id}-${d.date}-${x.rowid}@save2go`, `DTSTAMP:${stamp}`, `DTSTART:${dt(d.date, x.sch_start)}`, `DTEND:${dt(endDate, x.sch_end % 1440)}`,
+                    `SUMMARY:${e(h.spot_name)}`, `LOCATION:${e(h.spot_name + (it.city ? ', ' + it.city : ''))}`);
+                if (c) L.push(`GEO:${c.lat.toFixed(6)};${c.lon.toFixed(6)}`);
+                if (desc) L.push(`DESCRIPTION:${e(desc)}`);
+                if (!x.isDone) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e(h.spot_name)}`, 'TRIGGER:-PT30M', 'END:VALARM');
+                L.push('END:VEVENT');
+            });
+        });
+        L.push('END:VCALENDAR');
+        // fold long lines (RFC 5545: 75 octets)
+        return L.map(l => { let o = ''; while (l.length > 73) { o += l.slice(0, 73) + '\r\n '; l = l.slice(73); } return o + l; }).join('\r\n');
+    }
+    const slug = s => String(s || 'trip').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trip';
+    function download(name, text, type) {
+        const blob = new Blob([text], { type });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    }
+    function addToCalendar(scope) {
+        const it = active(); if (!it) return;
+        const day = scope === 'day' ? it.days[dayIdx()] : null;
+        const n = (day ? [day] : realDays(it)).reduce((a, d) => a + (d.timeline || []).length, 0);
+        if (!n) { toast('Nothing to add yet'); return; }
+        download(`${slug(it.title)}${day ? '-day-' + (dayIdx() + 1) : ''}.ics`, icsText(it, day), 'text/calendar');
+        toast(`Calendar file with ${n} stop${n !== 1 ? 's' : ''} ready — open it to add them`, 4000);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  8. Share — text, read-only link, print
+    // ════════════════════════════════════════════════════════════════════
+    function textSummary(it) {
+        const ti = tripInfo(it);
+        let s = `${it.title} · ${it.city || ''} · ${fmtRange(ti.first, ti.last)}\n`;
+        realDays(it).forEach(d => {
+            s += `\n${fmtD(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}\n`;
+            (d.timeline || []).filter(x => !x.isSkipped).forEach(x => { s += `${fmtT(x.sch_start)}  ${hydrate(x).spot_name}${x._ticketCode ? ' (booking ' + x._ticketCode + ')' : ''}\n`; });
+        });
+        return s.trim();
+    }
+    const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+    async function packTrip(it) {
+        const o = { v: 1, t: it.title, c: it.city, s: (it.config && it.config.start) ?? 540, e: (it.config && it.config.end) ?? 1260,
+            d: realDays(it).map(d => [d.date, (d.timeline || []).filter(x => !x.isSkipped).map(x => { const h = hydrate(x), c = coords(h); return [String(x.rowid), h.spot_name, x.sch_start, x.sch_end, c ? +c.lat.toFixed(5) : null, c ? +c.lon.toFixed(5) : null, String(h.category || '').split(',')[0]]; })]) };
+        const json = new TextEncoder().encode(JSON.stringify(o));
+        if (window.CompressionStream) {
+            const cs = new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+            return 'z' + b64u(await new Response(cs).arrayBuffer());
+        }
+        return 'j' + b64u(json);
+    }
+    async function unpackTrip(code) {
+        const bytes = unb64u(code.slice(1));
+        let txt;
+        if (code[0] === 'z') { const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')); txt = await new Response(ds).text(); }
+        else txt = new TextDecoder().decode(bytes);
+        const o = JSON.parse(txt);
+        if (!o || o.v !== 1 || !Array.isArray(o.d)) throw new Error('bad trip');
+        return o;
+    }
+    async function shareLink(it) {
+        const code = await packTrip(it);
+        return `${location.origin}${location.pathname}#trip=${code}`;
+    }
+    function openShare() {
+        const it = active(); if (!it) return;
+        openSheet('Share trip', `
+          <div class="v6-grp">
+            <button class="v6-row" data-s="text"><i class="fa-regular fa-message v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Send as text</span><span class="v6-row-sub">Days and times, ready for any chat</span></span></button>
+            <button class="v6-row" data-s="link"><i class="fa-solid fa-link v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share read-only link</span><span class="v6-row-sub">Opens in Save2Go — no account needed to view</span></span></button>
+            <button class="v6-row" data-s="print"><i class="fa-solid fa-print v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Print or save as PDF</span></span></button>
+          </div>
+          <div class="v6-grp">
+            <button class="v6-row" data-s="cal-trip"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add trip to calendar</span><span class="v6-row-sub">Every stop with a 30 min reminder</span></span></button>
+            <button class="v6-row" data-s="cal-day"><i class="fa-regular fa-calendar v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add this day to calendar</span></span></button>
+          </div>
+          <div class="v6-fhint">Links and text don't include your notes, ticket links or confirmation codes, except booking codes in the text version.</div>`, body => body.addEventListener('click', async e => {
+            const b = e.target.closest('[data-s]'); if (!b) return;
+            const k = b.dataset.s;
+            if (k === 'text') { const t = textSummary(it); closeSheet(); if (navigator.share) { try { await navigator.share({ title: it.title, text: t }); } catch (_) {} } else { await copy(t); toast('Trip copied — paste it anywhere'); } }
+            if (k === 'link') {
+                const url = await shareLink(it); closeSheet();
+                if (navigator.share) { try { await navigator.share({ title: it.title, url }); return; } catch (_) {} }
+                await copy(url); toast(url.length > 6000 ? 'Link copied — it\'s long, so some apps may shorten it' : 'Read-only link copied');
+            }
+            if (k === 'print') { closeSheet(); printTrip(it); }
+            if (k === 'cal-trip') { closeSheet(); addToCalendar('trip'); }
+            if (k === 'cal-day') { closeSheet(); addToCalendar('day'); }
+        }));
+    }
+    async function copy(t) { try { await navigator.clipboard.writeText(t); } catch (_) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (_) {} ta.remove(); } }
+    function printTrip(it) {
+        const ti = tripInfo(it);
+        const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(it.title)}</title><style>
+            body{font:13px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:28px}h1{font-size:20px;margin:0 0 4px}.sub{color:#555;margin-bottom:18px}
+            h2{font-size:15px;margin:20px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}table{width:100%;border-collapse:collapse}td{padding:5px 6px;vertical-align:top;border-bottom:1px solid #eee}
+            td.t{width:90px;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums}.n{font-weight:600}.m{color:#666;font-size:12px}@page{margin:14mm}</style></head><body>
+            <h1>${esc(it.title)}</h1><div class="sub">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)}${it.config && it.config.base && it.config.base.source !== 'centre' ? ' · staying at ' + esc(it.config.base.label) : ''}</div>
+            ${realDays(it).map((d, k) => `<h2>Day ${k + 1} · ${fmtD(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><table>${(d.timeline || []).map(x => { const h = hydrate(x); return `<tr><td class="t">${fmtT(x.sch_start)}–${fmtT(x.sch_end)}</td><td><div class="n">${esc(h.spot_name)}</div><div class="m">${esc([String(h.category || '').split(',')[0], stripReason(x._reason), x._ticketCode ? 'Booking ' + x._ticketCode : '', x._note].filter(Boolean).join(' · '))}</div></td></tr>`; }).join('') || '<tr><td>No stops</td></tr>'}</table>`).join('')}
+            </body></html>`;
+        const f = document.createElement('iframe');
+        f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+        document.body.appendChild(f);
+        f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+        setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (_) { toast('Printing isn’t available here'); } setTimeout(() => f.remove(), 60000); }, 300);
+    }
+
+    // Read-only viewer for #trip= links
+    async function maybeShowShared() {
+        const m = location.hash.match(/^#trip=([A-Za-z0-9_-]+)/);
+        const box = $('v6SharedTrip'); if (!box) return;
+        if (!m) { box.classList.add('hidden'); return; }
+        let o;
+        try { o = await unpackTrip(m[1]); } catch (_) { box.classList.remove('hidden'); box.innerHTML = `<div class="v6-shared-in"><div class="v6-shared-head"><span class="v6-sheet-title">Shared trip</span><button class="v6-sheet-close" data-x aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div><div class="v6-empty">This link looks incomplete. Ask for it to be sent again.</div></div>`; box.querySelector('[data-x]').onclick = closeShared; return; }
+        const first = o.d[0] && o.d[0][0], last = o.d.length ? o.d[o.d.length - 1][0] : null;
+        box.innerHTML = `<div class="v6-shared-in">
+            <div class="v6-shared-head"><div><div class="v6-sheet-title">${esc(o.t)}</div><div class="v6-row-sub">${esc(o.c || '')} · ${fmtRange(first, last)} · shared with you</div></div>
+              <button class="v6-sheet-close" data-x aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="v6-shared-body">${o.d.map(([ds, stops], k) => `<div class="v6-gl">Day ${k + 1} · ${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'short' })}</div><div class="v6-grp">${stops.map(s => `<div class="v6-row"><span class="v6-shared-t">${fmtT(s[2])}</span><span class="v6-row-main"><span class="v6-row-title">${esc(s[1])}</span><span class="v6-row-sub">${esc(s[6] || '')}</span></span>${s[4] != null ? `<a class="v6-x" href="https://www.google.com/maps/search/?api=1&query=${s[4]},${s[5]}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(s[1])} in Maps"><i class="fa-solid fa-location-dot"></i></a>` : ''}</div>`).join('') || '<div class="v6-row"><span class="v6-row-sub">No stops</span></div>'}</div>`).join('')}</div>
+            <div class="v6-ffoot"><button class="v6-btn v6-btn-ghost" data-x>Close</button><button class="v6-btn v6-btn-primary" data-save>Save a copy to my trips</button></div></div>`;
+        box.classList.remove('hidden');
+        box.querySelectorAll('[data-x]').forEach(b => b.onclick = closeShared);
+        box.querySelector('[data-save]').onclick = () => {
+            let user = null; try { user = currentUser; } catch (_) {}
+            if (!user) { toast('Pick your profile first, then open the link again'); return; }
+            const id = Date.now().toString();
+            const mine = new Set(spots().map(s => String(s.rowid) + '|' + String(s.spot_name).toLowerCase()));
+            const days = o.d.map(([ds, stops]) => ({ date: ds, timeline: stops.map((s, i) => ({
+                rowid: mine.has(s[0] + '|' + String(s[1]).toLowerCase()) ? s[0] : `shared-${id}-${ds}-${i}`, spot_name: s[1], category: s[6] || '', city: o.c,
+                latitude: s[4] != null ? String(s[4]) : '', longitude: s[5] != null ? String(s[5]) : '', sch_start: s[2], sch_end: s[3], logicDur: s[3] - s[2],
+                isDone: false, isAnchored: false, _reason: 'From a shared trip' })) }));
+            const it = { id, title: `${o.t} (shared)`, city: o.c, user, days, config: { dates: days.map(d => d.date), categories: [], pacing: 'max', start: o.s, end: o.e, engine: 'v6' } };
+            savedItineraries.push(it);
+            saveAndSync(it);
+            closeShared();
+            if (has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary');
+            openItineraryDetailView(id);
+            toast('Saved to your trips');
+        };
+    }
+    function closeShared() {
+        $('v6SharedTrip').classList.add('hidden');
+        history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  1. Creation form + calendar — V6 look (labels in sentence case)
+    // ════════════════════════════════════════════════════════════════════
+    function restyleForm() {
+        const m = $('itineraryCreationDrawerModal'); if (!m || m.__v6) return;
+        m.__v6 = true; m.classList.add('v6-itform');
+        const map = { 'Name': 'Trip name', 'Pacing': 'Pace', 'Schedule': 'Dates', 'City': 'City', 'Daily Time Window': 'Day starts and ends', 'Category Order': 'What to include (tap in order)', 'Selected Categories': 'Your list' };
+        m.querySelectorAll('label').forEach(l => { const t = l.childNodes[0] && l.childNodes[0].nodeType === 3 ? l.childNodes[0].textContent.trim() : l.textContent.trim(); if (map[t]) { if (l.childNodes[0] && l.childNodes[0].nodeType === 3) l.childNodes[0].textContent = map[t] + ' '; else l.textContent = map[t]; } });
+        const nm = $('itin-new-name'); if (nm) nm.placeholder = 'Paris weekend';
+        const cal = $('itinCalendarModal'); if (cal) cal.classList.add('v6-itcal');
+        const ld = $('buildingItineraryLoaderPopup'); if (ld) ld.classList.add('v6-itload');
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  HOOKS
+    // ════════════════════════════════════════════════════════════════════
+    function hook() {
+        window.renderItineraryMasterDashboardWorkspace = renderMaster;
+        window.renderDetailViewTimeline = render;
+        window.syncItineraryToCloud = syncV6;
+        window.toggleActivityDoneState = function (d, i) { if (d === dayIdx()) toggleDone(i); else { const it = active(); it.days[d].timeline[i].isDone = !it.days[d].timeline[i].isDone; saveAndSync(it); render(); } };
+        window.removeActivityWithAnimation = window.removeActivityFromTimeline = function (d, i) { const it = active(); if (!it) return; mutate('Removed', (it2, day) => { it2.days[d].timeline.splice(i, 1); }); };
+        window.openInlineUnscheduledSpotDrawer = () => openAddStop();
+        window.swapActivityInTimeline = (d, i) => { activeItineraryDayTracker = d; openStop(i); setTimeout(() => stopAction('swap', () => { const day = active().days[d]; return { d: day, k: i, x: day.timeline[i] }; }), 350); };
+        window.v6ItinAddStop = () => openAddStop();
+        window.v6ItinRoute = routeInMaps;
+        window.v6ItinShare = openShare;
+        window.v6ItinCalendar = addToCalendar;
+        window.v6ItinAddFromMap = addFromMap;
+        // Recalculate / undo results in a V6 sheet instead of the old speech bubble
+        window.showRecalcResultBubble = function (msgs, title, icon) {
+            const ico = m => /extra day|suggested/i.test(m) ? 'fa-calendar-plus' : /couldn|no longer fit|too late/i.test(m) ? 'fa-triangle-exclamation' : /undo|restored/i.test(m) ? 'fa-arrow-rotate-left' : /nothing|already/i.test(m) ? 'fa-circle-check' : 'fa-rotate';
+            const t = title && !/recalculate results/i.test(title) ? (/undo successful/i.test(title) ? 'Undone' : title.charAt(0) + title.slice(1).toLowerCase()) : 'Plan updated';
+            openSheet(t,
+                `<div class="v6-grp">${(msgs || []).map(m => `<div class="v6-row"><i class="fa-solid ${ico(m)} v6-row-ico${/couldn|no longer|too late/i.test(m) ? ' is-warn' : ''}"></i><span class="v6-row-main"><span class="v6-row-sub" style="color:var(--v6-text);font-size:14px">${esc(m)}</span></span></div>`).join('')}</div>
+                 <button class="v6-btn v6-btn-primary v6-btn-block" data-ok>Done</button>`,
+                body => { body.querySelector('[data-ok]').onclick = closeSheet; });
+        };
+        window.closeRecalcResultBubble = closeSheet;
+        window.promptDeleteItinerary = async function () {
+            const it = active(); if (!it) return;
+            const n = (it.days || []).reduce((a, d) => a + (d.timeline || []).length, 0);
+            const ok = has('v6Confirm') ? await v6Confirm({ title: `Delete “${it.title}”?`, body: `${it.days.length} day${it.days.length !== 1 ? 's' : ''} and ${n} stop${n !== 1 ? 's' : ''} will be removed from all your devices. This can't be undone.`, action: 'Delete trip', danger: true }) : confirm('Delete this trip?');
+            if (!ok) return;
+            const id = it.id, title = it.title;
+            const i = savedItineraries.findIndex(x => x.id === id); if (i > -1) savedItineraries.splice(i, 1);
+            syncV6({ id }, 'delete');
+            activeItineraryId = null;
+            closeItineraryDetailView();
+            toast(`Deleted “${title}”`);
+        };
+        const openNew = window.openItineraryCreationDrawerForm;
+        if (typeof openNew === 'function' && !openNew.__v6t) {
+            window.openItineraryCreationDrawerForm = function () {
+                const r = openNew.apply(this, arguments);
+                restyleForm();
+                if ($('itinDrawerTitle')) $('itinDrawerTitle').textContent = 'Plan a trip';
+                if ($('itinDrawerTitleIcon')) $('itinDrawerTitleIcon').className = 'fa-solid fa-route';
+                if ($('itinDrawerSubmitLabel')) $('itinDrawerSubmitLabel').textContent = 'Build trip';
+                return r;
+            };
+            window.openItineraryCreationDrawerForm.__v6t = true;
+        }
+        const origLoad = window.loadUserItineraries;
+        if (typeof origLoad === 'function') {
+            window.loadUserItineraries = async function () {
+                let before = [];
+                try { before = JSON.parse(localStorage.getItem(_itinStorageKey()) || '[]'); } catch (_) {}
+                const r = await origLoad.apply(this, arguments);
+                try { await mergeAfterLoad(before); } catch (e) { console.warn('[Itinerary V6] merge', e); }
+                if (!$('itineraryMasterListView').classList.contains('hidden')) renderMaster();
+                return r;
+            };
+        }
+        // "Add to trip" on the map spot card
+        const bar = document.querySelector('#mapDetailTrayHUD .v6-spot-bar');
+        if (bar && !$('trayAddTripBtn')) {
+            const b = document.createElement('button');
+            b.id = 'trayAddTripBtn'; b.className = 'v6-spot-tool'; b.innerHTML = '<i class="fa-regular fa-calendar-plus"></i> Add to trip';
+            b.onclick = e => { e.stopPropagation(); addFromMap(); };
+            bar.insertBefore(b, bar.lastElementChild);
+        }
+        $('v6ItOverlay').onclick = closeSheet;
+        $('v6ItClose').onclick = closeSheet;
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('v6ItSheet').classList.contains('is-open')) closeSheet(); });
+        window.addEventListener('online', () => { flushPending(); });
+        window.addEventListener('offline', paintSync);
+        window.addEventListener('hashchange', maybeShowShared);
+        restyleForm();
+        maybeShowShared();
+        setTimeout(() => { hydrateAll(); if (navigator.onLine && Object.keys(pending()).length) flushPending(); }, 4000);
+        // keep "now / up next" fresh while the day is open
+        setInterval(() => {
+            try { if (activeTabID === 'itinerary' && !$('itineraryDetailView').classList.contains('hidden') && !$('v6ItSheet').classList.contains('is-open') && !document.querySelector('.v6-stop.is-drag')) render(); } catch (_) {}
+        }, 60000);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hook); else hook();
+})();

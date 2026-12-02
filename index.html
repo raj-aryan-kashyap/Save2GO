@@ -837,11 +837,9 @@
             
             <div id="itineraryMasterListView" class="flex flex-col w-full absolute inset-0 z-10 bg-slate-950">
                 <!-- Header: hidden until JS confirms at least one itinerary exists -->
-                <div id="itineraryMasterListHeader" class="hidden px-4 py-3 bg-slate-900/60 backdrop-blur border-b border-slate-800 shrink-0 flex items-center justify-between">
-                    <h2 class="text-xs font-black uppercase tracking-widest text-slate-300">Your Itinerary</h2>
-                    <button onclick="openItineraryCreationDrawerForm()" class="px-4 py-2 bg-gradient-to-r from-pink-600 to-purple-600 rounded-xl text-[10px] font-black uppercase text-white shadow-lg shadow-pink-600/20 active:scale-95 transition-transform flex items-center gap-1.5">
-                        <i class="fa-solid fa-plus"></i> New Itinerary
-                    </button>
+                <div id="itineraryMasterListHeader" class="hidden v6-trips-head">
+                    <div class="v6-trips-titles"><h2 class="v6-trips-title">Your trips</h2><div id="v6TripsSync" class="v6-trips-sync"></div></div>
+                    <button onclick="openItineraryCreationDrawerForm()" class="v6-btn v6-btn-primary v6-trips-new"><i class="fa-solid fa-plus" aria-hidden="true"></i> New trip</button>
                 </div>
                 <!-- Scroll area wrapper — relative + z-index:0 creates a stacking context
                      so the fade overlays paint above the GPU-composited scroll layer. -->
@@ -866,19 +864,19 @@
                             </div>
                             <!-- Text -->
                             <div class="space-y-2">
-                                <h2 class="text-lg font-black text-slate-100 tracking-tight">Build Your First Itinerary</h2>
-                                <p class="text-xs text-slate-400 leading-relaxed font-medium">Turn your saved spots into daily schedules organised by time, category, and city.</p>
+                                <h2 class="text-lg font-black text-slate-100 tracking-tight">Plan your first trip</h2>
+                                <p class="text-xs text-slate-400 leading-relaxed font-medium">Turn your saved spots into a day-by-day plan with times, meals and travel worked out.</p>
                             </div>
                             <!-- Feature pills -->
                             <div class="flex flex-wrap gap-2 justify-center">
                                 <span class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
-                                    <i class="fa-solid fa-clock text-pink-400 text-[9px]"></i> Auto Time-Slots
+                                    <i class="fa-solid fa-clock text-pink-400 text-[9px]"></i> Real opening hours
                                 </span>
                                 <span class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
-                                    <i class="fa-solid fa-bolt text-amber-400 text-[9px]"></i> Smart Pacing
+                                    <i class="fa-solid fa-bolt text-amber-400 text-[9px]"></i> Meals at meal times
                                 </span>
                                 <span class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
-                                    <i class="fa-solid fa-calendar-check text-emerald-400 text-[9px]"></i> Multi-Day
+                                    <i class="fa-solid fa-calendar-check text-emerald-400 text-[9px]"></i> Works offline
                                 </span>
                             </div>
                             <!-- CTA -->
@@ -897,47 +895,18 @@
             </div>
 
             <div id="itineraryDetailView" class="flex flex-col h-full w-full absolute inset-0 z-20 hidden bg-slate-950">
-                <div class="px-4 py-3 bg-slate-900/95 backdrop-blur-xl border-b border-slate-800 shrink-0 flex flex-col gap-3">
-                    <!-- Row 1: back · title · star + burger menu -->
-                    <div class="flex items-center justify-between">
-                        <button onclick="closeItineraryDetailView()" class="w-8 h-8 flex items-center justify-center bg-slate-800 rounded-full text-slate-300"><i class="fa-solid fa-arrow-left"></i></button>
-                        <!-- Title row — [Packed Day →] [title] on the same line -->
-                        <div class="flex-1 flex justify-center items-center min-w-0 mx-2 gap-1">
-                            <!-- Packed Day tooltip: inline, left of title, tail → pointing right at title -->
-                            <div id="packedDayTooltip" class="flex items-center shrink-0 hidden">
-                                <div style="background:rgba(239,68,68,0.09);border:1px solid rgba(239,68,68,0.32);border-radius:7px;padding:2px 7px 2px 6px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;">
-                                    <i class="fa-solid fa-fire" style="color:rgba(239,68,68,0.8);font-size:7px;"></i>
-                                    <span style="font-size:8px;font-weight:900;color:rgba(239,68,68,0.8);text-transform:uppercase;letter-spacing:0.06em;">Packed Day</span>
-                                </div>
-                                <!-- Right-pointing tail — visually connects to the title name -->
-                                <div style="width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid rgba(239,68,68,0.32);flex-shrink:0;"></div>
-                            </div>
-                            <h2 id="detailItineraryTitle" class="text-[13px] font-black text-slate-200 flex items-center gap-1.5 min-w-0 truncate"></h2>
-                        </div>
-                        <!-- Star + burger kept close together (gap-1.5) for visual balance -->
-                        <div class="flex items-center gap-1.5">
-                            <button id="detailItinStarBtn" onclick="toggleItineraryStar(activeItineraryId)" class="w-8 h-8 flex items-center justify-center bg-slate-800 rounded-full text-slate-300 transition-colors">
-                                <i class="fa-regular fa-star text-[11px]"></i>
-                            </button>
-                            <button id="itinBurgerMenuBtn" onclick="openItinDetailMenuDrawer()" class="w-8 h-8 flex items-center justify-center bg-slate-800 rounded-full text-slate-300 active:bg-slate-700 transition-colors">
-                                <i class="fa-solid fa-bars text-[11px]"></i>
-                            </button>
-                        </div>
+                <div class="v6-itd-head">
+                    <div class="v6-itd-row">
+                        <button class="v6-x" onclick="closeItineraryDetailView()" aria-label="Back to trips"><i class="fa-solid fa-arrow-left"></i></button>
+                        <div class="v6-itd-titles"><h2 id="detailItineraryTitle" class="v6-itd-title"></h2><div id="v6ItdSub" class="v6-itd-sub"></div></div>
+                        <button id="detailItinStarBtn" onclick="toggleItineraryStar(activeItineraryId)" class="v6-x text-slate-300" aria-label="Star trip"><i class="fa-regular fa-star text-[11px]"></i></button>
+                        <button id="itinBurgerMenuBtn" onclick="openItinDetailMenuDrawer()" class="v6-x" aria-label="Trip actions"><i class="fa-solid fa-ellipsis"></i></button>
                     </div>
-                    <!-- Row 2: day navigator with weather — Recalculate / Add Spot moved to ☰ drawer -->
-                    <div id="itinDayNavBar" class="flex items-center justify-between bg-slate-950 p-1.5 rounded-xl border border-slate-800 transition-colors duration-500">
-                        <button id="itinNavPrevBtn" onclick="navigateItineraryDay(-1)" class="px-4 py-1.5"><i class="fa-solid fa-chevron-left text-xs text-slate-400"></i></button>
-                        <div class="flex flex-col items-center">
-                            <span id="detailDayLabel" class="text-[11px] font-black text-pink-400 uppercase">Day 1</span>
-                            <div class="flex items-center gap-1 mt-0.5">
-                                <span id="detailDayWeatherBadge" class="inline-flex items-center gap-0.5 text-[9px] font-bold text-slate-400">
-                                    <i class="fa-solid fa-ellipsis text-slate-700 text-[9px] animate-pulse"></i>
-                                </span>
-                                <span class="text-slate-700 text-[9px] font-bold">|</span>
-                                <span id="detailDateLabel" class="text-[9px] text-slate-500 font-bold"></span>
-                            </div>
-                        </div>
-                        <button id="itinNavNextBtn" onclick="navigateItineraryDay(1)" class="px-4 py-1.5"><i class="fa-solid fa-chevron-right text-xs text-slate-400"></i></button>
+                    <div id="v6DayStrip" class="v6-daystrip" role="tablist" aria-label="Days"></div>
+                    <!-- legacy nodes still referenced by itinerary.js -->
+                    <div class="hidden" aria-hidden="true">
+                        <div id="itinDayNavBar"></div><button id="itinNavPrevBtn"></button><button id="itinNavNextBtn"></button>
+                        <span id="detailDayLabel"></span><span id="detailDateLabel"></span><div id="packedDayTooltip"></div>
                     </div>
                 </div>
                 
@@ -1175,6 +1144,16 @@
             <button id="v6DayOff" class="v6-btn v6-btn-ghost v6-btn-block">Turn off day</button>
         </div>
     </div>
+
+    <!-- ═══ V6: Itinerary tab sheets (itin_tab_v6.js) ═══ -->
+    <div id="v6ItOverlay" class="v6-sheet-overlay hidden"></div>
+    <div id="v6ItSheet" class="v6-sheet v6-it-sheet" role="dialog" aria-modal="true" aria-labelledby="v6ItTitle">
+        <div class="v6-sheet-handle"></div>
+        <div class="v6-sheet-head"><span id="v6ItTitle" class="v6-sheet-title"></span>
+            <button id="v6ItClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+        <div id="v6ItBody" class="v6-it-body"></div>
+    </div>
+    <div id="v6SharedTrip" class="v6-shared hidden" role="dialog" aria-modal="true" aria-label="Shared trip"></div>
 
     <!-- ═══ V6: Directions sheet (Route Planner, opened from the + menu) ═══ -->
     <div id="v6RouteOverlay" class="v6-sheet-overlay hidden"></div>
@@ -2086,82 +2065,26 @@
          buttons so the header stays compact and the timeline gets more space.
          z-[950]: above the detail view and nav bar; below settings / confirm.
     ════════════════════════════════════════════════════════════════════════ -->
-    <div id="itinDetailMenuDrawer"
-         class="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[950] flex items-end hidden"
-         onclick="if(event.target===this) closeItinDetailMenuDrawer()">
-        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-2xl shadow-2xl max-w-lg mx-auto">
-            <!-- Pull handle -->
-            <div class="flex justify-center pt-3 pb-2">
-                <div class="w-10 h-1 rounded-full bg-slate-700"></div>
-            </div>
-            <!-- Sheet title -->
-            <div class="px-5 pb-3 border-b border-slate-800/70 flex items-center justify-between">
-                <p class="text-[10px] font-black uppercase tracking-widest text-slate-500">Itinerary Actions</p>
-                <button onclick="closeItinDetailMenuDrawer()" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-            </div>
-            <!-- Action buttons -->
-            <div class="p-4 space-y-2 pb-10">
-
-                <button onclick="closeItinDetailMenuDrawer(); openInlineUnscheduledSpotDrawer()"
-                        class="w-full flex items-center gap-3 px-4 py-3.5 bg-slate-800/50 border border-slate-700/40 rounded-xl active:bg-slate-700/60 transition-colors">
-                    <div class="w-9 h-9 bg-slate-700/50 rounded-xl flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-plus text-slate-300 text-[13px]"></i>
-                    </div>
-                    <div class="text-left">
-                        <p class="text-[12px] font-black text-slate-200">Add Spot</p>
-                        <p class="text-[10px] text-slate-500 font-medium">Add spot to this day</p>
-                    </div>
-                </button>
-
-                <button onclick="closeItinDetailMenuDrawer(); openEditItineraryModal(activeItineraryId)"
-                        class="w-full flex items-center gap-3 px-4 py-3.5 bg-slate-800/50 border border-slate-700/40 rounded-xl active:bg-slate-700/60 transition-colors">
-                    <div class="w-9 h-9 bg-slate-700/50 rounded-xl flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-pencil text-slate-300 text-[13px]"></i>
-                    </div>
-                    <div class="text-left">
-                        <p class="text-[12px] font-black text-slate-200">Edit Itinerary</p>
-                        <p class="text-[10px] text-slate-500 font-medium">Change config and rebuild</p>
-                    </div>
-                </button>
-
-                <button id="itinBurgerRecalcBtn"
-                        onclick="promptRecalculateItinerary()"
-                        class="w-full flex items-center gap-3 px-4 py-3.5 bg-amber-500/10 border border-amber-500/20 rounded-xl active:bg-amber-500/20 transition-colors">
-                    <div class="w-9 h-9 bg-amber-500/10 rounded-xl flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-rotate-right text-amber-400 text-[13px]"></i>
-                    </div>
-                    <div class="text-left">
-                        <p class="text-[12px] font-black text-amber-300">Sort Again</p>
-                        <p class="text-[10px] text-amber-600 font-medium">Move unfinished spots forward</p>
-                    </div>
-                </button>
-
-                <!-- Feature 8: Undo Recalculate — hidden until a snapshot exists -->
-                <button id="itinBurgerUndoBtn"
-                        onclick="closeItinDetailMenuDrawer(); undoRecalculate()"
-                        class="hidden w-full flex items-center gap-3 px-4 py-3.5 bg-slate-800/50 border border-slate-700/40 rounded-xl active:bg-slate-700/60 transition-colors">
-                    <div class="w-9 h-9 bg-slate-700/50 rounded-xl flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-arrow-rotate-left text-slate-300 text-[13px]"></i>
-                    </div>
-                    <div class="text-left">
-                        <p class="text-[12px] font-black text-slate-200">Undo Recalculate</p>
-                        <p class="text-[10px] text-slate-500 font-medium">Restore previous schedule</p>
-                    </div>
-                </button>
-
-                <button onclick="closeItinDetailMenuDrawer(); promptDeleteItinerary()"
-                        class="w-full flex items-center gap-3 px-4 py-3.5 bg-red-950/20 border border-red-500/20 rounded-xl active:bg-red-950/40 transition-colors">
-                    <div class="w-9 h-9 bg-red-950/30 rounded-xl flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-trash text-red-400 text-[13px]"></i>
-                    </div>
-                    <div class="text-left">
-                        <p class="text-[12px] font-black text-red-400">Delete Itinerary</p>
-                        <p class="text-[10px] text-red-500/60 font-medium">Delete this itinerary</p>
-                    </div>
-                </button>
-
+    <div id="itinDetailMenuDrawer" class="v6-sheet-overlay hidden v6-itm-overlay" onclick="if(event.target===this) closeItinDetailMenuDrawer()">
+        <div class="v6-sheet is-open v6-itm-sheet" role="dialog" aria-label="Trip actions">
+            <div class="v6-sheet-handle"></div>
+            <div class="v6-sheet-head"><span class="v6-sheet-title">Trip actions</span>
+                <button onclick="closeItinDetailMenuDrawer()" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="v6-itm-body">
+                <div class="v6-grp">
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinAddStop()"><i class="fa-solid fa-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add a stop</span><span class="v6-row-sub">From your saved spots, placed where it fits best</span></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinRoute()"><i class="fa-solid fa-route v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Open day route in Maps</span><span class="v6-row-sub">Remaining stops in order</span></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinShare()"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share trip</span><span class="v6-row-sub">Text, read-only link or PDF</span></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinCalendar('trip')"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add trip to calendar</span><span class="v6-row-sub">Every stop with a 30 min reminder</span></span></button>
+                </div>
+                <div class="v6-grp">
+                    <button id="itinBurgerRecalcBtn" class="v6-row" onclick="promptRecalculateItinerary()"><i class="fa-solid fa-rotate v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Recalculate</span><span class="v6-row-sub">Re-plan the rest of today and move unfinished stops</span></span></button>
+                    <button id="itinBurgerUndoBtn" class="v6-row hidden" onclick="closeItinDetailMenuDrawer(); undoRecalculate()"><i class="fa-solid fa-arrow-rotate-left v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Undo recalculate</span><span class="v6-row-sub">Restore the plan from before</span></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); openEditItineraryModal(activeItineraryId)"><i class="fa-solid fa-pen v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Edit and rebuild</span><span class="v6-row-sub">Change dates, base, pacing or categories</span></span></button>
+                </div>
+                <div class="v6-grp">
+                    <button class="v6-row v6-danger" onclick="closeItinDetailMenuDrawer(); promptDeleteItinerary()"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Delete trip</span></span></button>
+                </div>
             </div>
         </div>
     </div>
@@ -2904,5 +2827,6 @@
     <script src="filter_v6.js"></script>
     <script src="itin_map_v6.js"></script>
     <script src="planner_v6.js"></script>
+    <script src="itin_tab_v6.js"></script>
 </body>
 </html>

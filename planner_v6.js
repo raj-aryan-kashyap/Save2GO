@@ -654,7 +654,7 @@
             };
             if (isEditingMode) {
                 const old = savedItineraries.find(i => i.id === editingItinId);
-                if (old && old.isStarred) newItinerary.isStarred = old.isStarred;
+                if (old && old.starred) newItinerary.starred = old.starred;
                 const idx = savedItineraries.findIndex(i => i.id === editingItinId);
                 if (idx > -1) savedItineraries[idx] = newItinerary; else savedItineraries.push(newItinerary);
             } else savedItineraries.push(newItinerary);
@@ -695,7 +695,8 @@
         const live = (travelSpots || []).find(s => String(s.rowid) === String(item.rowid));
         const e = prep(Object.assign({}, item, live || {}, { isDone: item.isDone, isDeferToLastDay: item.isDeferToLastDay }), pacingIdx);
         e.item = item;
-        e.booked = detectBooking((live || item).booking_requirement);
+        // a time the user booked or pinned in the app wins over text in the sheet
+        e.booked = item._bookedTime != null ? item._bookedTime : item._pinned ? item.sch_start : detectBooking((live || item).booking_requirement);
         return e;
     }
     function foodsNear(itin, base, pacingIdx, excludeIds) {
@@ -769,7 +770,7 @@
                     if (start >= dayEnd - 30 && !wantsEvening) {
                         if (isToday) todayNote = 'Too late to fit more today';
                         // whole day is over → everything pending moves on
-                        if (isToday) { pending.forEach(s => { const e = prepItem(s, pacingIdx); e.missed = true; missed.push(e); liftedIds.add(e.id); }); day.timeline = done; }
+                        if (isToday) { pending.forEach(s => { const e = prepItem(s, pacingIdx); e.missed = true; missed.push(e); liftedIds.add(e.id); }); day.timeline = done.concat(day.timeline.filter(s => s.isSkipped && !s.isDone)); }
                         continue;
                     }
                     const pendEntries = pending.map(s => prepItem(s, pacingIdx));
@@ -800,7 +801,7 @@
                     // keep only food spots that were already in the plan, or that fill a meal
                     const placedIds = new Set(plan.timeline.map(t => String(t.rowid)));
                     const notPlaced = candidates.filter(e => !placedIds.has(e.id));
-                    day.timeline = done.concat(keepAsIs, plan.timeline).sort((a, b) => a.sch_start - b.sch_start);
+                    day.timeline = done.concat(day.timeline.filter(s => s.isSkipped && !s.isDone), keepAsIs, plan.timeline).sort((a, b) => a.sch_start - b.sch_start);
                     // what got placed from the carried list
                     missed = missed.filter(e => !placedIds.has(e.id));
                     deferred = deferred.filter(e => !placedIds.has(e.id));
@@ -913,6 +914,7 @@
     function decorateTimeline() {
         const itin = getActiveItinerary(); if (!itin) return;
         const day = itin.days[activeItineraryDayTracker]; if (!day) return;
+        if (window.__v6ItinTab) return;   // itin_tab_v6.js renders reasons + notes itself
         (day.timeline || []).forEach((s, i) => {
             const card = $(`itin-timeline-card-${activeItineraryDayTracker}-${i}`);
             if (!card || !s._reason || s.isDone) return;
@@ -951,6 +953,31 @@
         const first = container.querySelector('[data-itin-block]');
         if (first) first.before(box); else container.prepend(box);
     }
+
+    // Plan-notes card for a day (used by itin_tab_v6.js)
+    window.v6PlanNotesEl = function (itin, day) {
+        const pn = itin && itin._planNotes; if (!pn || !day) return null;
+        const dayNotes = (pn.days && pn.days[day.date]) || [];
+        const trips = pn.dayTrips || [], trip = pn.trip || [];
+        if (!dayNotes.length && !trips.length && !trip.length) return null;
+        const box = document.createElement('div');
+        box.className = 'v6-plan-notes';
+        const open = sessionStorage.getItem('v6_plan_notes_open') === '1';
+        box.innerHTML = `<button class="v6-pn-head" aria-expanded="${open}"><i class="fa-solid fa-lightbulb"></i><span>How this day was planned</span><i class="fa-solid fa-chevron-down v6-pn-chev"></i></button>
+          <div class="v6-pn-body${open ? '' : ' hidden'}">
+            ${dayNotes.map(n => `<div class="v6-pn-line">${esc(n)}</div>`).join('')}
+            ${trip.map(n => `<div class="v6-pn-line is-sub">${esc(n)}</div>`).join('')}
+            ${trips.length ? `<div class="v6-pn-title">Day trips</div>` + trips.slice(0, 6).map((t, i) =>
+                `<div class="v6-pn-trip"><span><b>${esc(t.label)}</b>${t.count > 1 ? ` + ${t.count - 1} more` : ''} · ${t.km} km</span><button data-trip="${i}">Add as day</button></div>`).join('') : ''}
+          </div>`;
+        box.querySelector('.v6-pn-head').onclick = () => {
+            const b = box.querySelector('.v6-pn-body'); const now = b.classList.toggle('hidden');
+            box.querySelector('.v6-pn-head').setAttribute('aria-expanded', String(!now));
+            sessionStorage.setItem('v6_plan_notes_open', now ? '0' : '1');
+        };
+        box.querySelectorAll('[data-trip]').forEach(b => b.onclick = e => { e.stopPropagation(); addDayTrip(itin.id, Number(b.dataset.trip)); });
+        return box;
+    };
 
     function fillBaseList() {
         const list = $('itin-base-list'); const city = $('itin-new-city') && $('itin-new-city').value;
