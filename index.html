@@ -812,11 +812,15 @@
 
         <div id="view-list" class="view-panel w-full bg-slate-950 flex flex-col overflow-hidden">
             
-            <div class="w-full px-4 bg-slate-950 shrink-0 z-20 relative">
-                <div class="w-fit mx-auto bg-slate-900/90 backdrop-blur-xl border-x border-b border-slate-800/80 px-4 py-2.5 rounded-b-xl flex justify-center items-center gap-3 shadow-md -mt-[1px]">
-                    <span class="text-[9px] uppercase font-black tracking-widest text-slate-400">Summary</span>
-                    <span id="vaultDensityHUDLabelCounter" class="text-[10px] font-mono font-bold px-2 py-0.5 bg-pink-500/10 text-pink-400 border border-pink-500/20 rounded-md">Showing 0 / 0 Spots</span>
+            <div id="v6SpotsHead" class="v6-sl-head">
+                <div class="v6-sl-top">
+                    <div class="v6-sl-titles"><h2 class="v6-sl-title">Saved spots</h2><span id="v6SlMeta" class="v6-sl-meta" aria-live="polite"></span></div>
+                    <label class="v6-sl-sortsel"><span class="sr-only">Sort by</span><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i>
+                        <select id="v6SlSort" aria-label="Sort spots"><option value="auto">Smart order</option><option value="area">By area</option><option value="near">Nearest</option><option value="cat">By category</option><option value="az">A–Z</option></select>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></label>
                 </div>
+                <div id="v6SlChips" class="v6-sl-chips" aria-label="Quick filters"></div>
+                <span id="vaultDensityHUDLabelCounter" class="hidden"></span>
             </div>
 
             <!-- Relative wrapper creates a stacking context so the bottom fade
@@ -2828,5 +2832,6 @@
     <script src="itin_map_v6.js"></script>
     <script src="planner_v6.js"></script>
     <script src="itin_tab_v6.js"></script>
+    <script src="spots_v6.js"></script>
 </body>
 </html>

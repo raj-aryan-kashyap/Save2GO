@@ -269,9 +269,11 @@
     let pastOpen = false;
     function renderMaster() {
         const list = $('itineraryMasterListScroll');
-        if (!list || !itins().length) return origRenderMaster.apply(this, arguments);
-        $('itineraryMasterListView').classList.remove('hidden');
-        $('itineraryDetailView').classList.add('hidden');
+        if (!list || !itins().length) { const dv = $('itineraryDetailView'); if (dv && !dv.classList.contains('hidden') && itins().length) return; return origRenderMaster.apply(this, arguments); }
+        // Don't yank the user out of an open trip when something else (a star
+        // or status change elsewhere) asks the list to refresh
+        const detailOpen = !$('itineraryDetailView').classList.contains('hidden');
+        if (!detailOpen) $('itineraryMasterListView').classList.remove('hidden');
         $('itineraryMasterListHeader').classList.remove('hidden');
         $('itineraryEmptyStateLanding').classList.add('hidden');
         Array.from(list.children).forEach(el => { if (el.id !== 'itineraryEmptyStateLanding') el.remove(); });

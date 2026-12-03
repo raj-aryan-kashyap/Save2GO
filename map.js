@@ -1658,7 +1658,9 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const blurBg = document.getElementById('trayBlurBackdrop');
     const plusBtn = document.getElementById('globalFloatingActionPlusButton');
 
-    tray.classList.remove('flipped');
+    // Cancel a close that is still animating so it can't hide this new card
+    if (tray._closeHandler) { tray.removeEventListener('animationend', tray._closeHandler); tray._closeHandler = null; }
+    tray.classList.remove('flipped', 'tray-spring-out');
 
     const isDone = (spotObj.status || "").toLowerCase().trim() === 'done';
     const ticketLink = spotObj.ticket_url || "";
@@ -1967,16 +1969,30 @@ function dismissMapDetailTrayHUDCard() {
     // ── Closing spring-out animation ──────────────────────────────────────
     // Visual teardown runs after the 240 ms animation; everything else
     // (viewport, _mapDetailTrayVisible) is already cleaned up above.
-    if (mapDetailTray) {
+    if (mapDetailTray && !mapDetailTray.classList.contains('hidden')) {
+        // Remember the close handler so a quick re-open can cancel it — otherwise a
+        // stale 'animationend' from this close would hide the NEXT card on open.
+        if (mapDetailTray._closeHandler) mapDetailTray.removeEventListener('animationend', mapDetailTray._closeHandler);
         mapDetailTray.classList.remove('tray-spring-in');
         mapDetailTray.classList.add('tray-spring-out');
-        mapDetailTray.addEventListener('animationend', () => {
+        const _onClosed = (ev) => {
+            if (ev && ev.target !== mapDetailTray) return;          // ignore child animations
+            mapDetailTray.removeEventListener('animationend', _onClosed);
+            mapDetailTray._closeHandler = null;
             mapDetailTray.classList.add('hidden');
             mapDetailTray.classList.remove('flipped', 'tray-spring-out');
             if (trayBg)   trayBg.classList.add('hidden');
             if (sharedBg) sharedBg.classList.add('hidden');
             if (plusBtn)  plusBtn.classList.remove('hidden');
-        }, { once: true });
+        };
+        mapDetailTray._closeHandler = _onClosed;
+        mapDetailTray.addEventListener('animationend', _onClosed);
+    } else if (mapDetailTray) {
+        // Already hidden (e.g. tab switch) — clean up now, no animation to wait for
+        mapDetailTray.classList.remove('flipped', 'tray-spring-out', 'tray-spring-in');
+        if (trayBg)   trayBg.classList.add('hidden');
+        if (sharedBg) sharedBg.classList.add('hidden');
+        if (plusBtn)  plusBtn.classList.remove('hidden');
     } else {
         // Fallback if element is missing — clean up immediately
         if (trayBg)   trayBg.classList.add('hidden');

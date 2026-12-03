@@ -210,6 +210,7 @@
         if (!silent) { refreshData(); render(); }
     }
     window.v6ClearItineraryDay = () => clearDay();
+    window.v6ClearAllFilters = () => clearAll();
 
     // Clear all — with Undo
     function snapshot() {

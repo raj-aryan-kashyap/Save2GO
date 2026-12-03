@@ -110,6 +110,14 @@ Trips list grouped Happening now / Upcoming / Past (progress, next stop, weather
 
 ---
 
+## 12. ✅ Saved Spots V6 (built 3 Dec, `spots_v6.js`)
+
+Compact rows (~60–76 px, 7–8 per screen vs 2), grouped list. Sort: Smart (Nearest when you're within 30 km, else By area) · By area (neighbourhoods named after a well-known spot, small ones → "Elsewhere in the city", far spots grouped by town with km) · Nearest (distance bands) · By category · A–Z. Quick chips with counts: Open now / Open today · Book ahead · Has ticket · No location. Same place saved twice (same name within 400 m) folds into one row ("6 saves"). Itinerary-day mode lists the day's stops in order with times + "Show all spots". Row tap → shared V6 spot card (distance only when < 50 km); star from the row. Undo snackbar for star / visited everywhere (wraps `updateCloudAction`). "No booking required" no longer shown as an amber alert. Fixed an app-wide bug where a stale close animation hid the next spot card (map.js `dismissMapDetailTrayHUDCard`).
+
+**Follow-ups:** real "Merge duplicates" and "Fix missing location" need Apps Script actions; swipe gestures on rows (Visited / Add to trip); opening hours use the phone's clock (fine when you're in the city).
+
+---
+
 ## 2. ⚪ Stargazing data quirks
 
 - Tonight's sky showed **"Best window: 12 AM – 12 AM"** (likely an empty/unsorted window when all hours score similarly). Code: `aap.js` → `_sgLoadAndRender()` / best-window calculation.
@@ -141,7 +149,6 @@ List weather badges now fetch per ~10 km cell with caching and back-off (fixed 3
 
 ## 9. ⚪ Screens not yet reviewed in the V6 pass
 
-- **Saved Spots tab** list cards (still old style: gradient buttons, all-caps labels, flip cards).
 - **Add spot** form and **AI assist** notepad (FAB satellites).
 - **Stargazing spot detail** bottom HUD and **public holiday** notifier.
 
