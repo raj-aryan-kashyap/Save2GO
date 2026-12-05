@@ -118,6 +118,57 @@ Compact rows (~60–76 px, 7–8 per screen vs 2), grouped list. Sort: Smart (Ne
 
 ---
 
+## 13. ✅ Itinerary tab — audit 5 Dec; UX points 1–8 built 5 Dec (`trip_form_v6.js`, `itin_tab_v6.js`, `planner_v6.js`)
+
+**Built:** non-destructive Edit trip details + Re-plan that keeps done / booked / pinned stops, notes, tickets, prices, day names and stops you added, with a "What changes" preview and Undo · trip focus mode (no search bar / map chips / + inside a trip; +106 px) · Map button per day and "Open in trip" from the map day sheet · 3-step trip form (range calendar, city + category counts, Breakfast/Lunch/Dinner switches, pace, time presets incl. past midnight, live preview with warnings) · success toasts vs inline errors; Recalculate says why it's off · day tools (+ add day, rename, day note, plan this day again, remove day, all with Undo) · today plans start from now · trips list "N trips hidden by …" + Plan again on past trips + Duplicate trip · "All days" overview with totals.
+
+**Still open from the audit:** phone back button (history navigation), GPS error dialog interrupting tasks, and the tech list below. Also: deleting the trip that the map's day filter points at clears the city filter too (old guard in `getFilteredDatasetRows`).
+
+Audited every flow in the phone preview (create, validation, date + time pickers, categories, build, day view, stop sheet, edit/rebuild, recalc, share, delete, long trips, city filter). Test trips only lived in memory; nothing was sent to the sheet.
+
+### Bugs / risks found
+- **Rebuild wipes progress (critical).** "Edit and rebuild" — even just renaming — regenerates the trip: done ticks, notes, confirmation codes, booked/pinned times, manually added stops are lost, with no warning and no undo.
+- **Success shown as an error.** Build result and form errors both use `showFormErrorSpeechBubble`, so "“Trip” created — 2 days, 19 stops" appears under the heading "Missing Information:".
+- **Overnight day window rejected.** 18:00–02:00 (nightlife) fails with "must be at least an hour" (and the same wrong heading).
+- **Today-blind build.** A trip that starts today is planned from the morning start time even if it's already afternoon.
+- **Categories with no spots in the city are accepted silently** (e.g. Beach in Paris → nothing, no message). The category list shows every category from every city, without counts.
+- **"Tap in order" is misleading.** The planner no longer follows the order; tapping a category twice adds it twice ("Landmark → … → Landmark"). Meals are an invisible rule (number of "Food" taps = number of meals).
+- **Disabled without a reason.** Build button (until all fields are valid) and Recalculate (future trips) are greyed with no explanation.
+- **Location error dialog interrupts tasks.** "Can't find your location" pops over the trip form / time picker (map.js `_showGpsErrorModal`).
+- **City filter hides trips silently.** With "Paris" selected, 2 of 9 trips disappear with no note.
+- **No trip ↔ map link.** You can't jump from a day to the map's day view (only through the filter sheet), or back.
+- **Screen space.** In a trip, the global search + map chips (108 px) and the trip header (123 px) leave ~460 px for stops; map chips don't apply here.
+- **Date picker.** Tap every single day (no range); label says "2 Days Selected" without the dates; a "Non-sequential days" warning for something that's allowed.
+- **Time picker** still the old pink drum style; no presets.
+- **No day management.** Can't add/remove/rename a day or give it a note without rebuilding.
+- **Phone back button** leaves the app instead of closing the open trip/sheet.
+
+### Proposed UX direction (build order)
+1. **Protect progress:** "Edit trip" becomes non-destructive (rename, base, notes, add/remove day) and "Re-plan" is a separate action that keeps done / booked / pinned / notes / added stops, shows what will change, and has Undo.
+2. **Trip focus mode:** hide global search + map chips and the FAB inside a trip; add "View on map" on each day (and "Open in trip" from the map day bar).
+3. **Create in 3 short steps:** Where & when (city, date range, staying at) → What (categories with counts for that city, meals as explicit Breakfast/Lunch/Dinner toggles, pace, evening option) → Preview (days, est. stops, warnings like "Beach: 0 in Paris") → Build.
+4. **Pickers:** range date picker with "Sun 6 – Tue 8 · 3 days"; V6 time sheet with presets, end time may pass midnight.
+5. **Honest feedback:** success toasts vs inline field errors; disabled actions explain why ("Recalculate works once your trip has started").
+6. **Day tools:** add / remove / rename day, day note, "today" starts from now.
+7. **Trips list:** "2 trips hidden by city filter · Show all", duplicate trip, "Plan again" for past trips.
+8. **Trip overview:** all days at a glance (stops, km, cost per day + totals).
+
+### Tech improvements (to raise usability)
+- **Non-destructive re-plan:** merge new plan with user fields keyed by rowid; lock done / pinned / booked; diff summary + undo snapshot.
+- **History-based navigation** (`history.pushState` per sheet / trip / day) so the phone back button behaves.
+- **Itinerary schema version + migration** (v1 → v2) and light validation on load/sync; tombstones for deletes.
+- **Apps Script JSON responses with CORS** for itineraries (real "saved" confirmation, server `updatedAt`, conflict detection) instead of no-cors fire-and-forget.
+- **Per-trip timezone** (from Open-Meteo `timezone`) so "open now", "today" and times are right when planning from another country.
+- **Real routing** for walking/transit legs (OSRM foot, cached per leg) with the current estimate as offline fallback.
+- **Push reminders** via a free push service (e.g. Firebase Cloud Messaging free tier) or keep the .ics export as the reliable path.
+- **Split `itinerary.js` (4.7k lines)** into modules; remove dead code (old renderers, `itineraryItems` D1–D3 deck, wizard, swap stub); replace wrapper chains with a small event bus.
+- **Automated tests:** planner unit tests (Node) + Playwright smoke tests of the PWA on GitHub Actions (free for public repos).
+- **Short share links** via an Apps Script read-only endpoint instead of long `#trip=` URLs.
+- **GPS errors:** non-blocking banner, once per session.
+- **Accessibility:** focus trap + return focus for sheets, `aria-modal`, reduced-motion, 44 px targets audit.
+
+---
+
 ## 2. ⚪ Stargazing data quirks
 
 - Tonight's sky showed **"Best window: 12 AM – 12 AM"** (likely an empty/unsorted window when all hours score similarly). Code: `aap.js` → `_sgLoadAndRender()` / best-window calculation.
@@ -154,4 +205,4 @@ List weather badges now fetch per ~10 km cell with caching and back-off (fixed 3
 
 ---
 
-_Last updated: 2 Dec 2026_
+_Last updated: 5 Dec 2026_

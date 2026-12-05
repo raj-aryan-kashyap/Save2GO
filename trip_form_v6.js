@@ -1,0 +1,491 @@
+// ================================================================
+//  trip_form_v6.js  —  Save2Go V6 · create / re-plan / edit trips
+//
+//  • 3-step trip form: Where & when → What to include → Preview
+//    (range date picker, city + category counts, explicit meals, pace,
+//    day window with presets and past-midnight end, live preview with
+//    warnings) — replaces the old single long drawer
+//  • Re-plan keeps progress: done / booked / pinned stops stay where they
+//    are, notes / tickets / prices / day names carry over, stops you added
+//    come back; a diff preview shows what changes; Undo afterwards
+//  • Edit trip details (rename, where you stay) never re-plans
+//  • Plan this day again · Duplicate trip · Plan again (past trips)
+//  • Honest feedback: success = toast, problems = inline / dialog,
+//    disabled Recalculate explains why
+//  Needs planner_v6.js (v6PlanFromConfig) and itin_tab_v6.js (v6It).
+// ================================================================
+(function () {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const has = n => typeof window[n] === 'function';
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const I = () => window.v6It;
+    const spots = () => { try { return travelSpots || []; } catch (_) { return []; } };
+    const itins = () => { try { return savedItineraries || []; } catch (_) { return []; } };
+    const toast = (m, ms) => { if (has('v6Toast')) v6Toast(m, ms); };
+    const snack = (m, l, f, ms) => { if (has('v6Snack')) v6Snack(m, l, f, ms || 7000); else toast(m); };
+    const pad = n => String(n).padStart(2, '0');
+    const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const dObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+    const todayY = () => ymd(new Date());
+    const fmtD = (s, o) => dObj(s).toLocaleDateString([], o || { weekday: 'short', day: 'numeric', month: 'short' });
+    const fmtT = m => { const n = ((Math.round(m) % 1440) + 1440) % 1440; return new Date(2000, 0, 1, 0, n).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+    const FOOD = /food|restaurant|caf[eé]|bakery|breakfast|brunch|dining|bistro|eat/i;
+    const HOTEL = /hotel|hostel|stay|accommodation/i;
+    const USER_FIELDS = ['_note', '_ticketCode', '_ticketUrl', '_price', '_priceCur', 'priority'];
+    const MEAL_KEYS = ['breakfast', 'lunch', 'dinner'];
+
+    // ── data for the form ────────────────────────────────────────────────────
+    function cities() {
+        const m = new Map(); spots().forEach(s => { if (s.city) m.set(s.city, (m.get(s.city) || 0) + 1); });
+        return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    }
+    function catsFor(city) {
+        const m = new Map();
+        spots().filter(s => s.city === city).forEach(s => String(s.category || '').split(',').map(t => t.trim()).filter(Boolean).forEach(t => {
+            if (FOOD.test(t) || HOTEL.test(t)) return;
+            const k = t.toLowerCase(); const o = m.get(k) || { label: t.charAt(0).toUpperCase() + t.slice(1), n: 0 }; o.n++; m.set(k, o);
+        }));
+        return [...m.values()].sort((a, b) => b.n - a.n);
+    }
+    const foodCount = city => spots().filter(s => s.city === city && FOOD.test(s.category || '')).length;
+
+    // ── state ────────────────────────────────────────────────────────────────
+    let st = null;
+    function freshState(over) {
+        const c = cities()[0];
+        let city = c ? c[0] : '';
+        try { if (checkedCitiesStateArray && checkedCitiesStateArray.length === 1) city = checkedCitiesStateArray[0]; } catch (_) {}
+        const fc = foodCount(city);
+        return Object.assign({ mode: 'new', step: 1, title: '', city, dates: new Set(), anchor: null, open: false, cal: null, baseText: '',
+            cats: new Set(catsFor(city).map(c => c.label.toLowerCase())), meals: { breakfast: false, lunch: fc > 0, dinner: fc > 0 },
+            pacing: 'max', start: 540, end: 1260, errors: {}, preview: null }, over || {});
+    }
+    function fromItin(it, mode) {
+        const cfg = it.config || {};
+        const cs = (cfg.categories || []).filter(c => !FOOD.test(c) && !HOTEL.test(c)).map(c => String(c).toLowerCase());
+        const fc = (cfg.categories || []).filter(c => FOOD.test(c)).length;
+        const meals = Array.isArray(cfg.meals) ? { breakfast: cfg.meals.includes('breakfast'), lunch: cfg.meals.includes('lunch'), dinner: cfg.meals.includes('dinner') }
+            : { breakfast: fc >= 3, lunch: fc >= 1, dinner: fc >= 2 };
+        const b = cfg.base && cfg.base.source !== 'centre' ? (cfg.base.input || cfg.base.label || '') : '';
+        return freshState({ mode, editId: mode === 'replan' ? it.id : null, title: mode === 'again' ? `${it.title} again`.slice(0, 60) : it.title, city: it.city,
+            dates: mode === 'replan' ? new Set((it.days || []).filter(d => !d.isSuggested && d.date).map(d => d.date)) : new Set(),
+            baseText: b, cats: new Set(cs.length ? cs : catsFor(it.city).map(c => c.label.toLowerCase())), meals,
+            pacing: cfg.pacing || 'max', start: cfg.start ?? 540, end: cfg.end ?? 1260 });
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  SHEET
+    // ════════════════════════════════════════════════════════════════════
+    function ensureSheet() {
+        if ($('v6TfSheet')) return;
+        const ov = document.createElement('div'); ov.id = 'v6TfOverlay'; ov.className = 'v6-sheet-overlay hidden';
+        const sh = document.createElement('div'); sh.id = 'v6TfSheet'; sh.className = 'v6-sheet v6-tf'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 'v6TfTitle');
+        sh.innerHTML = `<div class="v6-sheet-handle"></div>
+          <div class="v6-sheet-head"><div><span id="v6TfTitle" class="v6-sheet-title"></span><div id="v6TfSteps" class="v6-tf-steps" aria-hidden="true"></div></div>
+            <button id="v6TfClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+          <div id="v6TfBody" class="v6-tf-body"></div>
+          <div class="v6-ffoot"><button id="v6TfBack" class="v6-btn v6-btn-ghost">Back</button><button id="v6TfNext" class="v6-btn v6-btn-primary">Next</button></div>`;
+        document.body.appendChild(ov); document.body.appendChild(sh);
+        ov.onclick = tryClose; $('v6TfClose').onclick = tryClose;
+        $('v6TfBack').onclick = () => { if (st.step > 1) { st.step--; paint(); } else tryClose(); };
+        $('v6TfNext').onclick = next;
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && sh.classList.contains('is-open')) tryClose(); });
+    }
+    function openForm(state) {
+        ensureSheet(); st = state; paint();
+        $('v6TfOverlay').classList.remove('hidden');
+        requestAnimationFrame(() => $('v6TfSheet').classList.add('is-open'));
+        if (has('_setFabsVisible')) _setFabsVisible(false);
+    }
+    async function tryClose() {
+        const dirty = st && st.mode !== 'replan' && (st.dates.size || (st.mode === 'new' && st.title)) || (st && st.mode === 'replan' && st.step === 3);
+        if (dirty && has('v6Confirm') && !(await v6Confirm(st.mode === 'replan' ? { title: 'Keep the current plan?', body: 'Nothing will change. You can re-plan any time.', action: 'Keep current plan' } : { title: 'Discard this trip?', body: 'What you entered so far will be lost.', action: 'Discard', danger: true }))) return;
+        $('v6TfSheet').classList.remove('is-open'); $('v6TfOverlay').classList.add('hidden'); st = null;
+    }
+    const TITLES = { new: 'Plan a trip', again: 'Plan again', replan: 'Re-plan trip' };
+    function paint() {
+        $('v6TfTitle').textContent = TITLES[st.mode];
+        $('v6TfSteps').innerHTML = [1, 2, 3].map(n => `<i class="${n <= st.step ? 'on' : ''}"></i>`).join('') + `<span>Step ${st.step} of 3 · ${['Where and when', 'What to include', st.mode === 'replan' ? 'What changes' : 'Preview'][st.step - 1]}</span>`;
+        $('v6TfBack').textContent = st.step === 1 ? 'Cancel' : 'Back';
+        $('v6TfNext').textContent = st.step < 3 ? 'Next' : st.mode === 'replan' ? 'Re-plan trip' : 'Build trip';
+        $('v6TfNext').disabled = st.step === 3 && (!st.preview || st.preview.loading || st.preview.error);
+        const body = $('v6TfBody');
+        body.innerHTML = st.step === 1 ? step1() : st.step === 2 ? step2() : step3();
+        bind(body);
+        body.scrollTop = 0;
+    }
+
+    // ── step 1: where & when ─────────────────────────────────────────────────
+    function step1() {
+        const e = st.errors;
+        return `
+          <label class="v6-tf-field"><span>Trip name</span><input id="tfTitle" class="v6-input" maxlength="60" value="${esc(st.title)}" placeholder="${esc(st.city ? st.city + ' in ' + new Date().toLocaleDateString([], { month: 'long' }) : 'My trip')}" autocomplete="off">
+            ${e.title ? `<em class="v6-tf-err">${esc(e.title)}</em>` : ''}</label>
+          <label class="v6-tf-field"><span>City</span><select id="tfCity" class="v6-input">${cities().map(([c, n]) => `<option value="${esc(c)}"${c === st.city ? ' selected' : ''}>${esc(c)} · ${n} spot${n !== 1 ? 's' : ''}</option>`).join('')}</select>
+            ${st.mode === 'replan' ? '<em class="v6-tf-hint">Changing the city re-plans every day with that city\'s spots.</em>' : ''}</label>
+          <div class="v6-tf-field"><span>Dates</span>${calendar()}${e.dates ? `<em class="v6-tf-err">${esc(e.dates)}</em>` : ''}</div>
+          <label class="v6-tf-field"><span>Staying at <i>(optional)</i></span><input id="tfBase" class="v6-input" list="tfBaseList" value="${esc(st.baseText)}" placeholder="Hotel, address or a saved spot" autocomplete="off">
+            <datalist id="tfBaseList"><option value="My location"></option>${spots().filter(s => s.city === st.city && parseFloat(s.latitude)).sort((a, b) => HOTEL.test(b.category || '') - HOTEL.test(a.category || '')).slice(0, 150).map(s => `<option value="${esc(s.spot_name)}"></option>`).join('')}</datalist>
+            <em class="v6-tf-hint">Each day starts here. Blank = city centre.</em></label>`;
+    }
+    function calendar() {
+        if (!st.cal) { const f = [...st.dates].sort()[0]; const b = f ? dObj(f) : new Date(); st.cal = { y: b.getFullYear(), m: b.getMonth() }; }
+        const { y, m } = st.cal;
+        const first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+        const lead = first.getDay(), t = todayY();
+        let cells = '';
+        for (let i = 0; i < lead; i++) cells += '<span></span>';
+        for (let d = 1; d <= days; d++) {
+            const ds = ymd(new Date(y, m, d)); const on = st.dates.has(ds); const past = ds < t && !on;
+            cells += `<button class="v6-cal-d${on ? ' is-on' : ''}${ds === t ? ' is-today' : ''}${ds === st.anchor && st.open ? ' is-anchor' : ''}" data-cal="${ds}" ${past ? 'disabled' : ''} aria-pressed="${on}" aria-label="${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'long' })}">${d}</button>`;
+        }
+        const sel = [...st.dates].sort();
+        let label = 'Tap your first and last day';
+        if (sel.length) {
+            const contiguous = sel.every((ds, i) => !i || (dObj(ds) - dObj(sel[i - 1])) / 864e5 === 1);
+            label = sel.length === 1 ? `${fmtD(sel[0])} · 1 day${st.open ? ' — tap your last day' : ''}` : contiguous ? `${fmtD(sel[0])} – ${fmtD(sel[sel.length - 1])} · ${sel.length} days` : `${sel.length} days · ${sel.map(s => dObj(s).getDate()).join(', ')} ${fmtD(sel[0], { month: 'short' })}`;
+        }
+        const prevOk = new Date(y, m, 1) > new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        return `<div class="v6-cal">
+            <div class="v6-cal-head"><button data-calnav="-1" class="v6-x" aria-label="Previous month" ${prevOk ? '' : 'disabled'}><i class="fa-solid fa-chevron-left"></i></button>
+              <b>${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b>
+              <button data-calnav="1" class="v6-x" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button></div>
+            <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + i).toLocaleDateString([], { weekday: 'narrow' })}</span>`).join('')}</div>
+            <div class="v6-cal-grid">${cells}</div>
+            <div class="v6-cal-foot"><span>${esc(label)}</span>${sel.length ? '<button data-calclear>Clear</button>' : ''}</div>
+            <em class="v6-tf-hint">Tap a selected day to remove it (for trips with a gap).</em></div>`;
+    }
+    function tapDay(ds) {
+        if (st.open && st.anchor) {
+            if (ds > st.anchor) { const a = dObj(st.anchor), b = dObj(ds); const n = (b - a) / 864e5; if (n > 20) { toast('Trips can be up to 21 days'); return; } for (let i = 1; i <= n; i++) { const x = new Date(a); x.setDate(a.getDate() + i); st.dates.add(ymd(x)); } st.open = false; return; }
+            if (ds === st.anchor) { st.open = false; return; }
+        }
+        if (st.dates.has(ds)) { st.dates.delete(ds); st.open = false; return; }
+        if (st.dates.size && !st.open) {
+            // next to the current selection → extend; otherwise start a new range
+            const sel = [...st.dates].sort(); const lo = dObj(sel[0]), hi = dObj(sel[sel.length - 1]), d = dObj(ds);
+            if ((lo - d) / 864e5 === 1 || (d - hi) / 864e5 === 1) { if (st.dates.size >= 21) { toast('Trips can be up to 21 days'); return; } st.dates.add(ds); return; }
+        }
+        st.dates = new Set([ds]); st.anchor = ds; st.open = true;
+    }
+
+    // ── step 2: what to include ──────────────────────────────────────────────
+    const TIMES_S = []; for (let m = 300; m <= 840; m += 30) TIMES_S.push(m);
+    const TIMES_E = []; for (let m = 720; m <= 1560; m += 30) TIMES_E.push(m);
+    function step2() {
+        const cats = catsFor(st.city), fc = foodCount(st.city), e = st.errors;
+        const all = cats.length && cats.every(c => st.cats.has(c.label.toLowerCase()));
+        return `
+          <div class="v6-tf-field"><span>Places <i>· ${st.cats.size} of ${cats.length} types</i> <button class="v6-linkbtn" data-allcats>${all ? 'Clear' : 'Select all'}</button></span>
+            <div class="v6-fchips">${cats.map(c => { const k = c.label.toLowerCase(), on = st.cats.has(k); return `<button class="v6-fchip${on ? ' is-on' : ''}" data-cat="${esc(k)}" aria-pressed="${on}">${esc(c.label)} <b>${c.n}</b></button>`; }).join('') || '<em class="v6-tf-hint">No saved spots in this city yet.</em>'}</div>
+            ${e.cats ? `<em class="v6-tf-err">${esc(e.cats)}</em>` : ''}
+            <em class="v6-tf-hint">The planner picks the best of these for each day — order doesn't matter.</em></div>
+          <div class="v6-tf-field"><span>Meals <i>· ${fc} saved food spot${fc !== 1 ? 's' : ''} in ${esc(st.city)}</i></span>
+            <div class="v6-grp">${MEAL_KEYS.map(k => `<div class="v6-row"><span class="v6-row-main"><span class="v6-row-title">${k.charAt(0).toUpperCase() + k.slice(1)}</span><span class="v6-row-sub">${{ breakfast: 'Around 8:30', lunch: '11:30–14:00, near where you are', dinner: '18:30–21:00' }[k]}</span></span>
+              <button class="v6-switch" data-meal="${k}" aria-pressed="${!!st.meals[k] && fc > 0}" aria-label="${k}" ${fc ? '' : 'disabled'}><span></span></button></div>`).join('')}</div>
+            ${fc ? '' : '<em class="v6-tf-hint">Save some food spots in this city to plan meals.</em>'}</div>
+          <div class="v6-tf-field"><span>Pace</span>
+            <div class="v6-seg v6-tf-seg"><button data-pace="max" aria-pressed="${st.pacing === 'max'}" class="${st.pacing === 'max' ? 'is-on' : ''}"><b>Full days</b><small>Up to 9 places</small></button><button data-pace="relaxed" aria-pressed="${st.pacing === 'relaxed'}" class="${st.pacing === 'relaxed' ? 'is-on' : ''}"><b>Relaxed</b><small>Up to 5 + a break</small></button></div></div>
+          <div class="v6-tf-field"><span>Day starts and ends</span>
+            <div class="v6-fchips">${[['Early', 480, 1200], ['Standard', 540, 1260], ['Late', 660, 1440], ['Night owl', 720, 1560]].map(([l, a, b]) => `<button class="v6-fchip${st.start === a && st.end === b ? ' is-on' : ''}" data-preset="${a},${b}">${l} <b>${fmtT(a)}–${fmtT(b)}</b></button>`).join('')}</div>
+            <div class="v6-tf-times"><label><small>Start</small><select id="tfStart" class="v6-input">${TIMES_S.map(m => `<option value="${m}"${m === st.start ? ' selected' : ''}>${fmtT(m)}</option>`).join('')}</select></label>
+              <label><small>End</small><select id="tfEnd" class="v6-input">${TIMES_E.map(m => `<option value="${m}"${m === st.end ? ' selected' : ''}>${fmtT(m)}${m >= 1440 ? ' (next day)' : ''}</option>`).join('')}</select></label></div>
+            ${e.time ? `<em class="v6-tf-err">${esc(e.time)}</em>` : ''}</div>`;
+    }
+
+    // ── step 3: preview / what changes ───────────────────────────────────────
+    function step3() {
+        const p = st.preview;
+        if (!p || p.loading) return `<div class="v6-empty-card"><i class="fa-solid fa-spinner v6-spin"></i><div class="v6-row-sub">Planning ${st.dates.size} day${st.dates.size !== 1 ? 's' : ''}…</div></div>`;
+        if (p.error) return `<div class="v6-empty-card"><i class="fa-solid fa-triangle-exclamation"></i><div class="v6-row-title">${esc(p.error)}</div><button class="v6-btn v6-btn-ghost" data-retry>Try again</button></div>`;
+        const days = p.days, n = days.reduce((a, d) => a + d.timeline.length, 0);
+        const warn = [];
+        (p.notes.trip || []).forEach(t => { if (!/^Days start from/.test(t)) warn.push(t); });
+        Object.entries(p.notes.days || {}).forEach(([ds, arr]) => arr.filter(t => !/^Sunset/.test(t)).forEach(t => warn.push(`${fmtD(ds)}: ${t}`)));
+        const d = p.diff;
+        return `
+          <div class="v6-ov-tot"><div><b>${days.length}</b><span>day${days.length !== 1 ? 's' : ''}</span></div><div><b>${n}</b><span>stops</span></div><div><b>${esc(p.baseLabel)}</b><span>start point</span></div></div>
+          ${d ? `<div class="v6-gl">What changes</div><div class="v6-grp">
+              ${d.kept ? `<div class="v6-row"><i class="fa-solid fa-lock v6-row-ico is-ok"></i><span class="v6-row-main"><span class="v6-row-title">Kept as they are</span><span class="v6-row-sub">${esc(d.keptTxt)}</span></span></div>` : ''}
+              ${d.carried ? `<div class="v6-row"><i class="fa-regular fa-note-sticky v6-row-ico is-ok"></i><span class="v6-row-main"><span class="v6-row-title">Notes and tickets carried over</span><span class="v6-row-sub">${d.carried} stop${d.carried !== 1 ? 's' : ''}</span></span></div>` : ''}
+              <div class="v6-row"><i class="fa-solid fa-arrows-rotate v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">${d.moved} stop${d.moved !== 1 ? 's' : ''} get a new time or day</span></span></div>
+              <div class="v6-row"><i class="fa-solid fa-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">${d.added} new stop${d.added !== 1 ? 's' : ''}</span></span></div>
+              <div class="v6-row"><i class="fa-solid fa-minus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">${d.removed} stop${d.removed !== 1 ? 's' : ''} dropped</span>${d.removedNames.length ? `<span class="v6-row-sub">${esc(d.removedNames.slice(0, 4).join(', '))}${d.removed > 4 ? '…' : ''}</span>` : ''}</span></div>
+              ${d.lostDays.length ? `<div class="v6-row"><i class="fa-solid fa-triangle-exclamation v6-row-ico is-warn"></i><span class="v6-row-main"><span class="v6-row-title">Removed day${d.lostDays.length !== 1 ? 's' : ''} had progress</span><span class="v6-row-sub">${esc(d.lostDays.join(' · '))}</span></span></div>` : ''}
+            </div><div class="v6-fhint">You can undo this right after.</div>` : ''}
+          <div class="v6-gl">Days</div>
+          <div class="v6-grp">${days.map((x, i) => `<div class="v6-row"><span class="v6-ov-date"><b>${dObj(x.date).getDate()}</b><small>${fmtD(x.date, { weekday: 'short' })}</small></span>
+              <span class="v6-row-main"><span class="v6-row-title">Day ${i + 1} · ${x.timeline.length} stop${x.timeline.length !== 1 ? 's' : ''}</span><span class="v6-row-sub">${x.timeline.length ? `${fmtT(x.timeline[0].sch_start)}–${fmtT(x.timeline[x.timeline.length - 1].sch_end)} · ${esc((x.timeline.filter(t => !t._meal).length ? x.timeline.filter(t => !t._meal) : x.timeline).slice(0, 3).map(t => t.spot_name).join(', '))}` : 'Nothing fits this day'}</span></span></div>`).join('')}</div>
+          ${warn.length ? `<div class="v6-gl">Good to know</div><div class="v6-grp">${warn.slice(0, 8).map(t => `<div class="v6-row"><i class="fa-solid fa-circle-info v6-row-ico"></i><span class="v6-row-sub" style="color:var(--v6-text-2)">${esc(t)}</span></div>`).join('')}</div>` : ''}`;
+    }
+
+    function bind(body) {
+        const on = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
+        on('tfTitle', 'oninput', e => { st.title = e.target.value; if (st.errors.title) { delete st.errors.title; } });
+        on('tfCity', 'onchange', e => { st.city = e.target.value; st.cats = new Set(catsFor(st.city).map(c => c.label.toLowerCase())); const fc = foodCount(st.city); st.meals = { breakfast: false, lunch: fc > 0, dinner: fc > 0 }; paint(); });
+        on('tfBase', 'oninput', e => { st.baseText = e.target.value; });
+        on('tfStart', 'onchange', e => { st.start = +e.target.value; delete st.errors.time; paint(); });
+        on('tfEnd', 'onchange', e => { st.end = +e.target.value; delete st.errors.time; paint(); });
+        body.onclick = e => {
+            const b = e.target.closest('button'); if (!b || b.disabled) return;
+            if (b.dataset.cal) { tapDay(b.dataset.cal); delete st.errors.dates; return paint(); }
+            if (b.dataset.calnav) { const n = +b.dataset.calnav; let m = st.cal.m + n, y = st.cal.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } st.cal = { y, m }; return paint(); }
+            if (b.hasAttribute('data-calclear')) { st.dates = new Set(); st.open = false; st.anchor = null; return paint(); }
+            if (b.dataset.cat) { const k = b.dataset.cat; st.cats.has(k) ? st.cats.delete(k) : st.cats.add(k); delete st.errors.cats; return paint(); }
+            if (b.hasAttribute('data-allcats')) { const cs = catsFor(st.city).map(c => c.label.toLowerCase()); st.cats = cs.every(k => st.cats.has(k)) ? new Set() : new Set(cs); return paint(); }
+            if (b.dataset.meal) { st.meals[b.dataset.meal] = !st.meals[b.dataset.meal]; return paint(); }
+            if (b.dataset.pace) { st.pacing = b.dataset.pace; return paint(); }
+            if (b.dataset.preset) { const [a, z] = b.dataset.preset.split(',').map(Number); st.start = a; st.end = z; return paint(); }
+            if (b.hasAttribute('data-retry')) return runPreview();
+        };
+    }
+
+    // ── validation + navigation ──────────────────────────────────────────────
+    function validate(step) {
+        const e = {};
+        if (step === 1) {
+            const t = (st.title || '').trim() || ($('tfTitle') && $('tfTitle').placeholder) || '';
+            if (t.length < 3) e.title = 'Use at least 3 characters';
+            else if (itins().some(i => i.id !== st.editId && String(i.title || '').trim().toLowerCase() === t.toLowerCase())) e.title = 'You already have a trip with this name';
+            if (!st.dates.size) e.dates = 'Pick at least one day';
+            if (!e.title) st.title = t;
+        }
+        if (step === 2) {
+            if (!st.cats.size && !Object.values(st.meals).some(Boolean)) e.cats = 'Pick at least one type of place';
+            if (st.end - st.start < 120) e.time = 'Leave at least 2 hours between start and end';
+        }
+        st.errors = e;
+        return !Object.keys(e).length;
+    }
+    async function next() {
+        if (st.step < 3) {
+            if (!validate(st.step)) { paint(); const f = $('v6TfBody').querySelector('.v6-tf-err'); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+            st.step++; paint();
+            if (st.step === 3) runPreview();
+            return;
+        }
+        commit();
+    }
+    function cfgFromState() {
+        const catLabels = catsFor(st.city).filter(c => st.cats.has(c.label.toLowerCase())).map(c => c.label);
+        return { city: st.city, dates: [...st.dates].sort(), categories: catLabels, meals: MEAL_KEYS.filter(k => st.meals[k] && foodCount(st.city) > 0),
+            pacing: st.pacing, start: st.start, end: st.end, baseText: st.baseText.trim() };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  RE-PLAN THAT KEEPS PROGRESS
+    // ════════════════════════════════════════════════════════════════════
+    const fixed = x => x.isDone || x._pinned || x._bookedTime != null;
+    const hasUserStuff = x => USER_FIELDS.slice(0, 5).some(k => x[k] != null && x[k] !== '') || /^Added by you|^From a shared trip/.test(x._reason || '');
+    // locked (done / booked / pinned) per date + what must not be re-placed
+    function lockPlan(old, dates) {
+        const fixedByDate = {}, exclude = new Set();
+        (old.days || []).forEach(d => (d.timeline || []).forEach(x => {
+            if (x.isSkipped) { exclude.add(String(x.rowid)); return; }
+            if (!fixed(x) || !dates.includes(d.date)) return;
+            (fixedByDate[d.date] = fixedByDate[d.date] || []).push({ time: x.sch_start, dur: Math.max(10, x.sch_end - x.sch_start), item: I() ? I().hydrate(x) : x });
+            exclude.add(String(x.rowid));
+        }));
+        return { fixedByDate, exclude };
+    }
+    // put the user's own data back onto the new plan
+    function mergeInto(old, days) {
+        const oldById = new Map(); (old.days || []).forEach(d => (d.timeline || []).forEach(x => oldById.set(String(x.rowid) + '|' + d.date, x)));
+        const anyById = new Map(); (old.days || []).forEach(d => (d.timeline || []).forEach(x => { if (!anyById.has(String(x.rowid))) anyById.set(String(x.rowid), x); }));
+        let carried = 0;
+        days.forEach(d => {
+            d.timeline = d.timeline.map(n => {
+                const same = oldById.get(String(n.rowid) + '|' + d.date);
+                if (same && fixed(same)) return Object.assign({}, same, { _travelMin: n._travelMin, _travelMode: n._travelMode });   // locked: exactly as it was
+                const o = same || anyById.get(String(n.rowid));
+                if (o) { let c = false; USER_FIELDS.forEach(k => { if (o[k] != null && o[k] !== '') { n[k] = o[k]; if (k !== 'priority') c = true; } }); if (c) carried++; }
+                return n;
+            });
+            const od = (old.days || []).find(x => x.date === d.date && !x.isSuggested);
+            if (od) { if (od.name) d.name = od.name; if (od.note) d.note = od.note; if (od.isDayTrip) d.isDayTrip = true;
+                // skipped stops stay visible on their day
+                (od.timeline || []).filter(x => x.isSkipped).forEach(x => d.timeline.push(x));
+            }
+        });
+        // stops you added / annotated that the new plan didn't pick: put them back
+        const placed = new Set(days.flatMap(d => d.timeline.map(x => String(x.rowid))));
+        const back = [];
+        (old.days || []).forEach(d => (d.timeline || []).forEach(x => {
+            if (placed.has(String(x.rowid)) || x.isSkipped || fixed(x) || !hasUserStuff(x)) return;
+            const target = days.find(n => n.date === d.date) || days[0]; if (!target) return;
+            back.push({ x: Object.assign({}, x), target });
+        }));
+        back.forEach(({ x, target }) => {
+            if (I()) { const k = I().bestSlot(old, target, x); target.timeline.splice(k, 0, x); I().retime(old, target, I().firstStart(target, old)); }
+            else target.timeline.push(x);
+            placed.add(String(x.rowid)); carried++;
+        });
+        days.forEach(d => d.timeline.sort((a, b) => a.sch_start - b.sch_start));
+        return carried;
+    }
+    function diffOf(old, days, dates) {
+        const before = new Map(), after = new Map();
+        (old.days || []).forEach(d => (d.timeline || []).forEach(x => { if (!x.isSkipped) before.set(String(x.rowid), { d: d.date, t: x.sch_start, x }); }));
+        days.forEach(d => d.timeline.forEach(x => { if (!x.isSkipped) after.set(String(x.rowid), { d: d.date, t: x.sch_start }); }));
+        let moved = 0, added = 0; const removedNames = [];
+        after.forEach((v, k) => { const b = before.get(k); if (!b) added++; else if (b.d !== v.d || Math.abs(b.t - v.t) >= 15) moved++; });
+        before.forEach((v, k) => { if (!after.has(k)) removedNames.push(v.x.spot_name); });
+        let done = 0, booked = 0, pinned = 0;
+        (old.days || []).forEach(d => (d.timeline || []).forEach(x => { if (!dates.includes(d.date)) return; if (x.isDone) done++; else if (x._bookedTime != null) booked++; else if (x._pinned) pinned++; }));
+        const lostDays = (old.days || []).filter(d => !d.isSuggested && d.date && !dates.includes(d.date) && (d.timeline || []).some(x => x.isDone || hasUserStuff(x) || fixed(x)))
+            .map(d => `${fmtD(d.date)}: ${(d.timeline || []).filter(x => x.isDone).length} done`);
+        const keptTxt = [done && `${done} done`, booked && `${booked} booked`, pinned && `${pinned} fixed time`].filter(Boolean).join(' · ');
+        return { kept: done + booked + pinned, keptTxt, moved, added, removed: removedNames.length, removedNames, lostDays };
+    }
+
+    async function runPreview() {
+        st.preview = { loading: true }; paint();
+        const cfg = cfgFromState();
+        try {
+            const old = st.editId ? itins().find(i => i.id === st.editId) : null;
+            if (old) Object.assign(cfg, lockPlan(old, cfg.dates));
+            const { plan, base } = await window.v6PlanFromConfig(cfg);
+            if (!st || st.step !== 3) return;
+            const days = plan.days.map(d => ({ date: d.date, timeline: d.timeline }));
+            let diff = null;
+            if (old) { const carried = mergeInto(old, days); diff = diffOf(old, days, cfg.dates); diff.carried = carried; }
+            const total = days.reduce((a, d) => a + d.timeline.length, 0);
+            if (!total) { st.preview = { error: `Nothing in ${st.city} matches — try more types of places or other dates` }; return paint(); }
+            st.preview = { days, notes: plan.notes, base, diff, cfg, baseLabel: base ? (base.source === 'centre' ? 'City centre' : base.label) : '—' };
+        } catch (err) {
+            console.error('[Trip form] preview failed', err);
+            st.preview = { error: 'Something went wrong while planning. Try again.' };
+        }
+        paint();
+    }
+
+    function commit() {
+        const p = st.preview; if (!p || !p.days) return;
+        const cfg = p.cfg, base = p.base;
+        const config = { dates: cfg.dates, categories: cfg.categories.concat(cfg.meals.map(() => 'Food')), meals: cfg.meals, pacing: cfg.pacing, start: cfg.start, end: cfg.end,
+            base: base ? { label: base.label, lat: base.lat, lon: base.lon, source: base.source, input: cfg.baseText } : null, engine: 'v6' };
+        let it;
+        if (st.mode === 'replan') {
+            it = itins().find(i => i.id === st.editId); if (!it) return;
+            const undo = JSON.stringify({ title: it.title, city: it.city, days: it.days, config: it.config, _planNotes: it._planNotes });
+            it.title = st.title.trim(); it.city = cfg.city; it.days = p.days; it.config = config; it._planNotes = p.notes;
+            ['_recalcBaseSnapshot', '_preRecalcSnapshot', '_pendingSuggestedDays', '_recalcMoveGuidance'].forEach(k => { it[k] = null; });
+            it._suggestedBanner = { active: false, count: 0 };
+            if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save');
+            close();
+            if (has('openItineraryDetailView')) { openItineraryDetailView(it.id); }
+            snack(`“${it.title}” re-planned`, 'Undo', () => { Object.assign(it, JSON.parse(undo)); if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save'); if (I()) I().render(); toast('Back to the earlier plan'); }, 9000);
+            return;
+        }
+        it = { id: Date.now().toString(), title: st.title.trim(), city: cfg.city, user: (typeof currentUser !== 'undefined') ? currentUser : null, days: p.days, config, _planNotes: p.notes };
+        savedItineraries.push(it);
+        if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save');
+        close();
+        if (has('openItineraryDetailView')) openItineraryDetailView(it.id);
+        toast(`“${it.title}” is ready · ${p.days.length} day${p.days.length !== 1 ? 's' : ''}, ${p.days.reduce((a, d) => a + d.timeline.length, 0)} stops`, 3500);
+    }
+    function close() { $('v6TfSheet').classList.remove('is-open'); $('v6TfOverlay').classList.add('hidden'); st = null; }
+
+    // ── plan one day again (keeps its locked stops) ─────────────────────────
+    async function planDayAgain(id, di) {
+        const it = itins().find(i => i.id === id); const day = it && it.days[di]; if (!day) return;
+        const s0 = fromItin(it, 'replan');
+        const cfg = Object.assign({ city: it.city, dates: [day.date], categories: catsFor(it.city).filter(c => s0.cats.has(c.label.toLowerCase())).map(c => c.label),
+            meals: MEAL_KEYS.filter(k => s0.meals[k]), pacing: s0.pacing, start: s0.start, end: s0.end, baseText: '', base: it.config && it.config.base }, lockPlan(it, [day.date]));
+        // don't reuse stops planned on other days
+        it.days.forEach((d, k) => { if (k !== di) (d.timeline || []).forEach(x => cfg.exclude.add(String(x.rowid))); });
+        toast('Planning this day…', 1500);
+        try {
+            const { plan } = await window.v6PlanFromConfig(cfg);
+            const days = [{ date: day.date, timeline: plan.days[0] ? plan.days[0].timeline : [] }];
+            mergeInto({ days: [day], config: it.config }, days);
+            const before = JSON.stringify(it.days);
+            it.days[di] = Object.assign({}, day, { timeline: days[0].timeline });
+            if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save');
+            if (I()) I().render();
+            snack(`Day ${di + 1} planned again · ${days[0].timeline.length} stops`, 'Undo', () => { it.days = JSON.parse(before); if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save'); if (I()) I().render(); toast('Undone'); }, 9000);
+        } catch (e) { console.error(e); if (has('v6Alert')) v6Alert('Couldn\'t plan this day', 'Something went wrong. Your day was not changed.', 'warn'); }
+    }
+
+    // ── edit details: never re-plans ────────────────────────────────────────
+    function editDetails(id) {
+        const it = itins().find(i => i.id === id); if (!it || !I()) return;
+        const b = it.config && it.config.base && it.config.base.source !== 'centre' ? (it.config.base.input || it.config.base.label) : '';
+        I().openSheet('Edit trip details', `
+          <label class="v6-tf-field"><span>Trip name</span><input id="edTitle" class="v6-input" maxlength="60" value="${esc(it.title)}"><em id="edTitleErr" class="v6-tf-err" hidden></em></label>
+          <label class="v6-tf-field"><span>Staying at</span><input id="edBase" class="v6-input" list="edBaseList" value="${esc(b)}" placeholder="Blank = city centre" autocomplete="off">
+            <datalist id="edBaseList"><option value="My location"></option>${spots().filter(s => s.city === it.city && parseFloat(s.latitude)).slice(0, 150).map(s => `<option value="${esc(s.spot_name)}"></option>`).join('')}</datalist>
+            <em class="v6-tf-hint">Travel times update. Stops keep their order — use Re-plan trip to reorder around a new base.</em></label>
+          <div class="v6-fhint">Dates: add or remove days from the day strip (+) or a day's options. To change places, meals or pace, use Re-plan trip — your done, booked and noted stops are kept.</div>
+          <button class="v6-btn v6-btn-primary v6-btn-block" id="edSave">Save</button>`, body => {
+            $('edSave').onclick = async () => {
+                const t = $('edTitle').value.trim();
+                const err = t.length < 3 ? 'Use at least 3 characters' : itins().some(i => i.id !== id && String(i.title || '').trim().toLowerCase() === t.toLowerCase()) ? 'You already have a trip with this name' : '';
+                if (err) { $('edTitleErr').textContent = err; $('edTitleErr').hidden = false; return; }
+                const nb = $('edBase').value.trim();
+                $('edSave').disabled = true; $('edSave').textContent = 'Saving…';
+                it.title = t;
+                if (nb !== b) {
+                    const base = await window.v6Planner.resolveBase(nb, it.city, spots().filter(s => s.city === it.city));
+                    it.config = it.config || {};
+                    it.config.base = base ? { label: base.label, lat: base.lat, lon: base.lon, source: base.source, input: nb } : null;
+                    if (base && base.failed) toast(`Couldn't find “${base.failed}” — using the city centre`, 4000);
+                }
+                if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save');
+                I().closeSheet(); I().render(); toast('Trip details saved');
+            };
+        });
+    }
+    function duplicate(id) {
+        const it = itins().find(i => i.id === id); if (!it) return;
+        const copy = JSON.parse(JSON.stringify(it));
+        copy.id = Date.now().toString();
+        let t = `${it.title} (copy)`, n = 2; while (itins().some(i => i.title === t)) t = `${it.title} (copy ${n++})`;
+        copy.title = t; copy.starred = false;
+        copy.days.forEach(d => (d.timeline || []).forEach(x => { x.isDone = false; x.isSkipped = false; delete x._ticketCode; delete x._ticketUrl; delete x._bookedTime; }));
+        ['_recalcBaseSnapshot', '_preRecalcSnapshot', '_pendingSuggestedDays', '_recalcMoveGuidance', 'updatedAt'].forEach(k => delete copy[k]);
+        copy._suggestedBanner = { active: false, count: 0 };
+        savedItineraries.push(copy);
+        if (has('syncItineraryToCloud')) syncItineraryToCloud(copy, 'save');
+        if (has('openItineraryDetailView')) openItineraryDetailView(copy.id);
+        toast(`Copied as “${t}” — progress and tickets cleared`, 3500);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  HOOKS
+    // ════════════════════════════════════════════════════════════════════
+    function hook() {
+        window.openItineraryCreationDrawerForm = () => openForm(freshState());
+        window.openEditItineraryModal = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'replan')); };
+        window.v6TripPlanAgain = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'again')); };
+        window.v6TripEditDetails = id => editDetails(id || (typeof activeItineraryId !== 'undefined' ? activeItineraryId : null));
+        window.v6TripDuplicate = id => duplicate(id || activeItineraryId);
+        window.v6PlanDayAgain = planDayAgain;
+        // honest feedback: success → toast; problems → a clear dialog (never "Missing Information" for good news)
+        window.showFormErrorSpeechBubble = function (msgs) {
+            const list = (Array.isArray(msgs) ? msgs : [msgs]).map(String);
+            if (list.length === 1 && /created|rebuilt|re-planned|added to your trip|days? added|swapped/i.test(list[0])) return toast(list[0].replace(/!$/, ''), 3500);
+            if (has('v6Alert')) v6Alert(list.length > 1 ? 'A few things to fix' : 'Check this', list.join('\n'), 'warn'); else alert(list.join('\n'));
+        };
+        // disabled Recalculate says why
+        const openMenu = window.openItinDetailMenuDrawer;
+        if (typeof openMenu === 'function' && !openMenu.__v6tf) {
+            window.openItinDetailMenuDrawer = function () {
+                const r = openMenu.apply(this, arguments);
+                const it = (has('getActiveItinerary') && getActiveItinerary()) || null;
+                const btn = $('itinBurgerRecalcBtn'); const sub = btn && btn.querySelector('.v6-row-sub');
+                if (btn && sub && it && I()) {
+                    const ti = I().tripInfo(it);
+                    sub.textContent = !btn.disabled ? 'Re-plan the rest of today and move unfinished stops'
+                        : it._recalcBaseSnapshot || it._preRecalcSnapshot ? 'Undo the last recalculation first'
+                        : ti.status === 'upcoming' ? 'Works once your trip has started'
+                        : ti.status === 'past' ? 'This trip has ended — use Re-plan trip instead' : 'Nothing to move right now';
+                }
+                return r;
+            };
+            window.openItinDetailMenuDrawer.__v6tf = true;
+        }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hook); else hook();
+})();

@@ -294,6 +294,8 @@
             html = `<div class="v6-empty-card"><i class="fa-regular fa-star"></i><div class="v6-row-title">${starOnly ? 'No starred trips' : 'No trips in this city'}</div><div class="v6-row-sub">${starOnly ? 'Star a trip to keep it here.' : 'Clear the city filter to see all trips.'}</div>
                 <button class="v6-btn v6-btn-ghost" data-act="${starOnly ? 'allstars' : 'allcities'}">Show all trips</button></div>`;
         }
+        const hidden = itins().length - vis.length;
+        if (hidden && vis.length) html += `<div class="v6-trips-note"><span>${hidden} trip${hidden !== 1 ? 's' : ''} hidden by ${starOnly ? 'the Starred filter' : 'the city filter'}</span><button data-act="${starOnly ? 'allstars' : 'allcities'}">Show all</button></div>`;
         const sec = (title, arr, cls) => arr.length ? `<div class="v6-trips-sec ${cls || ''}">${title}</div>` + arr.map(card).join('') : '';
         html += sec('Happening now', groups.now) + sec('Upcoming', groups.upcoming);
         if (groups.past.length) {
@@ -310,7 +312,8 @@
                 if (b.dataset.act === 'star') return toggleItineraryStar(b.dataset.id);
                 if (b.dataset.act === 'past') { pastOpen = !pastOpen; return renderMaster(); }
                 if (b.dataset.act === 'allstars') return setItinFilterState(false);
-                if (b.dataset.act === 'allcities') { try { checkedCitiesStateArray = []; if (has('commitFilterChanges')) commitFilterChanges(); } catch (_) {} return renderMaster(); }
+                if (b.dataset.act === 'allcities') { try { checkedCitiesStateArray = []; localStorage.setItem('compass_active_cities', '[]'); if (has('commitFilterChanges')) commitFilterChanges(); if (has('updateCityHUDTriggerButtonLabelText')) updateCityHUDTriggerButtonLabelText(); } catch (_) {} return renderMaster(); }
+                if (b.dataset.act === 'again') { if (has('v6TripPlanAgain')) v6TripPlanAgain(b.dataset.id); return; }
             }
             const c = e.target.closest('.v6-trip'); if (c) openItineraryDetailView(c.dataset.id);
         };
@@ -337,7 +340,7 @@
             <div class="v6-trip-sub">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)} · ${ti.days} day${ti.days !== 1 ? 's' : ''}${base}</div>
             ${mid}
             ${ti.total ? `<div class="v6-bar"><span style="width:${pct}%"></span></div>` : ''}
-            <div class="v6-trip-foot"><span>${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span><span class="v6-trip-wx" data-wx="${esc(it.id)}"></span></div>
+            <div class="v6-trip-foot"><span>${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span>${ti.status === 'past' ? `<button class="v6-trip-again" data-act="again" data-id="${esc(it.id)}">Plan again</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
           </div>`;
     }
     async function tripWeather(arr) {
@@ -388,6 +391,7 @@
         if (has('_syncDetailViewStarBtn')) _syncDetailViewStarBtn(it);
         if (has('_updateBurgerMenuUndoBtn')) _updateBurgerMenuUndoBtn();
         renderStrip(it, di);
+        if (overviewFor === it.id) { renderOverview(it, box); return; }
         const key = `${it.id}:${di}`;
         const keepScroll = key === lastRenderedKey ? box.scrollTop : null;
         lastRenderedKey = key;
@@ -419,10 +423,12 @@
               ${cost.cur ? `<button class="v6-chip" id="v6CostChip" data-act="cost" data-unknown="${cost.unknown}" aria-label="Estimated cost for this day">≈ ${money(cost.amt, cost.cur)}${cost.unknown ? '+' : ''}</button>` : ''}
               <span class="v6-chip" id="detailDayWeatherBadge"></span>
             </div>
+            ${day.note ? `<button class="v6-day-note" data-act="daynote"><i class="fa-regular fa-note-sticky"></i><span>${esc(day.note)}</span></button>` : ''}
             <div class="v6-ag-actions">
-              <button class="v6-btn v6-btn-ghost" data-act="route"${T.some(x => !x.isDone) ? '' : ' disabled'}><i class="fa-solid fa-route"></i> Route</button>
-              <button class="v6-btn v6-btn-ghost" data-act="add"><i class="fa-solid fa-plus"></i> Add stop</button>
-              <button class="v6-btn v6-btn-ghost" data-act="share"><i class="fa-solid fa-arrow-up-from-bracket"></i> Share</button>
+              <button class="v6-btn v6-btn-ghost" data-act="map"${T.some(x => coords(hydrate(x))) ? '' : ' disabled'}><i class="fa-solid fa-map-location-dot"></i> Map</button>
+              <button class="v6-btn v6-btn-ghost" data-act="route"${T.some(x => !x.isDone && !x.isSkipped) ? '' : ' disabled'}><i class="fa-solid fa-route"></i> Route</button>
+              <button class="v6-btn v6-btn-ghost" data-act="add"><i class="fa-solid fa-plus"></i> Add</button>
+              <button class="v6-btn v6-btn-ghost v6-ag-more" data-act="dayopts" aria-label="Day options"><i class="fa-solid fa-ellipsis"></i></button>
             </div>`;
         box.appendChild(sum);
         if (has('_fetchAndRenderDetailDayWeather') && day.date) _fetchAndRenderDetailDayWeather(it.city, day.date, di, it.days);
@@ -524,15 +530,145 @@
     function renderStrip(it, di) {
         const strip = $('v6DayStrip'); if (!strip) return;
         const t = today();
-        strip.innerHTML = it.days.map((d, i) => {
+        const ov = overviewFor === it.id;
+        strip.innerHTML = `<button role="tab" aria-selected="${ov}" class="v6-dchip v6-dchip-ov${ov ? ' is-on' : ''}" data-day="ov"><span><i class="fa-solid fa-table-list"></i></span><small>All days</small></button>` + it.days.map((d, i) => {
             const isT = d.date === t;
             const lbl = d.isSuggested ? 'Extra' : `Day ${i + 1}`;
-            const done = (d.timeline || []).length && d.timeline.every(x => x.isDone);
-            return `<button role="tab" aria-selected="${i === di}" class="v6-dchip${i === di ? ' is-on' : ''}${isT ? ' is-today' : ''}${d.isSuggested ? ' is-extra' : ''}${d.isDayTrip ? ' is-trip' : ''}" data-day="${i}">
-                <span>${lbl}${done ? ' <i class="fa-solid fa-check"></i>' : ''}</span><small>${isT ? 'Today' : fmtD(d.date, { weekday: 'short', day: 'numeric' })}</small></button>`;
-        }).join('');
-        strip.onclick = e => { const b = e.target.closest('[data-day]'); if (!b) return; activeItineraryDayTracker = +b.dataset.day; render(); };
+            const done = (d.timeline || []).length && d.timeline.every(x => x.isDone || x.isSkipped);
+            return `<button role="tab" aria-selected="${!ov && i === di}" class="v6-dchip${!ov && i === di ? ' is-on' : ''}${isT ? ' is-today' : ''}${d.isSuggested ? ' is-extra' : ''}${d.isDayTrip ? ' is-trip' : ''}" data-day="${i}" title="${esc(d.name || '')}">
+                <span>${lbl}${done ? ' <i class="fa-solid fa-check"></i>' : ''}</span><small>${d.name ? esc(String(d.name).slice(0, 14)) : isT ? 'Today' : fmtD(d.date, { weekday: 'short', day: 'numeric' })}</small></button>`;
+        }).join('') + `<button class="v6-dchip v6-dchip-add" data-day="add" aria-label="Add a day"><span><i class="fa-solid fa-plus"></i></span><small>Day</small></button>`;
+        strip.onclick = e => {
+            const b = e.target.closest('[data-day]'); if (!b) return;
+            if (b.dataset.day === 'ov') { overviewFor = it.id; return render(); }
+            if (b.dataset.day === 'add') return addDaySheet();
+            overviewFor = null; activeItineraryDayTracker = +b.dataset.day; render();
+        };
         const on = strip.querySelector('.is-on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Round 2 — overview, day tools, map link
+    // ════════════════════════════════════════════════════════════════════
+    let overviewFor = null;
+    function dayStats(it, d) {
+        const T = (d.timeline || []).filter(x => !x.isSkipped);
+        let walk = 0;
+        T.forEach((x, i) => { if (i && P()) { const tr = P().travel(coords(hydrate(T[i - 1])), coords(hydrate(x))); if (tr.mode === 'walk' && tr.km) walk += tr.km; } });
+        return { n: T.length, done: T.filter(x => x.isDone).length, walk, cost: dayCost(d), from: T.length ? T[0].sch_start : null, to: T.length ? T[T.length - 1].sch_end : null };
+    }
+    function renderOverview(it, box) {
+        box.innerHTML = '';
+        const rd = it.days.map((d, i) => ({ d, i })).filter(o => !o.d.isSuggested);
+        const st = rd.map(o => Object.assign({ o }, dayStats(it, o.d)));
+        const tot = st.reduce((a, x) => ({ n: a.n + x.n, done: a.done + x.done, walk: a.walk + x.walk }), { n: 0, done: 0, walk: 0 });
+        const costs = {}; st.forEach(x => { if (x.cost.cur) costs[x.cost.cur] = (costs[x.cost.cur] || 0) + x.cost.amt; });
+        const cur = Object.keys(costs)[0];
+        const t = today();
+        const wrap = document.createElement('div'); wrap.className = 'v6-ov';
+        wrap.innerHTML = `
+          <div class="v6-ov-tot">
+            <div><b>${rd.length}</b><span>day${rd.length !== 1 ? 's' : ''}</span></div>
+            <div><b>${tot.n}</b><span>stops</span></div>
+            <div><b>${tot.done}</b><span>done</span></div>
+            <div><b>${tot.walk.toFixed(1)}</b><span>km on foot</span></div>
+            ${cur ? `<div><b>≈ ${money(costs[cur], cur)}</b><span>entry fees</span></div>` : ''}
+          </div>
+          ${it.config && it.config.base && it.config.base.source !== 'centre' ? `<div class="v6-row-sub" style="margin:2px 4px 0">Staying at ${esc(it.config.base.label)}</div>` : ''}
+          <div class="v6-grp v6-ov-days">${st.map(x => `
+            <button class="v6-row" data-act="ovday" data-day="${x.o.i}">
+              <span class="v6-ov-date${x.o.d.date === t ? ' is-today' : ''}"><b>${fmtD(x.o.d.date, { day: 'numeric' })}</b><small>${fmtD(x.o.d.date, { weekday: 'short' })}</small></span>
+              <span class="v6-row-main"><span class="v6-row-title">Day ${x.o.i + 1}${x.o.d.name ? ' · ' + esc(x.o.d.name) : ''}${x.o.d.isDayTrip ? ' · day trip' : ''}</span>
+                <span class="v6-row-sub">${x.n ? `${x.n} stop${x.n !== 1 ? 's' : ''} · ${fmtT(x.from)}–${fmtT(x.to)}${x.walk >= 0.3 ? ` · ${x.walk.toFixed(1)} km` : ''}${x.cost.cur ? ` · ≈ ${money(x.cost.amt, x.cost.cur)}` : ''}` : 'No stops yet'}${x.done ? ` · ${x.done} done` : ''}</span>
+                ${x.o.d.note ? `<span class="v6-row-sub v6-ov-note">${esc(x.o.d.note)}</span>` : ''}</span>
+              <i class="fa-solid fa-chevron-right v6-row-ico"></i></button>`).join('')}
+          </div>`;
+        box.appendChild(wrap);
+        const trip = (it._planNotes && it._planNotes.trip) || [];
+        if (trip.length || (it._planNotes && (it._planNotes.dayTrips || []).length)) {
+            const n = has('v6PlanNotesEl') ? v6PlanNotesEl(it, { date: '__none__' }) : null;
+            if (n) { n.querySelector('.v6-pn-head span').textContent = 'How this trip was planned'; box.appendChild(n); }
+        }
+        box.onclick = onAgendaClick;
+        box.scrollTop = 0;
+    }
+    function viewDayOnMap() {
+        const it = active(); if (!it) return;
+        const di = dayIdx();
+        if (has('applyItineraryDayFilter')) applyItineraryDayFilter(it.id, di);
+        if (has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('map');
+        setTimeout(() => { if (has('autoFitMapToItineraryDaySpots')) autoFitMapToItineraryDaySpots(); }, 450);
+    }
+    window.v6OpenTripDay = function (itinId, dayIndex) {
+        if (has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary');
+        overviewFor = null;
+        openItineraryDetailView(itinId);
+        activeItineraryDayTracker = dayIndex; render();
+    };
+    // add a day: after the last day, before the first, or a chosen date
+    function addDaySheet() {
+        const it = active(); if (!it) return;
+        const rd = realDays(it).map(d => d.date).sort();
+        const addD = (ds, n) => { const o = dateObj(ds); o.setDate(o.getDate() + n); return `${o.getFullYear()}-${String(o.getMonth() + 1).padStart(2, '0')}-${String(o.getDate()).padStart(2, '0')}`; };
+        const after = rd.length ? addD(rd[rd.length - 1], 1) : today();
+        const before = rd.length ? addD(rd[0], -1) : null;
+        const opts = [after].concat(before && before >= today() ? [before] : []);
+        openSheet('Add a day', `
+          <div class="v6-grp">${opts.map(ds => `<button class="v6-row" data-add="${ds}"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'long' })}</span><span class="v6-row-sub">${ds === after ? 'After your last day' : 'Before your first day'}</span></span></button>`).join('')}</div>
+          <label class="v6-row v6-row-stack" style="background:var(--v6-surface-solid);border:1px solid var(--v6-line);border-radius:14px"><span class="v6-row-title">Another date</span><input type="date" class="v6-input" id="v6AddDayDate" min="${today()}"></label>
+          <div class="v6-fhint">The new day starts empty. Add stops yourself or use “Plan this day” from its options.</div>`, body => {
+            body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addDay(b.dataset.add));
+            $('v6AddDayDate').onchange = e => { if (e.target.value) addDay(e.target.value); };
+        });
+    }
+    function addDay(ds) {
+        const it = active(); if (!it) return;
+        if (it.days.some(d => d.date === ds && !d.isSuggested)) { toast('That date is already in this trip'); return; }
+        closeSheet();
+        const before = snap(it), cfgDates = it.config && it.config.dates ? it.config.dates.slice() : null;
+        it.days.push({ date: ds, timeline: [] });
+        it.days.sort((a, b) => (a.isSuggested - b.isSuggested) || (a.date < b.date ? -1 : 1));
+        if (it.config) it.config.dates = realDays(it).map(d => d.date);
+        overviewFor = null; activeItineraryDayTracker = it.days.findIndex(d => d.date === ds);
+        saveAndSync(it); render();
+        snack(`${fmtD(ds)} added`, 'Undo', () => { if (it.config && cfgDates) it.config.dates = cfgDates; restore(it, before, 'Undone'); });
+    }
+    function openDayOptions(focusNote) {
+        const it = active(); const di = dayIdx(); const day = it && it.days[di]; if (!day) return;
+        const n = (day.timeline || []).length, done = (day.timeline || []).filter(x => x.isDone).length;
+        openSheet(`Day ${di + 1} · ${fmtD(day.date)}`, `
+          <div class="v6-grp">
+            <label class="v6-row v6-row-stack"><span class="v6-row-title">Name</span><input class="v6-input" id="v6DayName" maxlength="40" value="${esc(day.name || '')}" placeholder="Versailles day"></label>
+            <label class="v6-row v6-row-stack"><span class="v6-row-title">Note</span><textarea class="v6-input" id="v6DayNote" rows="2" maxlength="300" placeholder="Pick up museum pass at 9">${esc(day.note || '')}</textarea></label>
+          </div>
+          <div class="v6-grp">
+            <button class="v6-row" data-d="plan"><i class="fa-solid fa-wand-magic-sparkles v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Plan this day again</span><span class="v6-row-sub">Keeps done, booked and pinned stops</span></span></button>
+            <button class="v6-row" data-d="share"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share or add to calendar</span></span></button>
+            <button class="v6-row v6-danger" data-d="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove this day</span><span class="v6-row-sub">${n ? `${n} stop${n !== 1 ? 's' : ''}${done ? `, ${done} done` : ''} will be removed` : 'It has no stops'}</span></span></button>
+          </div>`, body => {
+            const save = () => { const nm = $('v6DayName').value.trim(), nt = $('v6DayNote').value.trim(); if ((day.name || '') === nm && (day.note || '') === nt) return; if (nm) day.name = nm; else delete day.name; if (nt) day.note = nt; else delete day.note; saveAndSync(it); toast('Saved'); };
+            $('v6DayName').onchange = () => { save(); render(); };
+            $('v6DayNote').onchange = () => { save(); render(); };
+            if (focusNote) setTimeout(() => $('v6DayNote').focus(), 320);
+            body.querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
+                save();
+                const a = b.dataset.d;
+                if (a === 'share') { closeSheet(); return setTimeout(openShare, 250); }
+                if (a === 'plan') { closeSheet(); if (has('v6PlanDayAgain')) v6PlanDayAgain(it.id, di); return; }
+                if (a === 'remove') return removeDay(di);
+            });
+        });
+    }
+    function removeDay(di) {
+        const it = active(); if (!it) return;
+        if (realDays(it).length <= 1) { toast('A trip needs at least one day — delete the trip instead'); return; }
+        closeSheet();
+        const before = snap(it), cfgDates = it.config && it.config.dates ? it.config.dates.slice() : null;
+        const [d] = it.days.splice(di, 1);
+        if (it.config) it.config.dates = realDays(it).map(x => x.date);
+        activeItineraryDayTracker = Math.max(0, Math.min(di, it.days.length - 1));
+        saveAndSync(it); render();
+        snack(`${fmtD(d.date)} removed`, 'Undo', () => { if (it.config && cfgDates) it.config.dates = cfgDates; activeItineraryDayTracker = di; restore(it, before, 'Undone'); });
     }
 
     function onAgendaClick(e) {
@@ -544,6 +680,9 @@
         if (a === 'route') return routeInMaps();
         if (a === 'add') return openAddStop();
         if (a === 'share') return openShare();
+        if (a === 'map') return viewDayOnMap();
+        if (a === 'dayopts' || a === 'daynote') return openDayOptions(a === 'daynote');
+        if (a === 'ovday') { overviewFor = null; activeItineraryDayTracker = +b.dataset.day; return render(); }
         if (a === 'cost') { const u = +b.dataset.unknown; return toast(`Entry prices per person, from your notes${u ? ` · ${u} stop${u !== 1 ? 's have' : ' has'} no price — add one in the stop's details` : ''}. Meals not included.`, 5000); }
     }
 
@@ -1122,6 +1261,19 @@
         window.openInlineUnscheduledSpotDrawer = () => openAddStop();
         window.swapActivityInTimeline = (d, i) => { activeItineraryDayTracker = d; openStop(i); setTimeout(() => stopAction('swap', () => { const day = active().days[d]; return { d: day, k: i, x: day.timeline[i] }; }), 350); };
         window.v6ItinAddStop = () => openAddStop();
+        window.v6It = { render, renderMaster, openSheet, closeSheet, retime, bestSlot, firstStart, hydrate, coords, tripInfo, saveAndSync, snap, fmtD, fmtT, fmtRange, esc, toast, snack, realDays, today, isFixed, newItemFrom, dateObj,
+            setOverview: id => { overviewFor = id; } };
+        // Trip focus mode: inside a trip the search bar, map chips and + button step aside
+        const focusSync = () => {
+            let tab = ''; try { tab = activeTabID; } catch (_) {}
+            const on = tab === 'itinerary' && !$('itineraryDetailView').classList.contains('hidden');
+            document.body.classList.toggle('v6-trip-focus', on);
+        };
+        ['openItineraryDetailView', 'closeItineraryDetailView', 'switchMasterMenuDashboardTab'].forEach(n => {
+            const o = window[n]; if (typeof o !== 'function') return;
+            window[n] = function () { if (n === 'openItineraryDetailView') overviewFor = null; const r = o.apply(this, arguments); focusSync(); return r; };
+        });
+        focusSync();
         window.v6ItinRoute = routeInMaps;
         window.v6ItinShare = openShare;
         window.v6ItinCalendar = addToCalendar;

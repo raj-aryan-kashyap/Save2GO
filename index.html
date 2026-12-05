@@ -1145,7 +1145,8 @@
         </div>
         <div id="v6DayBody" class="v6-daybody"></div>
         <div class="v6-ffoot">
-            <button id="v6DayOff" class="v6-btn v6-btn-ghost v6-btn-block">Turn off day</button>
+            <button id="v6DayOpenTrip" class="v6-btn v6-btn-ghost">Open in trip</button>
+            <button id="v6DayOff" class="v6-btn v6-btn-ghost">Turn off day</button>
         </div>
     </div>
 
@@ -2084,7 +2085,9 @@
                 <div class="v6-grp">
                     <button id="itinBurgerRecalcBtn" class="v6-row" onclick="promptRecalculateItinerary()"><i class="fa-solid fa-rotate v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Recalculate</span><span class="v6-row-sub">Re-plan the rest of today and move unfinished stops</span></span></button>
                     <button id="itinBurgerUndoBtn" class="v6-row hidden" onclick="closeItinDetailMenuDrawer(); undoRecalculate()"><i class="fa-solid fa-arrow-rotate-left v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Undo recalculate</span><span class="v6-row-sub">Restore the plan from before</span></span></button>
-                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); openEditItineraryModal(activeItineraryId)"><i class="fa-solid fa-pen v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Edit and rebuild</span><span class="v6-row-sub">Change dates, base, pacing or categories</span></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6TripEditDetails()"><i class="fa-solid fa-pen v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Edit trip details</span><span class="v6-row-sub">Name and where you stay — the plan stays as it is</span></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); openEditItineraryModal(activeItineraryId)"><i class="fa-solid fa-wand-magic-sparkles v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Re-plan trip</span><span class="v6-row-sub">Dates, places, meals or pace — keeps done, booked and noted stops</span></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6TripDuplicate()"><i class="fa-regular fa-copy v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Duplicate trip</span></span></button>
                 </div>
                 <div class="v6-grp">
                     <button class="v6-row v6-danger" onclick="closeItinDetailMenuDrawer(); promptDeleteItinerary()"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Delete trip</span></span></button>
@@ -2833,5 +2836,6 @@
     <script src="planner_v6.js"></script>
     <script src="itin_tab_v6.js"></script>
     <script src="spots_v6.js"></script>
+    <script src="trip_form_v6.js"></script>
 </body>
 </html>

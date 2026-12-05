@@ -524,9 +524,10 @@
     function planTrip(cfg) {
         const pacingIdx = cfg.pacing === 'relaxed' ? 1 : 0;
         const wanted = (cfg.categories || []).map(c => String(c).trim().toLowerCase()).filter(Boolean);
-        const wantsFood = wanted.some(isFoodCat);
         const foodCount = wanted.filter(isFoodCat).length;
-        const meals = !wantsFood ? [] : foodCount >= 3 ? ['breakfast', 'lunch', 'dinner'] : foodCount === 2 ? ['lunch', 'dinner'] : ['lunch'];
+        // meals can be passed explicitly (new trip form) or derived from how many times "Food" was picked (old form)
+        const meals = Array.isArray(cfg.meals) ? cfg.meals.slice() : !foodCount ? [] : foodCount >= 3 ? ['breakfast', 'lunch', 'dinner'] : foodCount === 2 ? ['lunch', 'dinner'] : ['lunch'];
+        const wantsFood = meals.length > 0;
         const sightCats = wanted.filter(c => !isFoodCat(c) && !isHotelCat(c));
         const wantsEvening = sightCats.some(c => catInfo(c).evening);
         const catMatch = (spotCat, list) => String(spotCat || '').toLowerCase().split(',').some(c => { c = c.trim(); return c && list.some(t => c.includes(t) || t.includes(c)); });
@@ -563,20 +564,29 @@
         const wxOf = d => dayWeather(cfg.wx, d, base, cfg.city);
         const order = dates.map(d => ({ d, w: wxOf(d) })).sort((a, b) => (b.w.rain - a.w.rain) || (a.d < b.d ? -1 : 1));
         const byDate = {};
+        const todayYMD = ymd(new Date());
         order.forEach(({ d, w }) => {
+            // a day that is today starts from now (rounded up), not from the morning
+            let dayStart = cfg.start;
+            if (d === todayYMD && cfg.fromNow !== false) { const n = new Date(); const nm = Math.ceil((n.getHours() * 60 + n.getMinutes() + 15) / 15) * 15; if (nm > dayStart) dayStart = nm; }
+            // stops the user has locked (done / booked / pinned) keep their time on this date
+            const locked = ((cfg.fixedByDate || {})[d] || []).map(f => { const e = prep(f.item, pacingIdx); e.dur = f.dur || e.dur; return { e, time: f.time, locked: true }; });
             const fixed = bookings.filter(b => !used.has(b.e.id) && b.time >= cfg.start && b.time + (b.e.dur || 60) <= Math.max(cfg.end, wantsEvening ? 1440 : cfg.end))
                 .filter(b => { const h = hoursFor(b.e.s, b.e.info, d); return !h.real || h.ranges.some(r => b.time >= r[0] && b.time < r[1]); });
-            const fx = []; let lastEnd = -1;
-            fixed.sort((a, b) => a.time - b.time).forEach(b => { if (b.time >= lastEnd) { fx.push(b); lastEnd = b.time + (b.e.dur || 60); used.add(b.e.id); } });
+            const fx = locked.slice(); let lastEnd = -1;
+            const overlapsLocked = b => locked.some(l => b.time < l.time + (l.e.dur || 60) && b.time + (b.e.dur || 60) > l.time);
+            fixed.filter(b => b.time >= dayStart && !overlapsLocked(b)).sort((a, b) => a.time - b.time).forEach(b => { if (b.time >= lastEnd) { fx.push(b); lastEnd = b.time + (b.e.dur || 60); used.add(b.e.id); } });
+            fx.sort((a, b) => a.time - b.time);
             fx.forEach(b => used.delete(b.e.id));   // scheduleDay marks them used
             const focus = pickFocus(sights, used, w.rain, prevFoci);
             if (focus) prevFoci.push(focus);
-            const res = scheduleDay({ date: d, start: cfg.start, end: cfg.end, eveningEnd: wantsEvening ? Math.max(cfg.end, 1410) : null,
+            const res = scheduleDay({ date: d, start: dayStart, end: cfg.end, eveningEnd: wantsEvening ? Math.max(cfg.end, 1410) : null,
                 startPos: base, startLabel: base ? (base.source === 'centre' ? 'the centre' : base.label) : '', base, focus, sights, foods, fixed: fx,
                 meals, pacingIdx, rainy: w.rain, sunset: w.sunset, used, usedNames, tripPlaced, seqCats: sightCats });
             const ctx = { sunset: w.sunset, rainy: w.rain, startLabel: base ? (base.source === 'centre' ? 'the centre' : base.label) : '' };
             byDate[d] = res.route.map((c, i) => toItem(c, i, res.route, ctx));
             const dn = [];
+            if (dayStart > cfg.start) dn.push(`Planned from ${hhmm(dayStart)} — the morning has already passed`);
             if (w.rain) dn.push('Rain forecast — indoor places first');
             if (res.closedToday.length) dn.push(`${res.closedToday.length} nearby ${res.closedToday.length === 1 ? 'spot is' : 'spots are'} closed on ${dayName(d)}s: ${res.closedToday.slice(0, 3).map(e => e.s.spot_name).join(', ')}${res.closedToday.length > 3 ? '…' : ''}`);
             if (res.missedMeals.length) dn.push(`No saved food spot open nearby for ${res.missedMeals.join(' and ').toLowerCase()}`);
@@ -589,7 +599,7 @@
         const placed = days.reduce((a, d) => a + d.timeline.length, 0);
         const leftover = sights.filter(e => !used.has(e.id)).length;
         if (base) notes.trip.push(base.source === 'centre' ? `Days start from the ${cfg.city} centre${base.failed ? ` (couldn't find "${base.failed}")` : ''}` : `Days start from ${base.label}`);
-        if (!wantsFood) notes.trip.push('No meals planned — add Food to your categories to include lunch and dinner');
+        if (!wantsFood) notes.trip.push(Array.isArray(cfg.meals) ? 'No meals planned' : 'No meals planned — add Food to your categories to include lunch and dinner');
         const tooFar = groups.filter(g => km(base, g.c) > 200);
         const tripN = farWanted.length - tooFar.reduce((a, g) => a + g.items.length, 0);
         if (tripN) notes.trip.push(`${tripN} ${tripN === 1 ? 'spot is' : 'spots are'} more than ${DAY_RADIUS_KM} km away — kept as day trips`);
@@ -609,6 +619,15 @@
         return { timeline: res.route.map((c, i) => toItem(c, i, res.route, ctx)), res, w };
     }
 
+    // ── Config-based API for the trip form (no DOM) ─────────────────────
+    //  cfg = { city, dates[], categories[], meals[], pacing, start, end, baseText, fixedByDate, exclude:Set, fromNow }
+    window.v6PlanFromConfig = async function (cfg) {
+        const cityPool = (travelSpots || []).filter(s => s.city === cfg.city);
+        const base = cfg.base && cfg.base.lat != null && !cfg.baseText ? cfg.base : await resolveBase(cfg.baseText || '', cfg.city, cityPool);
+        const wx = base ? await fetchWeather(base.lat, base.lon) : null;
+        const plan = planTrip(Object.assign({}, cfg, { base, wx, spots: travelSpots || [] }));
+        return { plan, base, wx };
+    };
     window.v6Planner = { planTrip, planSingleDay, parseHours, hoursFor, catInfo, detectBooking, travel, resolveBase, fetchWeather, dayWeather, prep, km, MEALS };
 
     // ════════════════════════════════════════════════════════════════════
@@ -686,6 +705,7 @@
         return c ? { lat: c.lat, lon: c.lon, label: `${itin.city} centre`, source: 'centre' } : null;
     }
     function itinMeals(itin) {
+        if (itin.config && Array.isArray(itin.config.meals)) return itin.config.meals.slice();
         const cats = (itin.config && itin.config.categories) || [];
         const n = cats.filter(isFoodCat).length;
         return !n ? [] : n >= 3 ? ['breakfast', 'lunch', 'dinner'] : n === 2 ? ['lunch', 'dinner'] : ['lunch'];

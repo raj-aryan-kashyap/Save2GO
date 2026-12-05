@@ -533,6 +533,7 @@
         $('v6DayBar').addEventListener('click', openDaySheet);
         $('v6DayOverlay').addEventListener('click', closeDaySheet);
         $('v6DayClose').addEventListener('click', closeDaySheet);
+        if ($('v6DayOpenTrip')) $('v6DayOpenTrip').addEventListener('click', () => { const c = ctx(); closeDaySheet(); if (c && has('v6OpenTripDay')) v6OpenTripDay(c.itin.id, c.f.dayIndex); });
         $('v6DayOff').addEventListener('click', () => { closeDaySheet(); if (has('v6ClearItineraryDay')) v6ClearItineraryDay(); updateBar(); });
         $('v6DayBody').addEventListener('click', e => {
             const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
