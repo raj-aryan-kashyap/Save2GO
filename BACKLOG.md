@@ -169,6 +169,12 @@ Audited every flow in the phone preview (create, validation, date + time pickers
 
 ---
 
+## 14. ✅ Bug — Stargazing planner "Pick a date" opened behind the planner (fixed 5 Dec)
+
+**Cause:** the date overlay used z-index 70 while the restyled planner sits at 995, so the calendar opened invisibly *behind* it and only showed up after leaving the planner (then picking a date re-rendered a closed panel). **Fixed in `aap.js`:** new V6 date sheet above the planner (z 1000), single-night pick within the 16-day forecast (past/beyond disabled), month switch when the window crosses a month, "Back to this week", Cancel / tap outside / Esc, focus on the chosen day, closing the planner removes the sheet, double-tap can't open two, after picking it scrolls to the forecast and centres the chosen night (the old `scrollIntoView` pushed it under the sticky header).
+
+---
+
 ## 2. ⚪ Stargazing data quirks
 
 - Tonight's sky showed **"Best window: 12 AM – 12 AM"** (likely an empty/unsorted window when all hours score similarly). Code: `aap.js` → `_sgLoadAndRender()` / best-window calculation.

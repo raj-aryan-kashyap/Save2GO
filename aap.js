@@ -3834,6 +3834,7 @@ function _sgpOpenPlanner() {
 function _sgpClosePlanner() {
     const panel = document.getElementById('sgPlannerPanel');
     if (!panel) return;
+    _sgpCloseCalendar(true);   // never leave the date sheet behind once the planner is gone
     panel.classList.remove('sgp-slide-in');
     void panel.offsetWidth;
     panel.classList.add('sgp-slide-out');
@@ -4388,7 +4389,7 @@ function _sgpRenderResults(result, targetDateStr = null) {
                </span>`
             : (isPast ? `<span class="text-[6.5px] text-slate-700 uppercase tracking-wide">Past</span>` : '');
         return (
-            `<div class="flex-shrink-0 flex flex-col items-center gap-1 rounded-xl p-2.5 ${cardWidth}"
+            `<div class="flex-shrink-0 flex flex-col items-center gap-1 rounded-xl p-2.5 ${cardWidth}" ${isTarget ? 'data-sel="1"' : ''}
                   style="${cardBg}border:1px solid ${border};${glowStyle}${opacity}">
                 <span class="text-[8.5px] font-black text-slate-400 uppercase tracking-wide tabular-nums">${dayLabel}</span>
                 ${targetTag}
@@ -4589,168 +4590,86 @@ let _sgpTargetDate = null;
  * Only dates in the range [today, today+15] are selectable.
  */
 function _sgpOpenCalendar() {
-    // Remove any existing calendar overlay
-    const existing = document.getElementById('sgpCalendarOverlay');
-    if (existing) existing.remove();
+    // V6 bottom-sheet calendar. Lives above the planner panel (z 995), so it
+    // opens in place instead of hiding behind it.
+    _sgpCloseCalendar(true);
 
-    const today    = new Date();
-    today.setHours(0, 0, 0, 0);
-    const maxDate  = new Date(today.getTime() + 15 * 86400000); // today + 15 days (16-day range)
+    const pad = n => String(n).padStart(2, '0');
+    const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const maxDate = new Date(today); maxDate.setDate(maxDate.getDate() + 15);   // 16-day forecast window
+    const todayStr = ymd(today), maxStr = ymd(maxDate);
+    const selected = _sgpTargetDate || todayStr;
 
-    // Build an array of all calendar days to show.
-    // We show from the Sunday on or before today through the Saturday on or after maxDate,
-    // spanning at most two months.
-    const calStart = new Date(today);
-    calStart.setDate(calStart.getDate() - calStart.getDay()); // back to Sunday
-
-    const calEnd = new Date(maxDate);
-    calEnd.setDate(calEnd.getDate() + (6 - calEnd.getDay())); // forward to Saturday
-
-    // Group days by month for rendering
-    const months = [];
-    let cursor = new Date(calStart);
-    while (cursor <= calEnd) {
-        const mKey = cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0');
-        let month = months.find(m => m.key === mKey);
-        if (!month) {
-            month = { key: mKey, label: cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), days: [] };
-            months.push(month);
-        }
-        month.days.push(new Date(cursor));
-        cursor.setDate(cursor.getDate() + 1);
-    }
-
-    const _fmtYMD = d => {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-    };
-
-    const todayStr   = _fmtYMD(today);
-    const maxDateStr = _fmtYMD(maxDate);
-    const selectedStr = _sgpTargetDate || todayStr;
-
-    const DAYS_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-
-    const monthsHtml = months.map(month => {
-        const header = `<div class="text-[11px] font-black text-slate-300 mb-2 mt-1">${month.label}</div>`;
-        const dow = `<div class="grid grid-cols-7 gap-0.5 mb-1">
-            ${DAYS_SHORT.map(d => `<div class="text-[8px] font-black text-slate-600 text-center py-0.5">${d}</div>`).join('')}
-        </div>`;
-
-        // Pad beginning with empty cells so the first day lands in the correct column
-        let dayHtml = '<div class="grid grid-cols-7 gap-0.5">';
-        const firstDow = month.days[0].getDay(); // 0=Sun … 6=Sat
-        for (let e = 0; e < firstDow; e++) {
-            dayHtml += '<div></div>';
-        }
-        month.days.forEach(d => {
-            const ds = _fmtYMD(d);
-            const isPast     = ds < todayStr;
-            const isBeyond   = ds > maxDateStr;
-            const isDisabled = isPast || isBeyond;
-            const isToday    = ds === todayStr;
-            const isSelected = ds === selectedStr;
-            const dayNum     = d.getDate();
-
-            let cellStyle = '', textColor = '', ringStyle = '';
-            if (isSelected) {
-                cellStyle = 'background:rgba(139,92,246,0.30);border:1px solid rgba(139,92,246,0.60);';
-                textColor = 'color:#ddd6fe;';
-                ringStyle = 'box-shadow:0 0 0 2px rgba(139,92,246,0.45);';
-            } else if (isToday) {
-                cellStyle = 'background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.30);';
-                textColor = 'color:#a5b4fc;';
-            } else if (isDisabled) {
-                cellStyle = 'background:transparent;border:1px solid transparent;';
-                textColor = 'color:rgba(100,116,139,0.25);';
-            } else {
-                cellStyle = 'background:rgba(30,41,59,0.50);border:1px solid rgba(51,65,85,0.30);';
-                textColor = 'color:#94a3b8;';
-            }
-
-            const clickAttr = isDisabled ? '' : `onclick="_sgpSelectDate('${ds}')"`;
-            const cursor    = isDisabled ? 'cursor:default;' : 'cursor:pointer;';
-            dayHtml += `<div ${clickAttr}
-                class="flex items-center justify-center rounded-lg text-[11px] font-black tabular-nums py-1.5"
-                style="${cellStyle}${textColor}${ringStyle}${cursor}-webkit-tap-highlight-color:transparent;">
-                ${isDisabled ? `<span style="opacity:0.3">${dayNum}</span>` : dayNum}
-            </div>`;
-        });
-        dayHtml += '</div>';
-        return header + dow + dayHtml;
-    }).join('<div class="my-3 border-t border-slate-800/40"></div>');
+    // months that contain selectable days (1 or 2)
+    const months = [{ y: today.getFullYear(), m: today.getMonth() }];
+    if (maxDate.getMonth() !== today.getMonth()) months.push({ y: maxDate.getFullYear(), m: maxDate.getMonth() });
+    let mi = Math.max(0, months.findIndex(o => o.y === +selected.slice(0, 4) && o.m === +selected.slice(5, 7) - 1));
 
     const overlay = document.createElement('div');
     overlay.id = 'sgpCalendarOverlay';
-    overlay.style.cssText = `
-        position:fixed; inset:0; z-index:70;
-        background:rgba(2,6,23,0.88);
-        display:flex; flex-direction:column;
-        -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
-    `;
-    overlay.innerHTML = `
-        <!-- Header -->
-        <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800/60 flex-shrink-0">
-            <div>
-                <div class="text-[13px] font-black text-white">Pick a Date</div>
-                <div class="text-[9px] text-slate-500 mt-0.5">Forecast available for the next 16 days only</div>
-            </div>
-            <button onclick="_sgpCloseCalendar()"
-                    class="w-8 h-8 rounded-xl flex items-center justify-center"
-                    style="background:rgba(51,65,85,0.6);border:1px solid rgba(71,85,105,0.4);-webkit-tap-highlight-color:transparent;">
-                <i class="fa-solid fa-xmark text-slate-400 text-[13px] pointer-events-none"></i>
-            </button>
-        </div>
-        <!-- Calendar body -->
-        <div class="flex-1 overflow-y-auto px-4 py-3">
-            <!-- Disclaimer -->
-            <div class="flex items-start gap-2.5 rounded-xl px-3 py-2.5 mb-4"
-                 style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.18);">
-                <i class="fa-solid fa-triangle-exclamation text-amber-400 text-[11px] mt-0.5 flex-shrink-0"></i>
-                <span class="text-[9px] text-amber-200/70 leading-relaxed">
-                    Open-Meteo provides hourly forecasts up to <strong class="text-amber-300">16 days ahead</strong>.
-                    Dates beyond <strong class="text-amber-300">${maxDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</strong> are not forecastable.
-                    Confidence drops significantly after day 7.
-                </span>
-            </div>
-            ${monthsHtml}
-        </div>
-        <!-- Footer -->
-        <div class="px-5 py-4 border-t border-slate-800/60 flex-shrink-0">
-            ${_sgpTargetDate ? `
-            <button onclick="_sgpResetDate()"
-                    class="w-full py-2.5 rounded-xl text-[10px] font-black text-slate-400 mb-2"
-                    style="background:rgba(51,65,85,0.35);border:1px solid rgba(71,85,105,0.30);-webkit-tap-highlight-color:transparent;">
-                Reset to Today
-            </button>` : ''}
-            <button onclick="_sgpCloseCalendar()"
-                    class="w-full py-2.5 rounded-xl text-[10px] font-black text-slate-300"
-                    style="background:rgba(139,92,246,0.12);border:1px solid rgba(139,92,246,0.22);-webkit-tap-highlight-color:transparent;">
-                Cancel
-            </button>
-        </div>
-    `;
+    overlay.className = 'v6-sgcal-ov';
+    overlay.innerHTML = `<div class="v6-sgcal" role="dialog" aria-modal="true" aria-labelledby="sgpCalTitle">
+        <div class="v6-sheet-handle"></div>
+        <div class="v6-sheet-head"><div><span id="sgpCalTitle" class="v6-sheet-title">Pick a night</span>
+            <div class="v6-row-sub">Forecast covers today to ${maxDate.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · less reliable after 7 days</div></div>
+          <button class="v6-sheet-close" data-cal-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+        <div class="v6-sgcal-body"><div class="v6-cal" id="sgpCalGrid"></div></div>
+        <div class="v6-ffoot">${_sgpTargetDate ? '<button class="v6-btn v6-btn-ghost" data-cal-reset>Back to this week</button>' : ''}<button class="v6-btn v6-btn-ghost" data-cal-close>Cancel</button></div>
+      </div>`;
     document.body.appendChild(overlay);
-    // Entry animation
-    overlay.style.opacity = '0';
-    overlay.style.transform = 'translateY(12px)';
+
+    const grid = overlay.querySelector('#sgpCalGrid');
+    const paint = () => {
+        const { y, m } = months[mi];
+        const first = new Date(y, m, 1), nDays = new Date(y, m + 1, 0).getDate();
+        let cells = '';
+        for (let i = 0; i < first.getDay(); i++) cells += '<span></span>';
+        for (let d = 1; d <= nDays; d++) {
+            const ds = ymd(new Date(y, m, d));
+            const off = ds < todayStr || ds > maxStr;
+            const cls = `v6-cal-d${ds === selected ? ' is-on' : ''}${ds === todayStr ? ' is-today' : ''}`;
+            const label = new Date(y, m, d).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + (off ? ', no forecast' : '');
+            cells += `<button class="${cls}" data-cal-day="${ds}" ${off ? 'disabled' : ''} aria-pressed="${ds === selected}" aria-label="${label}">${d}</button>`;
+        }
+        grid.innerHTML = `<div class="v6-cal-head">
+              <button class="v6-x" data-cal-nav="-1" aria-label="Previous month" ${mi === 0 ? 'disabled' : ''}><i class="fa-solid fa-chevron-left"></i></button>
+              <b>${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b>
+              <button class="v6-x" data-cal-nav="1" aria-label="Next month" ${mi === months.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-chevron-right"></i></button></div>
+            <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + i).toLocaleDateString([], { weekday: 'narrow' })}</span>`).join('')}</div>
+            <div class="v6-cal-grid">${cells}</div>
+            <div class="v6-cal-foot"><span>${selected === todayStr && !_sgpTargetDate ? 'Showing this week' : 'Showing ' + new Date(selected + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`;
+    };
+    paint();
+    overlay.addEventListener('click', e => {
+        if (e.target === overlay || e.target.closest('[data-cal-close]')) return _sgpCloseCalendar();
+        if (e.target.closest('[data-cal-reset]')) return _sgpResetDate();
+        const nav = e.target.closest('[data-cal-nav]');
+        if (nav && !nav.disabled) { mi = Math.min(months.length - 1, Math.max(0, mi + Number(nav.dataset.calNav))); return paint(); }
+        const day = e.target.closest('[data-cal-day]');
+        if (day && !day.disabled) _sgpSelectDate(day.dataset.calDay);
+    });
+    overlay._onKey = e => { if (e.key === 'Escape') _sgpCloseCalendar(); };
+    document.addEventListener('keydown', overlay._onKey);
+    overlay._returnFocus = document.activeElement;
     requestAnimationFrame(() => {
-        overlay.style.transition = 'opacity 0.20s ease, transform 0.20s ease';
-        overlay.style.opacity = '1';
-        overlay.style.transform = 'translateY(0)';
+        overlay.classList.add('is-open');
+        const f = overlay.querySelector('.v6-cal-d.is-on') || overlay.querySelector('[data-cal-close]');
+        if (f) f.focus({ preventScroll: true });
     });
 }
 
 /** Close the calendar overlay without selecting a date. */
-function _sgpCloseCalendar() {
+function _sgpCloseCalendar(instant) {
     const overlay = document.getElementById('sgpCalendarOverlay');
     if (!overlay) return;
-    overlay.style.transition = 'opacity 0.15s ease, transform 0.15s ease';
-    overlay.style.opacity    = '0';
-    overlay.style.transform  = 'translateY(8px)';
-    setTimeout(() => overlay.remove(), 180);
+    if (overlay._onKey) document.removeEventListener('keydown', overlay._onKey);
+    overlay.removeAttribute('id');                       // a new one can open right away
+    const back = overlay._returnFocus;
+    if (instant) { overlay.remove(); return; }
+    overlay.classList.remove('is-open');
+    setTimeout(() => overlay.remove(), 220);
+    if (back && document.body.contains(back)) try { back.focus({ preventScroll: true }); } catch (_) {}
 }
 
 /**
@@ -4762,7 +4681,22 @@ function _sgpSelectDate(dateStr) {
     _sgpCloseCalendar();
     _sgpTargetDate = dateStr;
     const result = window._sgpCurrentResult;
-    if (result) _sgpRenderResults(result, dateStr);
+    if (result) { _sgpRenderResults(result, dateStr); _sgpScrollToForecast(); }
+}
+
+/** After a date change, bring the forecast strip (now centred on that date) into view. */
+function _sgpScrollToForecast() {
+    requestAnimationFrame(() => {
+        const strip = document.querySelector('#sgpResults .wd-forecast-strip');
+        const panel = document.getElementById('sgPlannerPanel');
+        if (!strip || !panel) return;
+        const sticky = panel.querySelector('.sticky');
+        const top = strip.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop - (sticky ? sticky.offsetHeight : 0) - 70;
+        panel.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        // centre the chosen night in the horizontal strip (scrollIntoView would also move the page under the sticky header)
+        const sel = strip.querySelector('[data-sel="1"]');
+        if (sel) strip.scrollLeft = Math.max(0, sel.offsetLeft - strip.offsetLeft - (strip.clientWidth - sel.offsetWidth) / 2);
+    });
 }
 
 /** Reset the date picker back to the default (today) view. */
@@ -4770,7 +4704,7 @@ function _sgpResetDate() {
     _sgpCloseCalendar();
     _sgpTargetDate = null;
     const result = window._sgpCurrentResult;
-    if (result) _sgpRenderResults(result, null);
+    if (result) { _sgpRenderResults(result, null); _sgpScrollToForecast(); }
 }
 
 /** Check if a location (by lat/lon) is already saved. */
