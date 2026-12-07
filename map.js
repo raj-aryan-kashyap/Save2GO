@@ -1014,6 +1014,37 @@ function _pollGpsForModalRecovery() {
 //   3. Background refresh — micro-adjust if stream is running; start stream only
 //      if it is stopped AND not already syncing (_gpsSyncingInProgress).
 // The debounce only gates the stream-start call — never the snap.
+/** True when the map is already centred on the user (within ~40 px), at any zoom. */
+function _isMapAlreadyOnUser() {
+    if (!leafletMapInstance || !cachedUserCoords || !userPositionPulseCircle) return false;
+    try {
+        const size = leafletMapInstance.getSize();
+        const centre = L.point(size.x / 2, size.y / 2);
+        const me = leafletMapInstance.latLngToContainerPoint([cachedUserCoords.lat, cachedUserCoords.lon]);
+        return me.distanceTo(centre) <= 40;
+    } catch (_) { return false; }
+}
+
+/** Soft rings that grow out of the user pin and fade — "you're already here". */
+function _playYouAreHerePulse() {
+    if (!leafletMapInstance || !cachedUserCoords) return;
+    if (window._youAreHereMarker) { leafletMapInstance.removeLayer(window._youAreHereMarker); window._youAreHereMarker = null; }
+    clearTimeout(window._youAreHereTimer);
+    const icon = L.divIcon({
+        className: 'v6-here-wrap', iconSize: [0, 0], iconAnchor: [0, 0],
+        html: '<div class="v6-here" aria-hidden="true"><span class="v6-here-ring"></span><span class="v6-here-ring"></span><span class="v6-here-ring"></span><span class="v6-here-dot"></span><span class="v6-here-label">You\'re here</span></div>'
+    });
+    window._youAreHereMarker = L.marker([cachedUserCoords.lat, cachedUserCoords.lon], { icon, interactive: false, keyboard: false, zIndexOffset: 5000 }).addTo(leafletMapInstance);
+    // screen readers get the same message
+    let live = document.getElementById('v6HereLive');
+    if (!live) { live = document.createElement('div'); live.id = 'v6HereLive'; live.className = 'sr-only'; live.setAttribute('aria-live', 'polite'); document.body.appendChild(live); }
+    live.textContent = ''; setTimeout(() => { live.textContent = "You're already at your location"; }, 50);
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
+    window._youAreHereTimer = setTimeout(() => {
+        if (window._youAreHereMarker) { leafletMapInstance.removeLayer(window._youAreHereMarker); window._youAreHereMarker = null; }
+    }, 2200);
+}
+
 function triggerRecenterToGpsHardwareAction(event) {
     if (event) event.stopPropagation();
 
@@ -1046,9 +1077,17 @@ function triggerRecenterToGpsHardwareAction(event) {
     // Snapshot lock state BEFORE the snap mutates isCameraLocked below
     const wasAlreadyCentered = isCameraLocked;
 
-    // ── 2. Instant snap to cached coords (synchronous, zero hardware latency) ──
+    // ── 2. Already looking at yourself? Don't move the map — just say "you're here".
+    const alreadyHere = _isMapAlreadyOnUser();
+    if (alreadyHere) {
+        isCameraLocked = true;
+        syncCameraLockVisualUIState();
+        _playYouAreHerePulse();
+    }
+
+    // ── 2b. Instant snap to cached coords (synchronous, zero hardware latency) ──
     // No GPS wait, no debounce — this block always runs when coords are available.
-    if (cachedUserCoords && leafletMapInstance) {
+    if (!alreadyHere && cachedUserCoords && leafletMapInstance) {
         leafletMapInstance.setView([cachedUserCoords.lat, cachedUserCoords.lon], 18);
         isCameraLocked = true;
         syncCameraLockVisualUIState();
@@ -1062,14 +1101,8 @@ function triggerRecenterToGpsHardwareAction(event) {
         }
     }
 
-    // ── Compass animation: spin (repositioning) or pink glow (re-locking) ─────
-    if (wasAlreadyCentered) {
-        if (compassBtn) {
-            compassBtn.classList.remove('thematic-pink-glow');
-            void compassBtn.offsetWidth;
-            compassBtn.classList.add('thematic-pink-glow');
-        }
-    } else {
+    // ── Compass animation: the spin plays on every press ───────────────────────
+    {
         if (compassIcon) {
             compassIcon.style.transition = 'none';
             compassIcon.style.transform  = '';
