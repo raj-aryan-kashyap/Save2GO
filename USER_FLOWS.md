@@ -532,11 +532,16 @@ Reached: Avatar → hub → "Profile" row (ui_v6.js:139); legacy greeting capsul
 - `oldName === newName` (exact case) → info "No Change" (aap.js:7593-7596) — unreachable in practice because validation already blocks it.
 - Case-only rename ("raj" → "Raj") is blocked as "That's already your name" (aap.js:7556-7561).
 
-**Flow 3.C — Log out**
-1. Tap "Log out" → confirm "Log out?" / "Offline data on this device will be cleared. Your spots stay safe in the cloud." (aap.js:7680-7686). V6 sets the cancel target back to Profile (ui_v6.js:453).
-2. Confirm → `localStorage.clear()` except `compass_registered_users` → `location.reload()` → landing (aap.js:7687-7698).
-- Wiped: device id (new `DEV-…` next boot), Settings preferences, map position, tile provider, filters, tasks done/muted, weather/FX caches, skipped stops, **queued offline itinerary edits** `v6_itin_pending_*` (data loss, Issue A-18).
-- Cancel / X / backdrop → Profile sheet re-opens (ui_v6.js:453; aap.js:7243-7244).
+**Flow 3.C — Log out** *(changed 17 Dec 2026, see `UX_CHANGELOG.md` change 9)*
+1. Tap "Log out" → confirm "Log out of <name>?" / "Nothing is deleted. Your trips stay on this phone and in the cloud. Pick <name> again to continue." (with unsynced changes: "Your N unsynced trip changes stay on this phone and will sync when you pick <name> again."). Button: **Log out** (violet) / Cancel (aap.js `clearDeviceSessionAndLogout`).
+2. Confirm → `_s2gLogoutProfileOnly()` removes only `compass_user` and `compass_itinerary_filter` → `location.reload()` → landing (profile list).
+- Kept: cached spots, every profile's trips and saved searches, queued offline itinerary edits `v6_itin_pending_*` (they sync on the next sign-in of that profile), settings, device id, caches, AI Assist draft.
+
+**Flow 3.D — Remove data from this phone** (Settings › Danger zone, new 17 Dec 2026)
+1. Tap the row → `removeDataFromThisDevice()`. No unsynced changes: "Remove data from this phone?" (lists what is deleted, for every profile; cloud data not affected) → **Remove data** / Cancel.
+2. With unsynced changes: "Remove data with unsynced changes?" + count → **Sync, then remove** (sends the queue; removes only if it empties, else explains) / **Remove anyway** / **Keep data**. Offline or only another profile's changes: **Remove anyway** / **Keep data** with the reason.
+3. Remove → `localStorage.clear()` except `compass_registered_users` → reload → landing (old Log out behaviour).
+- Cancel / X / backdrop: from Log out → Profile sheet re-opens (ui_v6.js `v6Logout`); from Remove data → Settings re-opens (default cancel target).
 
 ---
 
@@ -3604,7 +3609,7 @@ Run on a phone-sized viewport (390 × 780) and once as an installed PWA. Use a t
 - ☐ Create profile: empty name, duplicate name, double-tap Create (A-09), success lands on map with data.
 - ☐ Switch profile: data, saved searches and map day filter belong to the new profile (A-15).
 - ☐ Rename profile: blank name restores; success message accurate (A-16).
-- ☑ Log out: warns about unsynced itinerary edits before wiping, with a count and "Sync, then log out" (A-18; 17 Dec 2026).
+- ☑ Log out only forgets the signed-in profile; nothing is deleted and queued trip changes sync on the next sign-in. Settings › Danger zone › "Remove data from this phone" does the full wipe and warns about unsynced changes (A-18; 17 Dec 2026, change 9).
 - ☐ Bottom nav: each tab shows its own header state; switching while a sheet/card is open closes or keeps it predictably.
 - ☐ Avatar hub: every row opens the right sheet; badge count matches the Tasks sheet (A-26).
 - ☐ Settings: every toggle persists across reload; map tiles switch Stadia ⇄ CARTO; danger-zone wording matches what happens (A-19, A-20).

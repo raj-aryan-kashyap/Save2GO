@@ -1604,7 +1604,7 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Severity review: keep Medium. Nielsen 2; it becomes 3 together with the false "Synced" on a non-array response.
 
 ### ☑ UX-A-06 · Warn before Log out discards unsynced work, and say what is lost in plain words
-- **Status:** Done 17 Dec 2026. Log out counts unsynced trip changes across all profiles. With none, the copy now says "This clears your settings on this phone. Your spots and trips stay in the cloud." With some: "Log out with unsynced changes?", giving the count and **Sync, then log out** / **Log out anyway** / **Stay signed in**. Offline, or with only another profile's changes, it offers just **Log out anyway**, with the reason. It also warns about an unsent AI Assist note. UX_CHANGELOG.md, batch 2, change 8.
+- **Status:** Done 17 Dec 2026. Log out counts unsynced trip changes across all profiles. With none, the copy now says "This clears your settings on this phone. Your spots and trips stay in the cloud." With some: "Log out with unsynced changes?", giving the count and **Sync, then log out** / **Log out anyway** / **Stay signed in**. Offline, or with only another profile's changes, it offers just **Log out anyway**, with the reason. It also warns about an unsent AI Assist note. UX_CHANGELOG.md, batch 2, change 8. **Follow-up (change 9):** Log out now only forgets the signed-in profile (nothing deleted; queued changes sync on next sign-in). The full wipe moved to Settings › Danger zone › "Remove data from this phone", which keeps the unsynced-changes warning.
 - Severity: High
 - Lens: Content & writing
 - Principle: Responsibility

@@ -6,6 +6,59 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-17 · Change 9: Log out keeps your data; "Remove data from this phone" is separate (UX-A-06 follow-up)
+
+**Release:** service worker `save2go-v5-r39` → `save2go-v5-r40`. Files changed: `aap.js`, `index.html`, `sw.js`.
+
+**Why:** this was the decision left open in batch 2, and it follows the backlog's skill review:
+- Remove the need for a warning instead of polishing the warning (SJ-11, DET-46).
+- Logging out usually needs no scary confirm (IOS-39).
+- Leaving should be as easy as joining, and should say what it deletes (UXH-81).
+
+The app has no passwords. Trips, saved searches and the sync queue are already stored per profile, and spots are shared. So nothing needs deleting to "log out".
+
+**Before (batch 2):**
+- **Log out** wiped everything stored on the phone, for every profile: the spot cache, trips, saved searches, settings and unsynced trip changes.
+- It warned first when unsynced changes existed.
+
+![before](ux-changes/2026-12-17b/a06-after-logout-sync-first.png)
+
+**What changed**
+- **Log out** (Profile sheet) now only forgets which profile is signed in.
+  - It removes `compass_user`, plus the map's trip-day filter, which points at that profile's trip. Then it reloads to the profile list.
+  - Everything else stays: unsynced trip changes, cached spots, trips, saved searches, settings and the AI Assist draft.
+  - Queued changes sync the next time that profile is picked (the existing boot-time flush).
+  - The dialog is calm (violet, not red): "Log out of Aryan? … Nothing is deleted." The row subtitle now reads "Nothing is deleted. Pick your profile again to continue".
+- **Remove data from this phone** (new row in Settings › Danger zone) is the old full wipe, honestly named.
+  - It keeps batch 2's protection.
+  - **No unsynced changes:** "Remove data from this phone? This signs you out and deletes everything Save2Go keeps on this phone: cached spots, trips, saved searches and settings, for every profile. Your spots and trips in the cloud are not affected." Buttons: **Remove data** / Cancel.
+  - **Unsynced changes:** "Remove data with unsynced changes?" with the count. Buttons: **Sync, then remove** / **Remove anyway** / **Keep data**.
+  - **Offline, or only another profile's changes:** **Remove anyway** / **Keep data**, with the reason.
+- `aap.js`:
+  - New `_s2gLogoutProfileOnly()` and `removeDataFromThisDevice()`.
+  - `clearDeviceSessionAndLogout()` is now the calm log out.
+  - The wipe itself (`_s2gLogoutNow`) is unchanged and only reachable from "Remove data".
+
+| | Before | After |
+|---|---|---|
+| Log out with 1 unsynced change | "Log out with unsynced changes?"; red; could delete it | "Log out of Aryan? Your unsynced trip change stays on this phone and will sync when you pick Aryan again. Nothing is deleted." |
+| What Log out deletes | Everything on the phone, every profile | Only the signed-in profile name (+ its map day filter). Tested: 36 → 35 keys; spot cache and pending queue kept; landing shown |
+| Full wipe | Hidden behind "Log out" | Its own Danger zone row, "Remove data from this phone", with the unsynced-changes warning |
+
+| Log out | Remove data from this phone | After Log out |
+|---|---|---|
+| ![logout](ux-changes/2026-12-17b/a06-v2-logout-keeps-data.png) | ![remove](ux-changes/2026-12-17b/a06-v2-remove-data-from-phone.png) | ![landing](ux-changes/2026-12-17b/a06-v2-after-logout-landing.png) |
+
+**Checks:**
+- Log out dialog copy, with and without unsynced changes.
+- A real Log out: reloads to the profile list, the queue and caches survive, `compass_user` is removed.
+- Both "Remove data" dialog variants. The actual wipe was not run.
+- Safety: 0 writes reached the backend, and the browser's saved data was restored byte for byte afterwards.
+
+**Note:** the profile list on the landing screen still shows every profile without a password (UX-A-07, still open). Logging out does not make a profile private from other people using the same phone.
+
+---
+
 ## 2026-12-17 · Batch 2: next five high-impact fixes
 
 **Release:** service worker `save2go-v5-r38` → `save2go-v5-r39`. Files changed: `index.html`, `style.css`, `ui_v6.js`, `filter_v6.js`, `smart_search.js`, `spots_v6.js`, `aap.js`, `sw.js`. Screenshots are in `ux-changes/2026-12-17b/`. Change numbers continue from batch 1.
@@ -148,7 +201,7 @@ Deferred again: UX-D-01 (large rebuild), UX-E-01 (needs backend responses; write
 
 ![after](ux-changes/2026-12-17b/a06-after-logout-sync-first.png)
 
-**Follow-up left open:** the skill review suggests that logging out should only forget the profile, not wipe the phone, and that "Remove data from this device" should be a separate Settings action. That needs a product decision, so it is left in UX-A-06's notes.
+**Follow-up:** done in change 9. Log out now only forgets the profile, and the wipe is its own Settings row.
 
 ---
 

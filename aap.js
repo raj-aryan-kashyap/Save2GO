@@ -7819,7 +7819,38 @@ function _s2gLogoutNow() {
     window.location.reload();
 }
 
+// UX-A-06 follow-up (17 Dec 2026): "Log out" only forgets which profile is signed in.
+// Before: Log out wiped localStorage (unsynced trip edits, caches, settings) after a warning.
+// After: Log out keeps everything on the phone, so nothing can be lost and queued trip changes
+// sync the next time that profile is picked. Wiping is a separate, clearly named Settings action:
+// "Remove data from this phone" (removeDataFromThisDevice below, with the unsynced-changes warning).
+function _s2gLogoutProfileOnly() {
+    try {
+        localStorage.removeItem('compass_user');
+        // The map's itinerary-day filter points at one of this profile's trips
+        localStorage.removeItem('compass_itinerary_filter');
+    } catch (_) {}
+    window.location.reload();
+}
+
 function clearDeviceSessionAndLogout() {
+    const c = _s2gUnsyncedTripChanges();
+    const name = String(currentUser || 'this profile');
+    const mine = c.mine;
+    openSettingsConfirmModal({
+        faIcon: 'fa-right-from-bracket', iconBg: 'bg-violet-500/10', iconColor: 'text-violet-400',
+        topBar: 'h-0.5 w-full bg-gradient-to-r from-violet-500 to-violet-700',
+        title: `Log out of ${name}?`,
+        body: mine
+            ? `Your ${mine === 1 ? 'unsynced trip change stays' : mine + ' unsynced trip changes stay'} on this phone and will sync when you pick ${name} again. Nothing is deleted.`
+            : `Nothing is deleted. Your trips stay on this phone and in the cloud. Pick ${name} again to continue.`,
+        btnLabel: 'Log out',
+        btnClass: 'bg-gradient-to-r from-violet-600 to-violet-700',
+        callback: _s2gLogoutProfileOnly
+    });
+}
+
+function removeDataFromThisDevice() {
     const c = _s2gUnsyncedTripChanges();
     let draft = ''; try { draft = (localStorage.getItem('ai_assist_notepad_draft') || '').trim(); } catch (_) {}
     const draftNote = draft ? ' Your unsent AI Assist note will be removed too.' : '';
@@ -7829,9 +7860,9 @@ function clearDeviceSessionAndLogout() {
         openSettingsConfirmModal({
             faIcon: 'fa-right-from-bracket', iconBg: 'bg-red-500/10', iconColor: 'text-red-400',
             topBar: 'h-0.5 w-full bg-gradient-to-r from-red-500 to-rose-500',
-            title: 'Log out?',
-            body:  'This clears your settings on this phone. Your spots and trips stay in the cloud.' + draftNote,
-            btnLabel: 'Log out',
+            title: 'Remove data from this phone?',
+            body:  'This signs you out and deletes everything Save2Go keeps on this phone: cached spots, trips, saved searches and settings, for every profile. Your spots and trips in the cloud are not affected.' + draftNote,
+            btnLabel: 'Remove data',
             btnClass: red,
             callback: _s2gLogoutNow
         });
@@ -7845,14 +7876,14 @@ function clearDeviceSessionAndLogout() {
     const base = {
         faIcon: 'fa-cloud-arrow-up', iconBg: 'bg-amber-500/10', iconColor: 'text-amber-400',
         topBar: 'h-0.5 w-full bg-gradient-to-r from-amber-400 to-red-500',
-        title: 'Log out with unsynced changes?',
-        cancelLabel: 'Stay signed in',
+        title: 'Remove data with unsynced changes?',
+        cancelLabel: 'Keep data',
     };
 
     if (canSync) {
         openSettingsConfirmModal(Object.assign({}, base, {
-            body: `${what} synced yet${othersNote} and will be lost if you log out now.` + draftNote,
-            btnLabel: 'Sync, then log out',
+            body: `${what} synced yet${othersNote} and will be lost if you remove data now.` + draftNote,
+            btnLabel: 'Sync, then remove',
             btnClass: 'bg-gradient-to-r from-violet-600 to-violet-700',
             showLoading: true,
             loadingLabel: 'Syncing',
@@ -7862,10 +7893,10 @@ function clearDeviceSessionAndLogout() {
                 if (!left.total) { _s2gLogoutNow(); return; }
                 openSettingsResultModal('error', 'Not everything synced',
                     left.mine
-                        ? `${left.mine === 1 ? '1 change' : left.mine + ' changes'} couldn\u2019t be sent. You\u2019re still signed in. Try again when your connection is better.`
-                        : `${left.others === 1 ? '1 change belongs' : left.others + ' changes belong'} to another profile on this phone. Switch to that profile to sync, or log out anyway from Settings.`);
+                        ? `${left.mine === 1 ? '1 change' : left.mine + ' changes'} couldn\u2019t be sent, so nothing was removed. Try again when your connection is better.`
+                        : `${left.others === 1 ? '1 change belongs' : left.others + ' changes belong'} to another profile on this phone, so nothing was removed. Switch to that profile to sync, or choose Remove anyway.`);
             },
-            altLabel: 'Log out anyway',
+            altLabel: 'Remove anyway',
             altCallback: _s2gLogoutNow,
         }));
     } else {
@@ -7874,8 +7905,8 @@ function clearDeviceSessionAndLogout() {
             ? `You\u2019re offline, so ${one ? 'it' : 'they'} can\u2019t sync now.`
             : `${one ? 'It belongs' : 'They belong'} to another profile, so ${one ? 'it' : 'they'} can only sync from that profile.`;
         openSettingsConfirmModal(Object.assign({}, base, {
-            body: `${what} synced yet${othersNote}. ${why} Logging out deletes ${one ? 'it' : 'them'}.` + draftNote,
-            btnLabel: 'Log out anyway',
+            body: `${what} synced yet${othersNote}. ${why} Removing data deletes ${one ? 'it' : 'them'}.` + draftNote,
+            btnLabel: 'Remove anyway',
             btnClass: red,
             callback: _s2gLogoutNow,
         }));

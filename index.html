@@ -1566,7 +1566,7 @@
             <div class="v6-grp" style="margin-top:16px">
                 <button class="v6-row v6-danger" onclick="v6Logout()">
                     <i class="fa-solid fa-right-from-bracket v6-row-ico" aria-hidden="true"></i>
-                    <div class="v6-row-main"><div class="v6-row-title">Log out</div><div class="v6-row-sub">Clears offline data on this device</div></div>
+                    <div class="v6-row-main"><div class="v6-row-title">Log out</div><div class="v6-row-sub">Nothing is deleted. Pick your profile again to continue</div></div>
                 </button>
             </div>
         </div>
@@ -1723,6 +1723,11 @@
 
             <div class="v6-gl">Danger zone</div>
             <div class="v6-grp">
+                <!-- UX-A-06 follow-up (17 Dec 2026): the full wipe that "Log out" used to do -->
+                <button class="v6-row v6-danger" onclick="removeDataFromThisDevice()">
+                    <i class="fa-solid fa-mobile-screen-button v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Remove data from this phone</div><div class="v6-row-sub">Signs you out and deletes everything stored here. Cloud data is kept</div></div>
+                </button>
                 <button class="v6-row v6-danger" onclick="triggerClearItineraryData()">
                     <i class="fa-solid fa-calendar-xmark v6-row-ico" aria-hidden="true"></i>
                     <div class="v6-row-main"><div class="v6-row-title">Clear itinerary</div><div class="v6-row-sub">Removes all saved itineraries on this device</div></div>
