@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- UX-0-03 (17 Dec 2026): pinch-zoom allowed. Was "maximum-scale=1.0, user-scalable=no". -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Save2Go</title>
     
     <script src="https://cdn.tailwindcss.com"></script>
@@ -1442,7 +1443,7 @@
                     </div>
                 </div>
 
-                <h4 id="aiAssistProgressTitle" class="text-[15px] font-black text-slate-100 mb-1.5 text-center tracking-tight"></h4>
+                <h4 id="aiAssistProgressTitle" class="text-[15px] font-black text-slate-100 mb-1.5 text-center tracking-tight" role="status" aria-live="polite"></h4>
                 <p  id="aiAssistProgressSub"   class="text-[11px] text-slate-500 text-center mb-8 leading-relaxed" style="max-width:260px;"></p>
 
                 <!-- Three-step indicator -->
@@ -1486,6 +1487,10 @@
                     </div>
 
                 </div>
+
+                <!-- UX-E-02 (17 Dec 2026): a visible way out while the AI works.
+                     Before: no button, close hidden, backdrop and Escape ignored, no timeout. -->
+                <button id="aiAssistCancelBtn" type="button" onclick="_aiAssistCancel()" class="v6-ai-cancel">Cancel</button>
             </div>
 
             <!-- ── PANEL 3: Error ─────────────────────────────────────────── -->
@@ -1764,7 +1769,9 @@
                 </div>
                 <!-- Primary action — centered at bottom -->
                 <button id="sConfirmActionBtn" onclick="executeSettingsConfirmAction()" class="w-full py-3 font-black text-xs uppercase tracking-wider rounded-xl text-white active:scale-95 transition-transform shadow-lg"></button>
-                <button class="v6-btn v6-btn-ghost v6-btn-block" onclick="cancelSettingsConfirmModal()">Cancel</button>
+                <!-- UX-A-06 (17 Dec 2026): optional second action, e.g. "Log out anyway" -->
+                <button id="sConfirmAltBtn" class="v6-btn v6-btn-ghost v6-btn-block v6-danger hidden" onclick="executeSettingsConfirmAlt()"></button>
+                <button id="sConfirmCancelBtn" class="v6-btn v6-btn-ghost v6-btn-block" onclick="cancelSettingsConfirmModal()">Cancel</button>
             </div>
         </div>
     </div>
@@ -2837,5 +2844,6 @@
     <script src="itin_tab_v6.js"></script>
     <script src="spots_v6.js"></script>
     <script src="trip_form_v6.js"></script>
+    <script src="back_v6.js"></script>
 </body>
 </html>

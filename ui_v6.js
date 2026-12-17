@@ -58,14 +58,57 @@
             ? '<i class="fa-solid fa-wand-magic-sparkles"></i>Ask AI'
             : '<i class="fa-solid fa-arrow-turn-down fa-rotate-90"></i>Search';
     }
+    // UX-C-01 (17 Dec 2026): the typed query is only cleared when the search worked.
+    // 0 matches / too short / AI still busy keep the text, select it and say why inline.
+    function searchMsgEl() {
+        let el = $('v6SearchMsg');
+        if (el) return el;
+        el = document.createElement('div');
+        el.id = 'v6SearchMsg'; el.className = 'v6-search-msg hidden';
+        el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+        document.body.appendChild(el);
+        el.addEventListener('click', e => {
+            const b = e.target.closest('[data-sm]'); if (!b) return;
+            const input = $('v6SearchInput');
+            if (b.dataset.sm === 'ai' && has('v6FilterSearch')) {
+                const q = input.value.trim(); hideSearchMsg();
+                const r = v6FilterSearch(q, 'ai');
+                if (r && r.status === 'ok') { input.value = ''; updateSearchMode(); input.blur(); setTimeout(renderChips, 120); }
+            } else { hideSearchMsg(); input.focus(); }
+        });
+        return el;
+    }
+    function hideSearchMsg() { const el = $('v6SearchMsg'); if (el) el.classList.add('hidden'); const s = document.querySelector('.v6-search'); if (s) s.classList.remove('is-warn'); }
+    function showSearchMsg(status, q) {
+        const el = searchMsgEl();
+        const qq = esc(q.length > 28 ? q.slice(0, 27) + '…' : q);
+        let html = '';
+        if (status === 'none') html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>No spots match “${qq}”.</span><button type="button" data-sm="ai">Try AI search</button>`;
+        else if (status === 'short') html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>Type at least 2 letters.</span>`;
+        else if (status === 'busy') html = `<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i><span>Still working on your last AI search. Try again in a moment.</span>`;
+        html += `<button type="button" class="v6-search-msg-x" data-sm="x" aria-label="Dismiss"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+        el.innerHTML = html;
+        const head = $('v6Header'); const r = head ? head.getBoundingClientRect() : { bottom: 100 };
+        const row = document.querySelector('.v6-row1'); const rr = row ? row.getBoundingClientRect() : r;
+        el.style.top = Math.round(rr.bottom + 6) + 'px';
+        el.classList.remove('hidden');
+        const s = document.querySelector('.v6-search'); if (s) s.classList.add('is-warn');
+    }
     function submitSearch() {
         const input = $('v6SearchInput');
         const q = input.value.trim();
         if (!q) return;
+        hideSearchMsg();
         if (has('v6FilterSearch')) {
             // filter_v6.js: AI opens the filter sheet with tags; keyword applies directly
             // (and never saves a search with 0 results)
-            v6FilterSearch(q, isAiQuery(q) ? 'ai' : 'keyword');
+            const r = v6FilterSearch(q, isAiQuery(q) ? 'ai' : 'keyword');
+            const st = (r && typeof r === 'object' && r.status) ? r.status : 'ok';
+            if (st !== 'ok') {
+                showSearchMsg(st, q);
+                input.focus(); try { input.select(); } catch (_) {}
+                return;
+            }
         } else if (isAiQuery(q)) {
             const ai = $('aiAssistFilterInput');
             if (!ai || !has('submitSmartSearch')) return;
@@ -394,7 +437,12 @@
     // ════════════════════════════════════════════════════════════════════
     function syncBodyTab() {
         const t = read.tab();
-        ['map', 'list', 'itinerary'].forEach(k => document.body.classList.toggle('v6-tab-' + k, t === k));
+        ['map', 'list', 'itinerary'].forEach(k => {
+            document.body.classList.toggle('v6-tab-' + k, t === k);
+            // UX-A-10: expose the selected tab to assistive tech, not by colour alone
+            const b = document.getElementById('nav-tab-' + k);
+            if (b) { if (t === k) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+        });
     }
 
     // Wrap a global function so the V6 UI refreshes after it runs
@@ -660,8 +708,9 @@
 
         // Search
         const si = $('v6SearchInput');
-        si.addEventListener('input', updateSearchMode);
-        si.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitSearch(); } });
+        si.addEventListener('input', () => { updateSearchMode(); hideSearchMsg(); });
+        // isComposing: Enter that confirms a Japanese/Chinese keyboard candidate must not submit (UX-C-01)
+        si.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submitSearch(); } });
 
         // Avatar hub
         $('v6AvatarBtn').addEventListener('click', e => { e.stopPropagation(); $('v6Hub').classList.contains('hidden') ? openHub() : closeHub(); });
@@ -775,7 +824,7 @@
         ['setPriorityFilterState', 'updateHeaderBadgeHUDCounters', 'updateCityHUDTriggerButtonLabelText',
          '_filterSheetClearAll', 'closeUnifiedFilterSheet', 'activateCustomFilter', 'deactivateCustomFilter',
          '_filterSheetSelectItinerary', 'renderCustomFilterButtons'].forEach(n => after(n, renderChips));
-        after('switchMasterMenuDashboardTab', () => { syncBodyTab(); renderChips(); closeHub(); });
+        after('switchMasterMenuDashboardTab', () => { syncBodyTab(); renderChips(); closeHub(); hideSearchMsg(); });
         // Task count is scoped to the selected city and skips visited spots
         ['updateCityHUDTriggerButtonLabelText', 'updateCloudAction', '_filterSheetClearAll']
             .forEach(n => after(n, () => { if (has('initTasksBadge')) initTasksBadge(); }));

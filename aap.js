@@ -522,11 +522,15 @@ async function syncData(isManualForce) {
     if (syncText && isManualForce) syncText.innerText = "Checking cloud...";
     if (syncIconFrame && isManualForce) syncIconFrame.classList.add('animate-spin');
     if (isManualForce) hudCycleLockForSync();
+    // UX-E-17 (17 Dec 2026): remember how the last load went, so an empty Saved Spots tab can
+    // say "loading", "no spots yet" or "couldn't load" instead of spinning forever.
+    window.s2gSpotsSync = { state: 'loading', at: Date.now() };
     
     try {
         const response = await fetch(API_URL);
         const cloudData = await response.json();
         if(Array.isArray(cloudData)) {
+            window.s2gSpotsSync = { state: 'ok', at: Date.now() };
             travelSpots = cloudData;
             localStorage.setItem('compass_cache', JSON.stringify(travelSpots));
             // Start geocoding city centres for spots with missing coordinates as early
@@ -563,9 +567,14 @@ async function syncData(isManualForce) {
                 prefetchBordersCountryTilesMapEngine();
             }
         }
+        else window.s2gSpotsSync = { state: 'failed', at: Date.now() };
     } catch (e) {
+        window.s2gSpotsSync = { state: 'failed', at: Date.now() };
         if(syncText) syncText.innerText = "Offline Mode";
     } finally {
+        if (window.s2gSpotsSync && window.s2gSpotsSync.state !== 'ok' && !(travelSpots && travelSpots.length) && typeof renderList === 'function') {
+            try { renderList(); } catch (_) {}
+        }
         if (syncIconFrame) {
             setTimeout(() => { syncIconFrame.classList.remove('animate-spin'); }, 400);
         }
@@ -853,8 +862,17 @@ let _aiAssistParsedData   = null;   // survives between step 1 completion and st
 let _aiAssistRetryFn      = null;   // set to the right retry closure on failure
 const _AI_ASSIST_DRAFT_KEY = 'ai_assist_notepad_draft';
 
+// UX-E-02 (17 Dec 2026): every AI Assist request can be cancelled and times out.
+// Before: no Cancel, close button hidden, backdrop/Escape ignored, fetch had no timeout,
+// so a hung request locked the whole app until it was force-quit.
+let _aiAssistAbort      = null;   // AbortController of the request in flight
+let _aiAssistTimers     = [];     // reassurance + hard-timeout timers
+let _aiAssistStep3Timer = null;   // the 900 ms hand-off between step 1 and step 3
+const _AI_ASSIST_SLOW_MS    = 20000;  // after 20 s: reassure, keep Cancel
+const _AI_ASSIST_TIMEOUT_MS = 60000;  // after 60 s: stop and say so
+
 const _AI_ASSIST_STEPS = {
-    1: { title: 'Sending to AI...',      sub: 'Gemini is analysing your travel data'    },
+    1: { title: 'Reading your text…',    sub: 'This usually takes a few seconds.'    },
     2: { title: 'Response received',        sub: 'Checking data structure...' },
     3: { title: 'Saving to database...', sub: 'Saving your spot...'         },
 };
@@ -897,9 +915,57 @@ function submitAIAssistNotepad() {
         _aiAssistShowStatus('error', '⚠', 'Please paste or type some travel data before submitting');
         return;
     }
+    if (navigator.onLine === false) {
+        // UX-E-02: don't spend a minute on a request that cannot leave the phone
+        _aiAssistShowStatus('error', '⚠', "You're offline. Your text is saved here; try again when you're connected.");
+        return;
+    }
     _aiAssistParsedData = null;
     _aiAssistRetryFn    = null;
     _aiAssistStep1(text);
+}
+
+/* ── Cancel + timeouts (UX-E-02) ────────────────────────────────────────── */
+
+function _aiAssistClearTimers() {
+    _aiAssistTimers.forEach(clearTimeout);
+    _aiAssistTimers = [];
+    if (_aiAssistStep3Timer) { clearTimeout(_aiAssistStep3Timer); _aiAssistStep3Timer = null; }
+}
+
+// Start a guarded request: returns the AbortSignal and arms the 20 s / 60 s timers.
+function _aiAssistArm(onTimeout) {
+    _aiAssistClearTimers();
+    if (_aiAssistAbort) { try { _aiAssistAbort.abort(); } catch (e) {} }
+    _aiAssistAbort = (typeof AbortController === 'function') ? new AbortController() : null;
+    const ctrl = _aiAssistAbort;
+    _aiAssistTimers.push(setTimeout(function() {
+        const subEl = document.getElementById('aiAssistProgressSub');
+        if (subEl) subEl.textContent = 'Still working. This can take up to a minute.';
+    }, _AI_ASSIST_SLOW_MS));
+    _aiAssistTimers.push(setTimeout(function() {
+        if (ctrl) { ctrl._s2gTimedOut = true; try { ctrl.abort(); } catch (e) {} }
+        if (typeof onTimeout === 'function') onTimeout();
+    }, _AI_ASSIST_TIMEOUT_MS));
+    return ctrl ? ctrl.signal : undefined;
+}
+
+function _aiAssistCancel() {
+    const ctrl = _aiAssistAbort;
+    _aiAssistAbort = null;
+    _aiAssistClearTimers();
+    if (ctrl) { ctrl._s2gCancelled = true; try { ctrl.abort(); } catch (e) {} }
+    _aiAssistParsedData = null;
+    _aiAssistRetryFn    = null;
+    _aiAssistShowPanel('form');          // draft is still in the field and in localStorage
+    _aiAssistShowStatus('success', '✓', 'Stopped. Your text is still here.');
+    const input = document.getElementById('aiAssistNotepadInput');
+    if (input) setTimeout(function() { input.focus(); }, 50);
+}
+
+// True when this error came from our own Cancel (stay quiet) or timeout (handled by the timer)
+function _aiAssistWasStopped(err, ctrl) {
+    return !!(ctrl && (ctrl._s2gCancelled || ctrl._s2gTimedOut)) || (err && err.name === 'AbortError' && !ctrl);
 }
 
 /* ── Step 1: Gemini API ─────────────────────────────────────────────────── */
@@ -907,14 +973,23 @@ function submitAIAssistNotepad() {
 async function _aiAssistStep1(text) {
     _aiAssistShowPanel('progress');
     _aiAssistSetProgressStep(1);
+    const signal = _aiAssistArm(function() {
+        _aiAssistRetryFn = function() { _aiAssistStep1(text); };
+        _aiAssistShowPanel('error');
+        _aiAssistShowError('This is taking too long', 'Nothing was saved. Your text is still here. Try again in a moment.', true);
+    });
+    const ctrl = _aiAssistAbort;
 
     try {
         const resp = await fetch(API_URL, {
             method : 'POST',
             mode   : 'cors',
             body   : JSON.stringify({ action: 'ai_assist_process', input: text }),
+            signal : signal,
         });
         const json = await resp.json();
+        if (ctrl !== _aiAssistAbort) return;   // cancelled or superseded while waiting
+        _aiAssistClearTimers();
 
         if (!json || json.result !== 'success') {
             _aiAssistRetryFn = function() { _aiAssistStep1(text); };
@@ -935,9 +1010,11 @@ async function _aiAssistStep1(text) {
             : '1 spot extracted';
         const subEl = document.getElementById('aiAssistProgressSub');
         if (subEl) subEl.textContent = countLabel + ' — verifying data structure…';
-        setTimeout(function() { _aiAssistStep3(text); }, 900);
+        _aiAssistStep3Timer = setTimeout(function() { _aiAssistStep3Timer = null; _aiAssistStep3(text); }, 900);
 
     } catch (err) {
+        if (_aiAssistWasStopped(err, ctrl) || ctrl !== _aiAssistAbort) return;
+        _aiAssistClearTimers();
         _aiAssistRetryFn = function() { _aiAssistStep1(text); };
         const msg   = err && err.message ? err.message : String(err);
         const isNet = /network|timeout|connect|fetch/i.test(msg);
@@ -956,14 +1033,25 @@ async function _aiAssistStep1(text) {
 
 async function _aiAssistStep3(text) {
     _aiAssistSetProgressStep(3);
+    const signal = _aiAssistArm(function() {
+        // The write may still land on the server, so don't invite a blind retry that could add duplicates.
+        _aiAssistRetryFn = function() { _aiAssistStep3(text); };
+        _aiAssistShowPanel('error');
+        _aiAssistShowError('Saving is taking too long', 'It may still have been saved. Check Saved Spots before you try again, so it isn\u2019t added twice.', true);
+    });
+    const ctrl = _aiAssistAbort;
 
     try {
         const resp = await fetch(API_URL, {
             method : 'POST',
             mode   : 'cors',
             body   : JSON.stringify({ action: 'ai_assist_write', data: _aiAssistParsedData }),
+            signal : signal,
         });
         const json = await resp.json();
+        if (ctrl !== _aiAssistAbort) return;
+        _aiAssistClearTimers();
+        _aiAssistAbort = null;
 
         if (!json || json.result !== 'success') {
             // AI data still in _aiAssistParsedData — retry DB only, no Gemini re-call
@@ -985,6 +1073,8 @@ async function _aiAssistStep3(text) {
         // User must close manually via X or tapping outside.
 
     } catch (err) {
+        if (_aiAssistWasStopped(err, ctrl) || ctrl !== _aiAssistAbort) return;
+        _aiAssistClearTimers();
         _aiAssistRetryFn = function() { _aiAssistStep3(text); };
         const msg = err && err.message ? err.message : String(err);
         _aiAssistShowPanel('error');
@@ -1024,7 +1114,9 @@ function _aiAssistShowPanel(panel) {
         _aiAssistIsProcessing = false;
     } else if (panel === 'progress') {
         if (progressEl) progressEl.style.display = 'flex';
-        if (closeBtn)   closeBtn.style.display   = 'none'; // lock app during processing
+        if (closeBtn)   closeBtn.style.display   = 'none'; // the visible way out is the Cancel button (UX-E-02)
+        const cancelBtn = document.getElementById('aiAssistCancelBtn');
+        if (cancelBtn) cancelBtn.style.display = '';
         _aiAssistIsProcessing = true;
     } else if (panel === 'error') {
         if (errorEl)  errorEl.style.display  = 'flex';
@@ -1043,6 +1135,10 @@ function _aiAssistSetProgressStep(step) {
     const subEl   = document.getElementById('aiAssistProgressSub');
     if (titleEl) { titleEl.textContent = cfg.title; titleEl.style.color = ''; }
     if (subEl)   subEl.textContent   = cfg.sub;
+    // UX-E-02: Cancel is offered while the AI reads (steps 1-2). During the save (step 3)
+    // stopping could leave a half-known result, so the 60 s timeout is the way out instead.
+    const cancelBtn = document.getElementById('aiAssistCancelBtn');
+    if (cancelBtn) cancelBtn.style.display = step >= 3 ? 'none' : '';
 
     // Dot states: step 1 → [active,pending,pending]
     //             step 2 → [done,  active, pending]  (brief transition)
@@ -1114,6 +1210,9 @@ function _aiAssistShowSuccess(count, newIds) {
 
     // Processing is done — re-enable the X button and backdrop dismiss
     _aiAssistIsProcessing = false;
+    _aiAssistClearTimers();
+    const cancelBtn = document.getElementById('aiAssistCancelBtn');
+    if (cancelBtn) cancelBtn.style.display = 'none';
     const closeBtn = document.getElementById('aiAssistCloseBtn');
     if (closeBtn) closeBtn.style.display = '';
 }
@@ -7217,9 +7316,22 @@ function openSettingsConfirmModal(cfg) {
     btn.className    = `w-full py-3 ${cfg.btnClass || 'bg-gradient-to-r from-red-600 to-rose-700'} font-black text-xs uppercase tracking-wider rounded-xl text-white active:scale-95 transition-transform shadow-lg`;
     _sConfirmCb          = cfg.callback || null;
     _sConfirmCancelCb    = cfg.cancelCallback || null;
+    // UX-A-06: optional secondary action + custom cancel label
+    const altBtn = document.getElementById('sConfirmAltBtn');
+    _sConfirmAltCb = cfg.altCallback || null;
+    if (altBtn) { altBtn.textContent = cfg.altLabel || ''; altBtn.classList.toggle('hidden', !cfg.altLabel); }
+    const cancelBtn = document.getElementById('sConfirmCancelBtn');
+    if (cancelBtn) cancelBtn.textContent = cfg.cancelLabel || 'Cancel';
     _sConfirmShowLoading  = !!cfg.showLoading;
     _sConfirmLoadingLabel = cfg.loadingLabel || cfg.btnLabel || 'Processing';
     document.getElementById('settingsConfirmModal').classList.remove('hidden');
+}
+
+let _sConfirmAltCb = null;
+function executeSettingsConfirmAlt() {
+    const cb = _sConfirmAltCb;
+    closeSettingsConfirmModal();
+    if (typeof cb === 'function') cb();
 }
 
 function closeSettingsConfirmModal() {
@@ -7676,27 +7788,98 @@ function triggerSecureServerHistoryPurgeVault() {
     openSettingsPurgeModal();
 }
 
-function clearDeviceSessionAndLogout() {
-    openSettingsConfirmModal({
-        faIcon: 'fa-right-from-bracket', iconBg: 'bg-red-500/10', iconColor: 'text-red-400',
-        topBar: 'h-0.5 w-full bg-gradient-to-r from-red-500 to-rose-500',
-        title: 'Log out?',
-        body:  'Offline data on this device will be cleared. Your spots stay safe in the cloud.',
-        btnLabel: 'Log out',
-        btnClass: 'bg-gradient-to-r from-red-600 to-rose-700',
-        callback: () => {
-            // Preserve the registered-users list across logout so the login
-            // dropdown can be painted from cache instantly on the next load,
-            // without waiting for a fresh server fetch. The list is not
-            // sensitive — it contains only display names.
-            const preservedUsersCache = localStorage.getItem('compass_registered_users');
-            localStorage.clear();
-            if (preservedUsersCache) {
-                localStorage.setItem('compass_registered_users', preservedUsersCache);
-            }
-            window.location.reload();
+// UX-A-06 (17 Dec 2026): Log out warns before it deletes unsynced trip changes.
+// Before: one dialog for everyone, "Offline data on this device will be cleared. Your spots stay
+// safe in the cloud." — while localStorage.clear() also deleted queued, never-synced trip edits
+// (v6_itin_pending_<profile>) for every profile on the phone, with no count and no way to sync first.
+function _s2gUnsyncedTripChanges() {
+    const me = 'v6_itin_pending_' + String(currentUser || '').trim().toLowerCase().replace(/\s+/g, '_');
+    let mine = 0, others = 0;
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || k.indexOf('v6_itin_pending_') !== 0) continue;
+            let n = 0; try { n = Object.keys(JSON.parse(localStorage.getItem(k) || '{}')).length; } catch (_) {}
+            if (k === me) mine += n; else others += n;
         }
-    });
+    } catch (_) {}
+    return { mine, others, total: mine + others };
+}
+
+function _s2gLogoutNow() {
+    // Preserve the registered-users list across logout so the login
+    // dropdown can be painted from cache instantly on the next load,
+    // without waiting for a fresh server fetch. The list is not
+    // sensitive — it contains only display names.
+    const preservedUsersCache = localStorage.getItem('compass_registered_users');
+    localStorage.clear();
+    if (preservedUsersCache) {
+        localStorage.setItem('compass_registered_users', preservedUsersCache);
+    }
+    window.location.reload();
+}
+
+function clearDeviceSessionAndLogout() {
+    const c = _s2gUnsyncedTripChanges();
+    let draft = ''; try { draft = (localStorage.getItem('ai_assist_notepad_draft') || '').trim(); } catch (_) {}
+    const draftNote = draft ? ' Your unsent AI Assist note will be removed too.' : '';
+    const red = 'bg-gradient-to-r from-red-600 to-rose-700';
+
+    if (!c.total) {
+        openSettingsConfirmModal({
+            faIcon: 'fa-right-from-bracket', iconBg: 'bg-red-500/10', iconColor: 'text-red-400',
+            topBar: 'h-0.5 w-full bg-gradient-to-r from-red-500 to-rose-500',
+            title: 'Log out?',
+            body:  'This clears your settings on this phone. Your spots and trips stay in the cloud.' + draftNote,
+            btnLabel: 'Log out',
+            btnClass: red,
+            callback: _s2gLogoutNow
+        });
+        return;
+    }
+
+    const n = c.total;
+    const what = n === 1 ? '1 trip change hasn\u2019t' : n + ' trip changes haven\u2019t';
+    const othersNote = c.others ? (c.mine ? ` (${c.others} from another profile on this phone)` : ' (from another profile on this phone)') : '';
+    const canSync = navigator.onLine !== false && c.mine > 0 && typeof window.v6FlushItinSync === 'function';
+    const base = {
+        faIcon: 'fa-cloud-arrow-up', iconBg: 'bg-amber-500/10', iconColor: 'text-amber-400',
+        topBar: 'h-0.5 w-full bg-gradient-to-r from-amber-400 to-red-500',
+        title: 'Log out with unsynced changes?',
+        cancelLabel: 'Stay signed in',
+    };
+
+    if (canSync) {
+        openSettingsConfirmModal(Object.assign({}, base, {
+            body: `${what} synced yet${othersNote} and will be lost if you log out now.` + draftNote,
+            btnLabel: 'Sync, then log out',
+            btnClass: 'bg-gradient-to-r from-violet-600 to-violet-700',
+            showLoading: true,
+            loadingLabel: 'Syncing',
+            callback: async () => {
+                try { await window.v6FlushItinSync(); } catch (e) { console.warn('[logout] sync failed', e); }
+                const left = _s2gUnsyncedTripChanges();
+                if (!left.total) { _s2gLogoutNow(); return; }
+                openSettingsResultModal('error', 'Not everything synced',
+                    left.mine
+                        ? `${left.mine === 1 ? '1 change' : left.mine + ' changes'} couldn\u2019t be sent. You\u2019re still signed in. Try again when your connection is better.`
+                        : `${left.others === 1 ? '1 change belongs' : left.others + ' changes belong'} to another profile on this phone. Switch to that profile to sync, or log out anyway from Settings.`);
+            },
+            altLabel: 'Log out anyway',
+            altCallback: _s2gLogoutNow,
+        }));
+    } else {
+        const one = n === 1;
+        const why = navigator.onLine === false
+            ? `You\u2019re offline, so ${one ? 'it' : 'they'} can\u2019t sync now.`
+            : `${one ? 'It belongs' : 'They belong'} to another profile, so ${one ? 'it' : 'they'} can only sync from that profile.`;
+        openSettingsConfirmModal(Object.assign({}, base, {
+            body: `${what} synced yet${othersNote}. ${why} Logging out deletes ${one ? 'it' : 'them'}.` + draftNote,
+            btnLabel: 'Log out anyway',
+            btnClass: red,
+            callback: _s2gLogoutNow,
+        }));
+    }
 }
 
 // ----------------- APP INITIALIZATION (MASTER BOOTLOADER) -----------------

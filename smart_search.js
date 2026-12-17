@@ -411,6 +411,21 @@ let _ssFilters   = [];        // array of custom filter objects
 let _ssCache     = {};        // { [normKey]: { _v, filterName, tags, savedAt } }
 let _ssActiveIds = new Set(); // IDs of currently active filters (OR union logic)
 let _ssBusy      = false;     // debounce — prevent double-submit
+
+// UX-C-30 (17 Dec 2026): AI search can be cancelled, times out and skips the network offline.
+// Before: neither the spell check nor the Gemini call had a timeout or AbortController, so a
+// slow network left the sheet on "Checking spelling…" / "AI is refining…" indefinitely.
+const _SS_SPELL_TIMEOUT_MS = 3000;    // spell check is optional: give up quietly after 3 s
+const _SS_AI_TIMEOUT_MS    = 12000;   // Gemini: after 12 s keep the quick matches and say so
+let _ssSpellAbort = null, _ssP2Abort = null;
+let _ssCancelRequested = false;
+var _ssP2Outcome = null;              // 'ok' | 'offline' | 'cancelled' | 'timeout' | 'error' (read by filter_v6.js)
+function _ssCancelAI() {
+    _ssCancelRequested = true;
+    try { if (_ssSpellAbort) _ssSpellAbort.abort(); } catch (e) {}
+    try { if (_ssP2Abort) { _ssP2Abort._s2gCancelled = true; _ssP2Abort.abort(); } } catch (e) {}
+}
+window._ssCancelAI = _ssCancelAI;
 let _ssChipState = null;      // session-only chip refinement state (not persisted)
 // _ssChipState shape:
 // { filterId, allTags: [{tag,confidence}], activeTags: Set<string>,
@@ -660,6 +675,10 @@ const _SS_LT_APPLY_ISSUE_TYPES = new Set([
  */
 async function _ssSpellCorrect(text) {
     if (!text || text.length > 2048) return null;
+    if (navigator.onLine === false || _ssCancelRequested) return null;   // UX-C-30
+    const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    _ssSpellAbort = ctrl;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, _SS_SPELL_TIMEOUT_MS) : null;
     try {
         const body = new URLSearchParams();
         body.append('text', text);
@@ -672,6 +691,7 @@ async function _ssSpellCorrect(text) {
             method : 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body   : body.toString(),
+            signal : ctrl ? ctrl.signal : undefined,
         });
         if (!resp.ok) return null;
 
@@ -699,9 +719,12 @@ async function _ssSpellCorrect(text) {
         return corrected !== text ? corrected : null;
 
     } catch (e) {
-        // Network error, rate-limit, parse failure — degrade silently
+        // Network error, rate-limit, parse failure, 3 s timeout — degrade silently
         console.warn('[SmartSearch] LanguageTool unavailable:', e.message);
         return null;
+    } finally {
+        if (timer) clearTimeout(timer);
+        if (_ssSpellAbort === ctrl) _ssSpellAbort = null;
     }
 }
 
@@ -716,6 +739,13 @@ async function _ssSpellCorrect(text) {
  * Throws on any failure so the caller can fall back gracefully.
  */
 async function _ssPhase2AI(rawQuery, filterId, normKey) {
+    // UX-C-30: no request when offline or cancelled; 12 s timeout otherwise
+    _ssP2Outcome = null;
+    if (_ssCancelRequested) { _ssP2Outcome = 'cancelled'; _ssSetAiBadge('local'); return; }
+    if (navigator.onLine === false) { _ssP2Outcome = 'offline'; _ssSetAiBadge('local'); return; }
+    const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    _ssP2Abort = ctrl;
+    const timer = ctrl ? setTimeout(() => { ctrl._s2gTimedOut = true; try { ctrl.abort(); } catch (e) {} }, _SS_AI_TIMEOUT_MS) : null;
     try {
         const resp = await fetch(API_URL, {
             method : 'POST',
@@ -723,6 +753,7 @@ async function _ssPhase2AI(rawQuery, filterId, normKey) {
             // No Content-Type header — avoids CORS preflight that GAS fails silently.
             // GAS reads body via e.postData.contents regardless of content-type.
             body   : JSON.stringify({ action: 'smart_search_process', input: rawQuery }),
+            signal : ctrl ? ctrl.signal : undefined,
         });
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
 
@@ -798,9 +829,14 @@ async function _ssPhase2AI(rawQuery, filterId, normKey) {
         if (typeof updateHeaderBadgeHUDCounters  === 'function') updateHeaderBadgeHUDCounters();
         if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap();
 
+        _ssP2Outcome = 'ok';
     } catch (err) {
         console.error('[SmartSearch P2] AI failed:', err.message);
+        _ssP2Outcome = (ctrl && ctrl._s2gCancelled) ? 'cancelled' : (ctrl && ctrl._s2gTimedOut) ? 'timeout' : 'error';
         _ssSetAiBadge('local');
+    } finally {
+        if (timer) clearTimeout(timer);
+        if (_ssP2Abort === ctrl) _ssP2Abort = null;
     }
 }
 
@@ -816,6 +852,7 @@ async function submitSmartSearch() {
     if (!rawQuery || _ssBusy) return;
 
     _ssBusy = true;
+    _ssCancelRequested = false;   // UX-C-30: a new search clears an earlier Cancel
     _ssSendBtnState('loading');
 
     try {

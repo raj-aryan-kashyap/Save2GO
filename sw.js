@@ -10,7 +10,7 @@
 //  • Static assets from CDNs       → Cache-first (Leaflet, FA, Tailwind)
 // ================================================================
 
-const CACHE_VERSION  = 'save2go-v5-r37';
+const CACHE_VERSION  = 'save2go-v5-r39';
 const SHELL_CACHE    = CACHE_VERSION + '-shell';
 const CDN_CACHE      = CACHE_VERSION + '-cdn';
 
@@ -35,6 +35,7 @@ const SHELL_ASSETS = [
     './itin_tab_v6.js',
     './spots_v6.js',
     './trip_form_v6.js',
+    './back_v6.js',
     './manifest.json',
     './style.css',
     './favicon.png',

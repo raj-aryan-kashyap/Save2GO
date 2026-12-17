@@ -273,7 +273,7 @@
         const label = q.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ').slice(0, 22);
         if (!ids.length) {
             kwResult = { error: `No spots match “${label}”. Try a shorter or different word.` };
-            if (opts.fromHeader) snack(`No spots match “${label}”`);
+            if (opts.fromHeader && !opts.quiet) snack(`No spots match “${label}”`);
             render();
             return 0;
         }
@@ -292,9 +292,11 @@
     }
 
     // ── Search: AI ──────────────────────────────────────────────────────────
+    let lastAiQuery = '';
     async function aiSearch(raw) {
         const q = String(raw || '').trim();
         if (!q || busy || !has('submitSmartSearch')) return;
+        lastAiQuery = q;
         const hidden = $('aiAssistFilterInput'); if (!hidden) return;
         busy = true; lastCorrected = null; aiStatus = { state: 'spell' }; render();
         hidden.value = q;
@@ -410,9 +412,20 @@
     }
 
     // Public entry for the header search bar
+    // UX-C-01 (17 Dec 2026): report what happened so the header keeps the typed text unless
+    // the search worked. Before: returned a count (keyword) or nothing (AI) and the header
+    // always cleared the field, even for 0 matches, a 1-letter query or a busy AI search.
     window.v6FilterSearch = function (q, mode) {
-        if (mode === 'keyword') return keywordSearch(q, { fromHeader: true });
-        setMode('ai'); open(); const i = $('v6FInput'); if (i) i.value = q; aiSearch(q);
+        const text = String(q || '').trim();
+        const letters = text.replace(/[^\p{L}\p{N}]+/gu, '');
+        if (mode === 'keyword') {
+            if (letters.length < 2) return { status: 'short' };
+            const n = keywordSearch(text, { fromHeader: true, quiet: true });
+            return n > 0 ? { status: 'ok', count: n } : { status: 'none' };
+        }
+        if (busy) return { status: 'busy' };
+        setMode('ai'); open(); const i = $('v6FInput'); if (i) i.value = text; aiSearch(text);
+        return { status: 'ok' };
     };
 
     // ════════════════════════════════════════════════════════════════════
@@ -460,11 +473,19 @@
                        : s === 'p2' ? `AI refined · saved as “${esc(aiStatus.name)}”`
                        : s === 'refine' ? `Refining “${esc(aiStatus.name)}”`
                        : s === 'local' ? 'AI is unavailable right now · showing quick matches'
+                       : s === 'offline' ? 'You\'re offline · showing quick matches from your saved spots'
+                       : s === 'cancelled' ? 'Stopped · showing quick matches'
+                       : s === 'timeout' ? 'AI took too long · showing quick matches'
                        : s === 'zero' ? 'No spots match that. Try fewer or different words.'
                        : s === 'error' ? 'Search failed. Check your connection and try again.' : '';
-            const tone = (s === 'zero' || s === 'error' || s === 'local') ? 'is-warn' : (s === 'spell' || s === 'p1') ? 'is-busy' : 'is-ok';
-            if (text) h += `<div class="v6-fmsg ${tone}"><span class="v6-fdot"></span><span>${text}` +
-                (aiStatus.corrected ? `<br><span class="v6-fsubtle">Spelling corrected · searched for “${esc(aiStatus.corrected)}”</span>` : '') + `</span></div>`;
+            const tone = (s === 'zero' || s === 'error' || s === 'local' || s === 'offline' || s === 'cancelled' || s === 'timeout') ? 'is-warn' : (s === 'spell' || s === 'p1') ? 'is-busy' : 'is-ok';
+            // UX-C-30: a way out while AI works, and a way back in when it didn't
+            const canRetry = lastAiQuery && (s === 'local' || s === 'cancelled' || s === 'timeout' || s === 'error' || (s === 'offline' && navigator.onLine !== false));
+            const act = (s === 'spell' || s === 'p1')
+                ? `<button type="button" class="v6-fmsg-act" data-act="cancelai">Cancel</button>`
+                : canRetry ? `<button type="button" class="v6-fmsg-act" data-act="retryai">Try AI again</button>` : '';
+            if (text) h += `<div class="v6-fmsg ${tone}" role="status" aria-live="polite"><span class="v6-fdot"></span><span class="v6-fmsg-text">${text}` +
+                (aiStatus.corrected ? `<br><span class="v6-fsubtle">Spelling corrected · searched for “${esc(aiStatus.corrected)}”</span>` : '') + `</span>${act}</div>`;
         }
         if (!cs || !Array.isArray(cs.allTags) || !cs.allTags.length) return h;
         const counts = tagCounts(cs, scopeRowIds());
@@ -682,8 +703,9 @@
             const cs = G.chip();
             if (f && cs && cs.filterId === filterId) {
                 const corrected = aiStatus && aiStatus.corrected;
+                const outcome = window._ssP2Outcome;   // UX-C-30: say why AI didn't refine
                 if (f.source === 'ai') { applyDefaultTags(); aiStatus = { state: 'p2', name: f.name, corrected }; }
-                else aiStatus = { state: 'local', name: f.name, corrected };
+                else aiStatus = { state: (outcome === 'offline' || outcome === 'cancelled' || outcome === 'timeout') ? outcome : 'local', name: f.name, corrected };
                 checkAiZero();
                 refreshData();
             }
@@ -708,6 +730,8 @@
         else if (a === 'cat') toggleCat(v);
         else if (a === 'clearcats') clearCats();
         else if (a === 'morecats') { showAllCats = !showAllCats; render(); }
+        else if (a === 'cancelai') { if (typeof window._ssCancelAI === 'function') window._ssCancelAI(); if (aiStatus && aiStatus.state === 'spell') { aiStatus = { state: 'cancelled', name: '' }; } render(); }
+        else if (a === 'retryai') { if (lastAiQuery) { const i = $('v6FInput'); if (i) i.value = lastAiQuery; aiSearch(lastAiQuery); } }
         else if (a === 'clearday') clearDay();
         else if (a === 'view') { view = v; render(); const bd = $('v6FBody'); if (bd) bd.scrollTop = 0; }
         else if (a === 'day') chooseDay(b.dataset.itin, parseInt(b.dataset.day, 10));

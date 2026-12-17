@@ -193,13 +193,43 @@
             return { it, day, idx: f.dayIndex };
         } catch (_) { return null; }
     }
+    // UX-E-17 (17 Dec 2026): an empty library has three honest states instead of an endless spinner.
+    // Before: no spots → "Loading your spots…" spinner forever, even when the server said "none"
+    // or the load had failed. Now: loading (max 10 s) → "No saved spots yet" + actions, or
+    // "Couldn't load your spots" + Retry.
+    let emptyTimer = null;
+    function emptyLibrary() {
+        const sync = window.s2gSpotsSync || { state: 'loading', at: Date.now() };
+        const waited = Date.now() - (sync.at || Date.now());
+        if (emptyTimer) { clearTimeout(emptyTimer); emptyTimer = null; }
+        if (sync.state === 'loading' && waited < 10000) {
+            emptyTimer = setTimeout(() => { emptyTimer = null; if (!spotsAll().length) render(); }, 10000 - waited + 50);
+            return `<div class="v6-empty-card" role="status" aria-live="polite" aria-busy="true">
+                <div class="v6-skel-rows" aria-hidden="true"><div></div><div></div><div></div></div>
+                <div class="v6-row-sub">Loading your spots…</div></div>`;
+        }
+        if (sync.state === 'ok') {
+            return `<div class="v6-empty-card v6-empty-first" role="status">
+                <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                <div class="v6-row-title">No saved spots yet</div>
+                <div class="v6-row-sub">Save places you want to visit. They show up here and on the map, ready to plan into days.</div>
+                <button class="v6-btn v6-btn-primary" data-act="addspot"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a spot</button>
+                <button class="v6-btn v6-btn-ghost" data-act="aiadd"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Paste a link or note</button></div>`;
+        }
+        const slow = sync.state === 'loading';
+        return `<div class="v6-empty-card" role="alert">
+            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+            <div class="v6-row-title">${slow ? 'This is taking longer than usual' : 'Couldn\u2019t load your spots'}</div>
+            <div class="v6-row-sub">${navigator.onLine === false ? 'You\u2019re offline. Connect to the internet and try again.' : 'Check your connection and try again.'}</div>
+            <button class="v6-btn v6-btn-primary" data-act="retryload"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Try again</button></div>`;
+    }
     function render() {
         const box = $('gesture-touch-container'); if (!box) return;
         const keep = box.scrollTop;
         box.querySelectorAll('.dynamic-card-node, .dynamic-tailpiece-node, .dynamic-empty-node, .dynamic-spacer-node, .v6-sl').forEach(el => el.remove());
         const wrap = document.createElement('div'); wrap.className = 'v6-sl'; box.appendChild(wrap);
 
-        if (!spotsAll().length) { wrap.innerHTML = `<div class="v6-empty-card"><i class="fa-solid fa-spinner v6-spin"></i><div class="v6-row-sub">Loading your spots…</div></div>`; paintHead([], [], null); return; }
+        if (!spotsAll().length) { wrap.innerHTML = emptyLibrary(); paintHead([], [], null); bind(wrap); return; }
         const rows = has('getFilteredDatasetRows') ? getFilteredDatasetRows() : spotsAll();
         const near = nearSet(rows);
         const dc = dayContext();
@@ -295,6 +325,9 @@
             if (a === 'allstars') { if (has('setPriorityFilterState')) setPriorityFilterState(false); else { try { showStarredOnly = false; } catch (_) {} } return render(); }
             if (a === 'toarea') { sortMode = 'area'; localStorage.setItem(LS_SORT, sortMode); render(); const bx = $('gesture-touch-container'); if (bx) bx.scrollTop = 0; return; }
             if (a === 'clearall') { if (has('v6ClearAllFilters')) v6ClearAllFilters(); else { try { checkedCitiesStateArray = []; checkedFilterStateArray = []; showStarredOnly = false; } catch (_) {} if (has('commitFilterChanges')) commitFilterChanges(); } return render(); }
+            if (a === 'addspot') { if (has('toggleQuickAddModal')) toggleQuickAddModal(true); return; }          // UX-E-17
+            if (a === 'aiadd') { if (has('openAIAssistNotepad')) openAIAssistNotepad(); return; }
+            if (a === 'retryload') { window.s2gSpotsSync = { state: 'loading', at: Date.now() }; render(); if (has('syncData')) syncData(true); return; }
             if (a === 'dayoff') { if (has('v6ClearItineraryDay')) v6ClearItineraryDay(); else if (has('clearItineraryFilter')) clearItineraryFilter(); return render(); }
             const id = b.closest('.v6-sl-row') && b.closest('.v6-sl-row').dataset.id;
             const s = spotsAll().find(x => String(x.rowid) === String(id)); if (!s) return;

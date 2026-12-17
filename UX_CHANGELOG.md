@@ -1,0 +1,367 @@
+# Save2Go — UX changelog (before → after)
+
+Each entry records one shipped UX change: why it was picked, how it was before (with measurements and screenshots), what changed in the code, how it is now, and how it was tested. Backlog items keep their IDs from `UX_BACKLOG.md`, where they are marked ☑ (done) or ◐ (part done) with a **Status** line. Screenshots are in `ux-changes/<date>/`.
+
+How to add an entry: copy the structure below. Capture the "before" evidence **before** touching code. Use the same scan for before and after (method at the end of this file), and bump the service worker version.
+
+---
+
+## 2026-12-17 · Batch 2: next five high-impact fixes
+
+**Release:** service worker `save2go-v5-r38` → `save2go-v5-r39`. Files changed: `index.html`, `style.css`, `ui_v6.js`, `filter_v6.js`, `smart_search.js`, `spots_v6.js`, `aap.js`, `sw.js`. Screenshots are in `ux-changes/2026-12-17b/`. Change numbers continue from batch 1.
+
+### Why these five
+
+They are the next items by the same rule as batch 1: reach × severity ÷ effort, with low regression risk. All five are High in the backlog.
+
+| # | Change | Backlog items | Reach | Why now |
+|---|---|---|---|---|
+| 4 | Pinch-zoom allowed, 16 px inputs on iOS | UX-0-03 + UX-A-19 (part of UX-E-06, UX-C-22, UX-D-17) | Every person who needs larger text; every text field on iPhone | Accessibility floor: the viewport blocked zoom. The two have to ship together, or iOS zooms on every field focus. |
+| 5 | Search keeps what you typed | UX-C-01 (register C-02, C-05) | Every header search with no result, a 1-letter query or a busy AI | Lost input is the most common search frustration. Smallest fix with the biggest daily payoff. |
+| 6 | AI search: Cancel, timeout, offline | UX-C-30 | Every AI search on a slow or no connection | The same "stuck with no way out" class as batch 1's AI Assist fix, on the app's main search. |
+| 7 | Honest empty Saved Spots | UX-E-17 (register E-4) | Every new user, and anyone whose first load fails | First run is the worst touchpoint (Jobs review). An endless spinner is a dead end. |
+| 8 | Honest log out | UX-A-06 (register A-18) | Anyone logging out with unsynced trip edits | The only remaining silent **data-loss** path in the shell. |
+
+Deferred again: UX-D-01 (large rebuild), UX-E-01 (needs backend responses; writes are `no-cors`), UX-E-28 (needs new backend actions).
+
+---
+
+### Change 4 · Pinch-zoom allowed, 16 px inputs on iOS (UX-0-03, UX-A-19)
+
+| | Before | After |
+|---|---|---|
+| Viewport (`index.html:5`) | `width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no` | `width=device-width, initial-scale=1.0` |
+| Page zoom | Blocked where the browser honours it (some Android browsers) | Allowed everywhere; the map keeps Leaflet's own pinch (`touch-action: none` on the map container) |
+| Text fields on iPhone | 13–15 px, so iOS would zoom on focus once zoom was allowed | 16 px on iOS only (`@supports (-webkit-touch-callout: none)`); other platforms unchanged |
+| Double tap on a button or chip | Could zoom the page once zoom was allowed | `touch-action: manipulation` on buttons, links, labels, selects and chips, so no double-tap zoom and no 300 ms delay |
+
+**To check on a device:** on Android Chrome, pinch on Saved Spots or Itinerary zooms the page. On iPhone, tapping into the search field, the trip form or the currency amount does **not** zoom.
+
+---
+
+### Change 5 · Search keeps what you typed (UX-C-01)
+
+**Before:** the header always cleared the field after Enter, whatever happened. Typing "zzzz" left an empty field and a 5-second snackbar, "No spots match “Zzzz”". A 1-letter query showed nothing at all (the message went to the closed filter sheet). A second Enter during an AI search cleared the field silently.
+
+![before](ux-changes/2026-12-17b/c01-before-query-cleared.png)
+
+**What changed**
+- `filter_v6.js`: `v6FilterSearch` returns `{status: 'ok' | 'none' | 'short' | 'busy'}`.
+- `ui_v6.js`:
+  - `submitSearch` clears the field only on `ok`.
+  - For any other status it keeps the text, selects it, outlines the field in amber, and shows an inline `role="status"` message under the search bar.
+  - The message hides when you edit the text, switch tab, dismiss it or search again.
+  - An Enter that confirms a Japanese or Chinese keyboard candidate (`isComposing`) no longer submits.
+- `style.css`: the `.v6-search-msg` style.
+
+| Case | Before | After |
+|---|---|---|
+| No match ("skyline tapas") | Field emptied; 5 s snackbar | Text kept and selected; "No spots match “skyline tapas”." with a **Try AI search** button |
+| 1 letter ("a") | Field emptied; no feedback | Text kept; "Type at least 2 letters." |
+| AI still busy | Field emptied silently | Text kept; "Still working on your last AI search. Try again in a moment." |
+| Match ("louvre") | Field cleared, chip added | Unchanged |
+| IME candidate Enter | Submitted half a query | Ignored until the composition ends |
+
+![after](ux-changes/2026-12-17b/c01-after-query-kept-inline-message.png)
+
+---
+
+### Change 6 · AI search: Cancel, timeout, offline (UX-C-30)
+
+**Before:** neither the spell check (LanguageTool) nor the AI call (Gemini via Apps Script) had a timeout or a way to stop. With a hung connection the sheet still said "Checking spelling and finding matches…" after 15 s, with a spinner on the disabled submit button and no Cancel.
+
+![before](ux-changes/2026-12-17b/c30-before-ai-stuck-15s.png)
+
+**What changed**
+- `smart_search.js`:
+  - The spell check has an `AbortController` and gives up quietly after **3 s**. The AI call stops after **12 s** and keeps the quick matches.
+  - `window._ssCancelAI()` stops both calls.
+  - Offline, no request is made.
+  - `_ssP2Outcome` records why AI didn't refine: offline, cancelled, timeout or error.
+- `filter_v6.js`:
+  - The status line is now `role="status"` with an action button: **Cancel** while working, **Try AI again** after a cancel, timeout or error.
+  - New honest states: "You're offline · showing quick matches from your saved spots", "Stopped · showing quick matches", "AI took too long · showing quick matches".
+- `style.css`: the `.v6-fmsg-act` style.
+
+| Scenario (tested) | Before | After |
+|---|---|---|
+| Hung connection | Stuck on "Checking spelling…" with no exit | Cancel from the first second. Quick matches after about 3 s. "AI took too long" plus **Try AI again** at about 15 s. |
+| Tap Cancel while AI refines | Not possible | "Stopped · showing quick matches" within 0.6 s |
+| Tap Cancel during the spell check | Not possible | Same result; the AI call never starts |
+| Offline | Spinner, then "AI is unavailable" after the requests fail | Quick matches at once, plus "You're offline · showing quick matches from your saved spots"; no network request |
+| Try AI again | — | Runs the same query again |
+| AI answers normally | "AI refined · saved as …" | Unchanged |
+
+| While AI refines | After a timeout |
+|---|---|
+| ![cancel](ux-changes/2026-12-17b/c30-after-cancel-while-refining.png) | ![timeout](ux-changes/2026-12-17b/c30-after-timeout-try-again.png) |
+
+---
+
+### Change 7 · Honest empty Saved Spots (UX-E-17)
+
+**Before:** with no spots, the tab showed "Loading your spots…" with a spinner **forever**: for a new user, when the server returned an empty list, and when the load failed. The real empty message in the code could never appear.
+
+![before](ux-changes/2026-12-17b/e17-before-endless-spinner.png)
+
+**What changed**
+- `aap.js` `syncData`: records `window.s2gSpotsSync` as `loading`, `ok` or `failed`, and redraws the list when a load ends with no spots.
+- `spots_v6.js`: a new `emptyLibrary()` with three states:
+  - **Loading:** 3 skeleton rows, `aria-busy`, at most 10 s. After that: "This is taking longer than usual" with Try again.
+  - **First run:** "No saved spots yet", a one-line purpose, **Add a spot** (opens the add form) and **Paste a link or note** (opens AI Assist).
+  - **Failed:** "Couldn't load your spots", the reason (offline or connection), and **Try again** (runs a real sync).
+- `style.css`: skeleton and empty-state styles, with a reduced-motion rule.
+
+| Case | Before | After |
+|---|---|---|
+| Server returns no spots | Endless spinner | First-run state with 2 actions, each 44 px tall |
+| Load failed | Endless spinner | "Couldn't load your spots" + Try again; tested: Try again reloaded 683 spots |
+| Load still running after 10 s | Endless spinner | "This is taking longer than usual" + Try again |
+
+| First run | Failed |
+|---|---|
+| ![first run](ux-changes/2026-12-17b/e17-after-first-run-empty-state.png) | ![failed](ux-changes/2026-12-17b/e17-after-failed-try-again.png) |
+
+---
+
+### Change 8 · Honest log out (UX-A-06)
+
+**Before:** everyone saw the same dialog, "Log out? Offline data on this device will be cleared. Your spots stay safe in the cloud.", even with 2 trip edits waiting to sync. Logging out ran `localStorage.clear()`, which deleted those edits, and every other profile's queue on the phone, without saying so.
+
+![before](ux-changes/2026-12-17b/a06-before-logout-2-unsynced.png)
+
+**What changed**
+- `aap.js`:
+  - `_s2gUnsyncedTripChanges()` counts queued trip changes for this profile and for others on the phone.
+  - `clearDeviceSessionAndLogout()` picks the right dialog (table below).
+  - It also warns when an unsent AI Assist note will be removed.
+  - The logout itself is unchanged (`_s2gLogoutNow`).
+- `index.html` / `aap.js`: the settings confirm dialog gained an optional second button (`#sConfirmAltBtn`) and a custom cancel label.
+
+| Situation | Before | After |
+|---|---|---|
+| Nothing unsynced | "Offline data on this device will be cleared…" | "Log out? This clears your settings on this phone. Your spots and trips stay in the cloud." |
+| 2 of your changes unsynced, online | Same generic dialog; edits lost | "Log out with unsynced changes? 2 trip changes haven't synced yet and will be lost if you log out now." Buttons: **Sync, then log out** · **Log out anyway** · **Stay signed in** |
+| Sync, then log out | — | Sends the queue and logs out only when it is empty; otherwise you stay signed in and are told how many couldn't be sent |
+| Offline | Same generic dialog | "…You're offline, so it can't sync now. Logging out deletes it." with **Log out anyway** / **Stay signed in** |
+| Only another profile's changes | Wiped silently | Says they belong to another profile and can only sync from there |
+
+![after](ux-changes/2026-12-17b/a06-after-logout-sync-first.png)
+
+**Follow-up left open:** the skill review suggests that logging out should only forget the profile, not wipe the phone, and that "Remove data from this device" should be a separate Settings action. That needs a product decision, so it is left in UX-A-06's notes.
+
+---
+
+### Checks run for this batch
+- **Every scenario in the tables above**, run in the 390 px phone frame:
+  - Search: no match, 1 letter, match, IME.
+  - AI search: hang, cancel in both phases, 12 s timeout, offline, retry, normal success.
+  - Empty library: first-run, failed, slow and retry.
+  - Log out: none, mine, offline, others, both buttons. Logout was stubbed so nothing was wiped.
+- **Batch 1 regression check:** Back still closes the filter sheet, the tabs carry `aria-current`, and the Saved Spots and Itinerary lists render.
+- **Safety:**
+  - 0 JavaScript errors.
+  - 0 writes reached the backend (POSTs were intercepted).
+  - The browser's saved data was restored byte for byte afterwards.
+  - `node` syntax check passes on all changed scripts.
+- **Not tested on a phone yet:** iOS focus-zoom on inputs and Android pinch-zoom (change 4).
+
+### How to undo this batch
+- **Change 4:** restore the old viewport line, and delete the CSS blocks marked `UX-0-03`.
+- **Change 5:** restore `submitSearch` in `ui_v6.js` and `v6FilterSearch` in `filter_v6.js`, and delete the `UX-C-01` CSS.
+- **Change 6:** remove the `UX-C-30` blocks in `smart_search.js` and `filter_v6.js`, plus their CSS.
+- **Change 7:** remove `emptyLibrary()` and the `s2gSpotsSync` lines.
+- **Change 8:** point `clearDeviceSessionAndLogout()` back to the old single dialog.
+
+Then bump the service worker version again.
+
+---
+
+## 2026-12-17 · Batch 1: the three highest-impact fixes
+
+**Release:** service worker `save2go-v5-r37` → `save2go-v5-r38`. Files changed: `style.css`, `ui_v6.js`, `aap.js`, `index.html`, `sw.js`, plus the new `back_v6.js`.
+
+### Why these three
+
+I ranked the backlog by **reach** (how many people and screens it touches) × **severity** (after the skill review) ÷ **effort**, and preferred fixes with low regression risk.
+
+| Rank | Change | Backlog items | Reach | Severity | Effort | Why it is in the top 3 |
+|---|---|---|---|---|---|---|
+| 1 | Readable text and tabs | UX-0-01, UX-0-02, UX-A-10 (plus parts of UX-E-13, UX-F-05, UX-B-18) | Every screen, every user, every session | High ×3 | S | The biggest measured failure in the app: grey meta text and white-on-violet failed contrast everywhere, and the inactive tab labels were 1.87:1. One token change fixes most of it. |
+| 2 | AI Assist always has a way out | UX-E-02 | Every AI Assist use on a slow or failed network | **Critical** (the only Critical that is quick to fix) | M | A hung request locked the whole app with no exit until it was force-quit. Nielsen severity 4. |
+| 3 | Phone Back closes the top layer | UX-F-33 (+ the Back part of UX-A-17) | Every sheet, dialog and trip on Android and in browser tabs | High | M | Back left the app from anywhere and lost the user's place. It touches every flow. |
+
+Considered and deferred: UX-D-01 (Critical, but a large rebuild of the stargazing cards), UX-E-01 (honest write status, which needs backend changes because writes are `no-cors`), and UX-0-03 (zoom, which needs every input at 16 px first, or iOS will zoom on focus).
+
+---
+
+### Change 1 · Readable text and tabs (UX-0-01, UX-0-02, UX-A-10)
+
+**Before**
+
+| Measure (390 px phone frame, real data) | Before |
+|---|---|
+| Low-contrast text nodes, Saved Spots | **24** of 48 (row meta `#6f788b` at 12–12.5 px = 3.85–4.31:1) |
+| Low-contrast text nodes, Itinerary list | **10** of 24 ("New trip" white on `#8b7cf6` = 3.33:1; past-trip meta 2.86:1 because of `opacity .78`) |
+| Low-contrast text nodes, Map | **3** of 12 |
+| Inactive tab labels | **1.87:1**: `text-slate-500` *and* Tailwind `opacity-50` (the v1 scan reported 3.87:1 because it missed the opacity) |
+| Tab hit areas | Map **23×42 px**, Saved Spots 67×42, Itinerary 45×42 (content-sized buttons) |
+| Selected tab exposed to screen readers | No (colour only) |
+| Avatar badge "9+" | white on `#d4537e` = 3.93:1 |
+
+| Map | Saved Spots | Itinerary |
+|---|---|---|
+| ![before map](ux-changes/2026-12-17/fix1-before-map.png) | ![before spots](ux-changes/2026-12-17/fix1-before-spots.png) | ![before itinerary](ux-changes/2026-12-17/fix1-before-itinerary.png) |
+
+**What changed**
+
+- `style.css` tokens (around line 1633):
+  - `--v6-text-3` is now `#8c95a8` (was `#6f788b`).
+  - New `--v6-accent-fill: #6d5ae6` and `--v6-accent-fill-press: #5b49d1`.
+  - All 29 `background: var(--v6-accent)` fills now use `--v6-accent-fill`. `--v6-accent` stays for icons, rings and accent text, where it passes.
+- `style.css`, legacy greys: `.text-slate-500, .text-slate-600, .text-slate-700` now render as `--v6-text-3` (end of file).
+- `style.css`, dimming by opacity removed. Each row keeps a non-colour cue instead:
+  - Past trips: `.v6-trip.is-past` was `.78`; the "Ended" pill and the section heading mark them.
+  - Done stops: `.v6-stop.is-done` was `.6`; they keep the check and the line-through.
+  - Visited spots: `.v6-sl-row.is-done` was `.55`; the name is now line-through in `--v6-text-2`.
+  - Done tasks: `.v6-task-row.is-done` was `.5`; the name is now in `--v6-text-2`.
+- `style.css`, bottom tabs:
+  - Each tab is `flex: 1` and at least 49 px tall.
+  - Inactive tabs use `--v6-text-3` at full opacity.
+  - The active tab uses `#a89cf8`, weight 600 and a 3 px top bar, and gets a `:focus-visible` ring.
+- `style.css`, avatar badge: now `#c4406c`.
+- `ui_v6.js` `syncBodyTab()`: sets `aria-current="page"` on the selected tab.
+
+**After**
+
+| Measure | Before | After |
+|---|---|---|
+| Low-contrast text, Saved Spots | 24 | **0** |
+| Low-contrast text, Itinerary list | 10 | **0** |
+| Low-contrast text, Map | 3 | **0** |
+| Low-contrast text, trip detail · currency · filter sheet · account menu | — | **0 · 0 · 0 · 0** |
+| Weather sheet | — | 3 flagged, all the intentionally transparent "0 %" rain labels (`text-transparent`, see UX-D-28), so not visible text |
+| Trip form calendar | — | 16 flagged, all *disabled* past days (`.v6-cal-d:disabled`), which WCAG 1.4.3 exempts |
+| Inactive tab labels | 1.87:1 | **6.12:1** |
+| Active tab label | 5.53:1 (colour only) | **7.69:1** + weight + top bar + `aria-current` |
+| Tab hit areas | 23–67 × 42 px | **125 × 75 px** each |
+| White on filled violet ("New trip", primary buttons, counts, day-pin labels) | 3.33:1 | **4.93:1** |
+| Avatar badge | 3.93:1 | **4.89:1** |
+| Row meta text (e.g. "Landmark · 10:00–18:00") | 3.85:1 | **5.67:1** on the surface, 5.89:1 on sheets |
+
+| Map | Saved Spots | Itinerary |
+|---|---|---|
+| ![after map](ux-changes/2026-12-17/fix1-after-map.png) | ![after spots](ux-changes/2026-12-17/fix1-after-spots.png) | ![after itinerary](ux-changes/2026-12-17/fix1-after-itinerary.png) |
+
+**Follow-ups left open**
+- Chips still sit on `#283044`, where `#8c95a8` measures 4.37:1. Chip labels use `--v6-text-2` today, so they pass. Moving chips to surface 3 is in the "Design token proposal" section of the backlog.
+- The legacy greys inside JavaScript inline styles (for example `color:#475569` in the AI Assist step labels) are not covered by the class override. They are covered later by UX-0-04 and UX-E-22.
+
+---
+
+### Change 2 · AI Assist always has a way out (UX-E-02)
+
+**Before**
+- During processing the × was hidden, a tap on the backdrop and Escape were ignored, and the request had **no timeout and no Cancel**.
+- Measured: after 25 s on a hung request the panel showed 0 buttons, and backdrop tap + Escape left it open. The only way out was force-quitting the app.
+- Copy: "Sending to AI..." with the sub-line "Gemini is analysing your travel data" in 11 px `slate-500`.
+
+![before: no way out](ux-changes/2026-12-17/fix2-before-ai-progress-no-exit.png)
+
+**What changed**
+- `index.html`: a **Cancel** button (`#aiAssistCancelBtn`, 44 px tall) on the progress panel. The progress title is now `role="status"` with `aria-live="polite"`.
+- `aap.js` (AI Assist section):
+  - `_aiAssistArm()` gives each request an `AbortController` plus two timers. At **20 s** the sub-line changes to "Still working. This can take up to a minute." At **60 s** the request stops and the panel shows "This is taking too long", with Retry.
+  - `_aiAssistCancel()` aborts the request, returns to the form with the text kept, and shows "Stopped. Your text is still here."
+  - An offline check runs before sending: "You're offline. Your text is saved here; try again when you're connected."
+  - Late responses from a cancelled request are ignored.
+  - Cancel is hidden during the Step 3 save, because stopping a write halfway would leave its result unknown. The 60 s timeout is the way out there, and it says "It may still have been saved. Check Saved Spots before you try again, so it isn't added twice."
+  - Copy: "Reading your text…" with "This usually takes a few seconds."
+- `style.css`: the `.v6-ai-cancel` style. The sub-line is now 13 px in `--v6-text-2`.
+
+**After**
+
+| Scenario (tested in the phone frame) | Before | After |
+|---|---|---|
+| Hung request, first second | No controls | "Reading your text…" with Cancel visible within 0.8 s |
+| Hung request at 20 s | Same, silent | "Still working. This can take up to a minute." |
+| Tap Cancel | Not possible | Back to the form, text kept, "Stopped. Your text is still here." |
+| Phone Back while processing | Left the app | Same as Cancel (via `back_v6.js`) |
+| Hung request at 60 s | Stuck forever | Stops; "This is taking too long" with Retry and Close |
+| Submit while offline | Spinner, then a network error | No request; inline "You're offline…" message |
+| Normal success | "Spot added!" | Unchanged ("Spot added!"; Cancel hidden, × back) |
+
+| Working, Cancel visible | At 20 s | After Cancel |
+|---|---|---|
+| ![after progress](ux-changes/2026-12-17/fix2-after-progress-with-cancel.png) | ![after 20 s](ux-changes/2026-12-17/fix2-after-20s-reassurance.png) | ![after cancel](ux-changes/2026-12-17/fix2-after-cancelled-text-kept.png) |
+
+**Follow-ups left open:** a review step before AI results are saved (UX-E-03), and plain-language error copy for server errors (UX-E-04).
+
+---
+
+### Change 3 · Phone Back closes the top layer (UX-F-33, the Back part of UX-A-17)
+
+**Before**
+- There was no `pushState` or `popstate` anywhere in the code, and opening a sheet did not add a history entry (measured: `history.length` stayed at 2 after opening the filter sheet).
+- So Android Back, or the browser back button, **left Save2Go** from any sheet, dialog, open trip or tab.
+
+**What changed:** a new file, `back_v6.js`, loaded last (`index.html`) and cached by the service worker (`sw.js`).
+- While anything "back-able" is on screen, it keeps exactly one guard entry in history.
+- Back closes, in order:
+  1. The top-most open layer: dialogs, V6 sheets, legacy drawers and modals, the spot card, the account menu or the "+" menu, chosen by z-index. Each layer is closed through its own close function or button, so its own rules still apply (the trip form's unsaved-changes check, AI Assist Cancel).
+  2. The open trip, back to the trips list.
+  3. The Saved Spots or Itinerary tab, back to Map.
+- With nothing open on Map, the guard is released and the next Back leaves the app.
+- Layers closed with their own controls release the guard automatically.
+- Blocking loaders consume Back and do nothing.
+- iOS home-screen apps have no Back gesture, so nothing changes there.
+
+**After (test log, phone frame, `history.back()`)**
+
+| Start state | Back 1 | Back 2 | Back 3 | Back 4 |
+|---|---|---|---|---|
+| Filter sheet open | Sheet closes, app stays | — | — | — |
+| Itinerary → trip → stop sheet → alert on top | Alert closes | Stop sheet closes | Trip closes (list) | Tab → Map, guard released |
+| Weather sheet / currency sheet / account menu / "+" menu | Each closes; nothing else changes | — | — | — |
+| Saved Spots tab | → Map | (next Back would leave the app) | — | — |
+| New trip form | Form closes (via its own close) | — | — | — |
+| AI Assist while processing | Cancel (text kept) | — | — | — |
+| Weather sheet closed with its × | Guard released at once (no extra history entry left behind) | — | — | — |
+
+---
+
+### Checks run for this batch
+
+- **Contrast and target scans** on Map, Saved Spots, Itinerary list, trip detail, Weather, Currency, the filter sheet, the trip form and the account menu (method below).
+- **Interaction tests:**
+  - AI Assist: hang, 20 s, Cancel, phone Back, 60 s timeout, offline and success.
+  - Back: every layer in the table above, plus closing layers with their own controls.
+- **Safety:**
+  - No JavaScript errors during the test run.
+  - Writes to the backend were blocked during tests: 0 attempted.
+  - The browser's saved data was snapshotted before testing and restored afterwards, byte for byte.
+  - `node` syntax check passes on `aap.js` and `back_v6.js`.
+- **Not tested on a physical phone yet.** On an Android phone, check: Back from a sheet, from a trip, and from the Map with nothing open (that last one should leave). On an iPhone, check that the tab bar looks right with the home indicator.
+
+### How to undo this batch
+Revert the commit, or restore these specific lines:
+- `--v6-text-3` back to `#6f788b`.
+- Remove the `--v6-accent-fill` lines and rename the 29 fills back to `--v6-accent`.
+- Delete the two new CSS blocks marked `UX-A-10` and `UX-0-01 (17 Dec 2026)`.
+- Delete the `<script src="back_v6.js">` line and its `sw.js` entry.
+- Remove the `UX-E-02` blocks in `aap.js` and `index.html`.
+
+Then bump the service worker version again.
+
+---
+
+## Scan method (use the same one for every entry)
+
+- **Setup:** serve the folder on localhost and render `index.html` in a 390×780 iframe. Intercept `POST` requests so nothing is written to the backend, and snapshot and restore the browser's saved data.
+- **Contrast:**
+  - For every visible, hit-testable text node, compute the WCAG contrast of its colour against the nearest opaque background.
+  - Include the opacity of the element and its ancestors.
+  - Text passes at **4.5:1**, or at **3:1** for text ≥ 24 px, or bold text ≥ 18.66 px.
+- **Targets:** take each control's `getBoundingClientRect()`. The target is **44 px** (28 px is the absolute minimum).
+- **Exemptions:** disabled controls and intentionally transparent text are excluded, and are listed in the entry.
+- **Screenshots:** the phone frame, captured before and after in the same state.
