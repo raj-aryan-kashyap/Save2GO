@@ -1,82 +1,732 @@
-# Save2Go — UI/UX improvement backlog (Apple HIG review)
+# Save2Go — UI/UX improvement backlog (10-skill review)
 
-Companion to `USER_FLOWS.md`. That file says **what the app does**; this file says **what to improve in the UI/UX, why, and how to check it is done**. Every item is tied back to a flow section and, where one exists, an issue ID from the `USER_FLOWS.md` issue register (§3).
+Companion to `USER_FLOWS.md`. That file says **what the app does**; this file says **what to improve in the UI/UX, why, how to build it and how to check it is done**. Every item is tied back to a flow section and, where one exists, an issue ID from the `USER_FLOWS.md` issue register (§3).
 
-Reviewed 12 Dec 2026 against the code in this folder (service worker `save2go-v5-r37`).
+- **v1 (12 Dec 2026):** a review against Apple's Human Interface Guidelines using the Apple design skill. 163 items.
+- **v2 (17 Dec 2026):** every v1 item was reviewed again against nine more design skills plus the Apple skill, and enriched. 91 new items were added, for 254 in total. No v1 item was removed or renumbered.
+
+The code baseline is the same as v1 (service worker `save2go-v5-r37`).
 
 ## How to read this backlog
 
 | Field | Meaning |
 |---|---|
-| **ID** | `UX-X-nn` for an area item (X = A…F, same letters as the Parts of `USER_FLOWS.md`). `UX-0-nn` for a cross-cutting item that applies to the whole app. |
-| **Severity** | **Critical**: an accessibility failure or a broken convention that confuses people. **High**: real friction, hard to read, or misleading. **Medium**: a weaker pattern or a small inconsistency. **Low**: polish. |
-| **Lens** | The skill's five review lenses, in priority order: Accessibility → Conventions → Visual & craft → Interaction → Content & writing. |
-| **Principle** | One of Apple's 8 design principles: Purpose, Agency, Responsibility, Familiarity, Flexibility, Simplicity, Craft, Delight. |
-| **Flow · Register** | The `USER_FLOWS.md` section it concerns, and related register IDs. "new" means the register doesn't have it yet. A register ID means the functional bug is already logged and this item adds the UI/UX side of it; fix them together. |
-| **Evidence** | What the app does today, with `file:line` and measured numbers. |
-| **Why** | Apple guideline cited as `page.md › Heading` with a short quote, or "Judgment" when no page covers the point. |
-| **Proposal / Acceptance** | The concrete change, and a check QA can run to close the item. |
-| **Effort** | S ≤ ½ day · M 1–3 days · L more than 3 days. |
+| **ID** | `UX-X-nn` is an area item (X = A…F, the same letters as the Parts of `USER_FLOWS.md`). `UX-0-nn` is a cross-cutting item. Items from v2 are tagged *new in v2*. |
+| **Severity** | **Critical**: an accessibility failure or a broken convention that confuses people. **High**: real friction, or misleading. **Medium**: a weaker pattern. **Low**: polish. Where the skill review changed a rating, the line reads `High → **Critical** (skill review)`, and the reason is in that item's "Severity review" line. |
+| **Lens · Principle** | The Apple skill's five lenses and eight principles, unchanged from v1. |
+| **Flow · Register** | The `USER_FLOWS.md` section, plus the related register IDs, or "new" if the register doesn't have one. |
+| **Evidence / Why / Proposal / Acceptance / Effort** | As in v1. Effort: S is ½ day or less, M is 1–3 days, L is more than 3 days. |
+| **Skill review (10 skills)** | The v2 block under each item. Its fields are below. |
 
-Status legend for tracking: ☐ open · ◐ in progress · ☑ done (edit the box in the heading when you work an item).
+The skill review block uses these fields:
+
+| Field | What it gives the developer |
+|---|---|
+| **Skills** | The 2–6 skill rules that apply most, as rule IDs (`UXH-07`, `MI-12`, …), plus Apple HIG pages. Look an ID up in its digest (see "The 10 skills"); the digest names the exact source file and heading. |
+| **Heuristic** | The Nielsen heuristic broken, plus a Nielsen severity from 0 to 4 rated on frequency, impact and persistence. |
+| **What the skills add** | Concrete decisions the v1 proposal lacked, each tagged with the rule that drives it. |
+| **Edge cases** | App-specific states to design and test: offline, empty, 0/1/many, long names, slow network, repeated taps, VoiceOver, 360 px, landscape and so on. |
+| **Microinteraction** | Trigger → Rules → Feedback → Loops & modes (from the microinteractions skill), for interactive items. |
+| **Copy** | Current text → proposed text, where the words change. |
+| **Measure** | A Lean UX hypothesis, a signal and a pass threshold, where behaviour change can be measured. The app has no analytics, so the signals are the lightest possible (see UX-0-19 and the Lean UX section). |
+| **Dev checklist** | Checks to run while building: skill diagnostics, templates and test steps. |
+| **Severity review** | Keep, raise or lower, with the reason. |
+
+Status legend: ☐ open · ◐ in progress · ☑ done. Edit the box in the heading when you work an item.
+
+## Contents
+
+- [The 10 skills](#the-10-skills)
+- [Method, sources and limits](#method-sources-and-limits)
+- [Summary](#summary)
+- [Suggested order of work (v2)](#suggested-order-of-work-v2)
+- [Steve Jobs design review](#steve-jobs-design-review)
+- [Lean UX: assumptions and hypotheses](#lean-ux-assumptions-and-hypotheses)
+- [Signature moments](#signature-moments)
+- [Design token proposal](#design-token-proposal)
+- [How to use the 10 skills during development](#how-to-use-the-10-skills-during-development)
+- [Cross-cutting items (whole app)](#cross-cutting-items-whole-app)
+- [Part A — App shell, account, settings, sync, GPS, feedback](#part-a--app-shell-account-settings-sync-gps-feedback)
+- [Part B — Map tab](#part-b--map-tab)
+- [Part C — Search & filters](#part-c--search--filters)
+- [Part D — Weather, sky, stargazing, currency, holidays](#part-d--weather-sky-stargazing-currency-holidays)
+- [Part E — Saved Spots, add spot, AI Assist](#part-e--saved-spots-add-spot-ai-assist)
+- [Part F — Itinerary](#part-f--itinerary)
+- [Cross-reference: USER_FLOWS register → backlog items](#cross-reference-user_flows-register--backlog-items)
+- [Skill index: which items use which skill](#skill-index-which-items-use-which-skill)
+- [Flows-doc discrepancies found in v1](#flows-doc-discrepancies-found-in-v1)
+- [Corrections found during the skill review (v2)](#corrections-found-during-the-skill-review-v2)
+- [Review and verification log](#review-and-verification-log)
+- [Keeping this file current](#keeping-this-file-current)
+
+## The 10 skills
+
+The rule digests are saved in this folder under `ux-skills/digests/` so the IDs cited here can be looked up offline. Each digest lists every rule with its source file and heading, the skill's scoring method and quick diagnostic, its templates, and the cautions for this app.
+
+| Skill (ID prefix) | Use it for | How it scores | Digest | Full source |
+|---|---|---|---|---|
+| **Apple design** (HIG pages cited as `page.md › Heading`) | Platform foundations and conventions: accessibility, typography, colour, layout, sheets, alerts, writing | Rating: Excellent / Good / Needs work / Critical issues, plus a severity on every finding | — (method in `Apple_SKILL.md`) | `Apple_SKILL.md` plus Apple HIG pages from developer.apple.com |
+| **design-everyday-things** (`DET`) | Discoverability, affordances, signifiers, mappings, constraints, feedback, human error, seven stages of action | 5 diagnostic rows, 2 points each | `ux-skills/digests/design-everyday-things.md` | `Shelf 3 UI UX skills/design-everyday-things/` (10 references) |
+| **ios-hig-design** (`IOS`) | Native iOS feel: safe areas, Dynamic Type, semantic colour, navigation, controls, VoiceOver, gestures and haptics, permissions | 6 rows + up to 4 idiom points | `ux-skills/digests/ios-hig-design.md` | `…/ios-hig-design/` (11 references) |
+| **lean-ux** (`LUX`) | Assumptions, hypotheses, the smallest experiment, outcome metrics, research cadence | 8 rows × 1.25 | `ux-skills/digests/lean-ux.md` | `…/lean-ux/` (6 references) |
+| **microinteractions** (`MI`) | Trigger → rules → feedback → loops & modes; states; signature moments | 8 rows → /10 | `ux-skills/digests/microinteractions.md` | `…/microinteractions/` (6 references) |
+| **refactoring-ui** (`RUI`) | Visual hierarchy, spacing and type scales, colour shades, depth on dark, empty states, forms | 8 rows → /10 | `ux-skills/digests/refactoring-ui.md` | `…/refactoring-ui/` (5 references) |
+| **steve-jobs-design-review** (`SJ`) | The One Thing, cutting, steps to value, end-to-end touchpoints, back of the fence, a binary verdict | 7 rows mapped to /10, with a "ship it" or "not done" verdict | `ux-skills/digests/steve-jobs-design-review.md` | `…/steve-jobs-design-review/` (5 references) |
+| **top-design** (`TD`) | The craft layer only: easing and duration tokens, focus states, loading/empty/error states, performance, signature moment. Rules tagged [MKT] don't apply to a utility app. | Weighted 0–10 rubric; marketing rows marked N/A | `ux-skills/digests/top-design.md` | `…/top-design/` (5 references) |
+| **ux-heuristics** (`UXH`) | Nielsen's 10 heuristics, Krug's laws, severity 0–4, the WCAG checklist, manipulative patterns, locale UX, audit template | Start at 10 and subtract per failed row | `ux-skills/digests/ux-heuristics.md` | `…/ux-heuristics/` (7 references) |
+| **web-typography** (`WT`) | Type size, line length, line height, hierarchy, rem and zoom, font loading, tabular figures | 10 rows | `ux-skills/digests/web-typography.md` | `…/web-typography/` (5 references) |
+
+"How to use the 10 skills during development" (below) turns this table into a workflow: which skill to open at each stage, which reference to read for each kind of screen element, and a combined UX Definition of Done.
 
 ## Method, sources and limits
 
-- **Review method:** the Apple Design skill that was supplied (`Apple_SKILL.md`): its eight principles, five lenses, severity rules and report format.
-- **Guidelines:** 41 HIG pages, Apple's own text from developer.apple.com, cached for the review. Every quoted guideline was checked by script against that text; 89 quotes were checked, 3 mismatches were found and corrected. **Judgment** marks points no page covers.
-- **Platform scope:** Save2Go is a web PWA, so the principles and foundations (accessibility, colour, typography, layout, writing) apply in full. iOS conventions (tab bars, sheets, gestures) are applied under *Familiarity*, because people use the app as a home-screen app on iPhone.
-- **Measurements:** the app ran on localhost in a 390×780 phone frame with real data, with all writes blocked. A script measured every visible control and text node on these screens: Map, Saved Spots, Itinerary list, trip form, Weather, Currency and the open FAB. Contrast was computed from hex values with the WCAG formula, not estimated from screenshots.
-- **Area reviews:** six reviews, one per Part (A–F), checked each finding against the code and against `USER_FLOWS.md`. I re-checked all 20 High items and a sample of the others in the code. Every `file:line` reference was checked by script (no out-of-range lines). Two line references were off by 2–10 lines and were corrected.
-- **Limits:** these were not run on a physical iPhone: safe areas, the keyboard and focus-zoom, VoiceOver reading order, and haptics. Items that depend on them say "verify on device". The trip detail view, spot card and stargazing planner were reviewed from code; the scan didn't reach them.
+- **v1 (Apple skill):** the measurements, area reviews and code checks are as described in the v1 log (see "Review and verification log"). The method was the skill's eight principles, five lenses and severity rules, with Apple's HIG text cached for checking quotes.
+- **v2: the skills were digested first.** Every `SKILL.md` and every reference file of the nine skills (61 reference files, about 20,400 lines) was read in full. The result is 9 digests with 775 rules. Each rule cites the source file and heading it came from, and all 775 of those citations were checked by script against the real headings (0 mismatches).
+- **v2: area enrichment.** Seven reviews (cross-cutting, then Parts A–F) each read all nine digests, the Apple skill and the area's v1 items. They opened the matching full reference files, such as audit templates, case studies, the human-error and seven-stages guides, the cultural-UX and manipulative-pattern lists, the hypothesis canvas and the review protocol. Each review enriched every v1 item, added new items, scored its area with all 10 skills and noted merges.
+- **v2: head sections.** The Steve Jobs review, Lean UX assumptions and hypotheses, signature moments, design token proposal and the development workflow were drafted from the digests plus the review-protocol, end-to-end, hypothesis-canvas, outcome-metrics, signature-moments, theming-dark-mode and responsive-typography references.
+- **v2 verification** (details in the log):
+  - All 163 v1 items are enriched, none are missing, and none were removed.
+  - The 91 new items have unique IDs, and each has a "Not covered by" line that names the existing items checked for duplicates.
+  - 579 distinct rule IDs are cited, and all exist in the digests (one typo was fixed).
+  - 518 code references are within file bounds.
+  - Every new High item was spot-checked in the code by the lead, along with the token contrast numbers.
+- **Limits:**
+  - As in v1, nothing was run on a physical phone. Safe areas, keyboard focus-zoom, VoiceOver order and haptics are marked "unverified" wherever they matter.
+  - Scores are estimates from code, docs and the 390 px scan, not from user tests. The Lean UX section says how to replace estimates with evidence.
 
 ## Summary
 
-**Overall rating: Needs work.** No item is a hard Critical on its own, but app-wide contrast, the blocked zoom and the small targets come close. There are 20 High items across the areas and 5 High cross-cutting items.
+**Overall rating (Apple skill): Needs work. Steve Jobs verdict: NOT DONE (3/10).** The nine new skills agree with the v1 diagnosis and widen it.
 
-- **Thesis:** "Your saved places, planned into real days, on one map." The app is at its best where planning and the map meet: numbered day pins, the "Now · until…" stop, legs with arrows and the "You're here" pulse. That is the **signature** to protect and build on.
-- **What makes it feel finished already:** one violet accent, sentence-case copy, bottom sheets, and Undo snackbars instead of "Are you sure?" dialogs. The day-on-map states use shape + number + text, not colour alone. Reduced motion is handled on the newest pieces.
-- **What holds it back:**
-  1. Contrast: grey secondary text fails 4.5:1 almost everywhere, and white on violet buttons is 3.3:1.
-  2. Fixed-px type and blocked zoom: people who need larger text have no way to get it.
-  3. Controls of 32 px and below on the most-used rows (chips, close buttons, the done check, calendar days).
-  4. Legacy screens that were never brought into V6: the stargazing results, the add-spot and AI modals, the route sheet, and the legacy itinerary banners. They still use 6–10 px type.
-  5. Honest status: the app says "Starred" or "Saved" before the write has landed, shows "Good" air quality when the data failed, and says "Near you" when it is using the Lisbon default.
-- **Remove one accessory (Craft):** the second accent colour. Pink still appears on the FAB gradient and other legacy places, next to the violet V6 accent (UX-B-24). One brand colour is enough.
+v1 found an app that looks finished on its hero screens but fails the accessibility floor: contrast, zoom, targets and text size. v2 adds that the app is not yet **honest, recoverable or welcoming** across the whole journey:
+
+1. **State honesty (Gulf of Evaluation, Nielsen H1).** The app shows success before the write lands, a stale or wrong status ("Near you", "Good" air quality, "Saved", the "N of T" count), silent offline failures, and no refresh when the app comes back. Items: UX-E-01, UX-F-15, UX-A-04, UX-A-26, UX-A-28, UX-B-31, UX-D-34, UX-E-29, UX-F-35, UX-E-38.
+2. **Recovery (Nielsen H3, human-error guide).** Users can't edit or delete a spot (UX-E-28), and the deletes that can't be undone lose user-authored data (UX-0-07, raised to High). The system Back gesture closes the app instead of the sheet (UX-F-33, UX-A-17). AI Assist can hang with no exit (UX-E-02, raised to Critical), and AI search has no timeout or Cancel (UX-C-30).
+3. **First run and the end-to-end journey (Jobs: worst touchpoint).** An empty library shows an endless spinner, there is no first-run orientation, and the first saved spot takes 5 or more steps. Items: UX-0-16, UX-0-17, UX-A-32, UX-B-32, UX-E-17 (raised to High), UX-F-30.
+4. **Trust and privacy.** Every profile name is listed with no login (UX-A-07, raised to High). Text goes to third-party AI services with no notice (UX-C-13, raised to High). The app doesn't say what leaves the device (UX-A-37), share formats include booking codes by default (UX-F-26), and data can't be exported (UX-0-22).
+5. **One system instead of six.** `style.css` has 24 font sizes, 19 radii and 53 shadows, uses the default `ease` 84 times and has `!important` on 367 lines, and feedback goes through six separate mechanisms. Items: UX-0-13, UX-0-14, UX-0-15, UX-0-25, UX-A-29, UX-A-34, and the "Design token proposal" section.
+6. **Locale and words.** Dates are forced to `en-US`, AM/PM is hand-built, units are metric only, currency formatting ignores the currency, and sky jargon is unexplained. The same concepts also go by several names. Items: UX-0-20, UX-D-27, UX-D-36, UX-D-38, UX-0-24, UX-B-37.
+7. **Measurement.** The app has no analytics, so no design change can be shown to work. Items: UX-0-19, plus the Lean UX section's 8 hypotheses.
+
+What to protect is unchanged. The day-on-map moment (numbered pins, the "Now" stop, the "You're here" pulse) is Signature moment 1. Sentence case, the single violet accent and Undo instead of "Are you sure?" dialogs also stay.
+
+### Scorecard: each area against each skill
+
+Each cell uses that skill's own scoring method. These are code-and-scan estimates (see Limits), and each area's section explains its own numbers. Skills whose rows don't fit an area are scored on the rows that do (top-design is utility-adjusted).
+
+| Area | Apple | DET | IOS | LUX | MI | RUI | SJ | TD | UXH | WT |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 · Cross-cutting | Needs work | 4 | 3 | 1 | 4 | 6 | 3 | 4.7 | 4 | 5 |
+| A · App shell, account, settings, sync, GPS, feedback | Needs work | 4 | 3 | 2.5 | 5 | 6 | 3 | 3 | 3 | 5 |
+| B · Map tab | Needs work | 4 | 4 | 3 | 4 | 8 | 6 | 5.6 | 5 | 5 |
+| C · Search & filters | Needs work | 4 | 3 | 2.5 | 4 | 5 | 3 | 4 | 5 | 6 |
+| D · Weather, sky, stargazing, currency, holidays | Needs work | 4 | 4 | 3 | 4 | 6 | 5 | 5.4 | 4 | 4 |
+| E · Saved Spots, add spot, AI Assist | Needs work | 4 | 4 | 2 | 4 | 6 | 4 | 4.6 | 4 | 5 |
+| F · Itinerary | Needs work | 6 | 4 | 2.5 | 4 | 6 | 4 | 4 | 6 | 6 |
+
+Apple = rating word; the others are scores out of 10. SJ = Steve Jobs verdict score (all areas: NOT DONE). TD = top-design, utility-adjusted (marketing rows N/A). LUX scores the process, not the screens, so it is low everywhere until UX-0-19 and the Lean UX section are in use.
 
 ### Counts
 
-| Area | High | Medium | Low | Total |
+| Area | Critical | High | Medium | Low | Total | of which new in v2 |
+|---|---|---|---|---|---|---|
+| 0 · Cross-cutting | 0 | 7 | 17 | 2 | 26 | 14 |
+| A · App shell, account, settings, sync, GPS, feedback | 0 | 8 | 18 | 11 | 37 | 12 |
+| B · Map tab | 0 | 5 | 24 | 10 | 39 | 14 |
+| C · Search & filters | 0 | 7 | 18 | 12 | 37 | 11 |
+| D · Weather, sky, stargazing, currency, holidays | 1 | 8 | 19 | 10 | 38 | 14 |
+| E · Saved Spots, add spot, AI Assist | 1 | 8 | 21 | 9 | 39 | 12 |
+| F · Itinerary | 0 | 4 | 21 | 13 | 38 | 14 |
+| **Total** | **2** | **47** | **138** | **67** | **254** | **91** |
+
+Counts use the severity after the skill review. The v1 counts were 0 / 25 / 90 / 48, total 163.
+
+### Severity changes from the skill review
+
+| Item | v1 | v2 | Reason (short; full reason in the item) |
+|---|---|---|---|
+| UX-0-07 | Medium | High | The unrecoverable deletes (stargazing place, pins, booking clear, day note) lose user-authored data (Nielsen 3, SJ-45 "failure must never lose work"). |
+| UX-A-07 | Medium | High | Nielsen 3 (names are personal data, no authentication in front of trips, the exposure is permanent and trivial to exploit). |
+| UX-A-10 | Medium | High | Nielsen 3 and WCAG 1.4.3 fails by a wide margin on the primary navigation. |
+| UX-A-17 | Medium | High | Nielsen 3; Back-exit on Android hits every sheet use. |
+| UX-A-22 | Medium | Low | Nothing reaches users today; the risk is a surprise prompt if someone re-adds the script tag. |
+| UX-B-11 | Medium | High | Propose raise to High (Apple: wrong information shown as exact). |
+| UX-C-13 | Medium | High |  |
+| UX-C-20 | Medium | High | Keep Medium for the sheet copy. |
+| UX-C-22 | Low | Medium | Keep Low for the clear button alone. |
+| UX-D-01 | High | Critical | The Apple skill classes accessibility/readability failures as Critical, and the content at 7–9 px slate-600/700 is the primary decision data of the feature. |
+| UX-D-02 | Medium | High |  |
+| UX-D-05 | Medium | High |  |
+| UX-D-12 | Medium | High |  |
+| UX-D-21 | Medium | Low |  |
+| UX-E-02 | High | Critical | Nielsen 4 on a state with no exit; Apple skill severity rule: a modal with no dismissal is a blocker. |
+| UX-E-06 | Medium | High | Nielsen 3: zoom on every focus is every session and the missing labels block screen-reader users. |
+| UX-E-08 | Medium | High | Nielsen 3: the common share format loses the core value (map placement) with no warning. |
+| UX-E-13 | Medium | High | Nielsen 3 and persistent: opening status and "Visited" are the primary scan signals in this list and they are the least legible. Fix with UX-0-01. |
+| UX-E-17 | Medium | High | Nielsen 3: a first-run dead end hits every new user. |
+| UX-E-19 | Low | Medium | A wrong stop number in a trip plan is a data-integrity error in the user's eyes, not a label nit. |
+| UX-E-25 | Low | Medium | Silent wrong data written on the next add is more than a Low convention issue. |
+| UX-E-26 | Low | Medium | Retry-after-lost-response can create duplicate rows in a shared sheet with no delete (UX-E-28). |
+| UX-F-14 | Medium | High | Nielsen 3 (the traveller's main failure scenario, and the page contradicts itself); register I-07 rates it Medium. |
+
+Conditional raises (for example "High if X does not ship") are left as notes in the items and not applied. Lowered items stay in scope.
+
+## Suggested order of work (v2)
+
+The skill sequence holds: accessibility, then honesty and recovery, then conventions, then craft, then polish. Items in the same bullet share code and should ship together. Each bullet's Lean UX hypothesis, where it has one, is in the Lean UX section.
+
+**Now (sprint 1): access, honesty, no dead ends**
+- Tokens: the two colour tokens UX-0-01 and UX-0-02 first, then the rest of the token block (UX-0-13, UX-0-14).
+- Zoom and type: UX-0-03 with UX-A-19 / UX-E-06 / UX-D-17 / UX-C-22 (16 px inputs), then UX-0-04 with UX-D-01 and UX-D-25 (planner cards: Critical and High).
+- Targets: UX-0-05, together with UX-A-10 (the inactive tab label is about 1.9:1, see the corrections).
+- Honest state: UX-E-01, UX-F-15, UX-E-29, UX-A-04, UX-A-26, UX-D-03, UX-D-04, UX-D-15, UX-A-06.
+- Exits and recovery: UX-E-02 (Critical), UX-C-30, UX-C-01, UX-F-01, UX-F-33 + UX-A-17 (system Back), UX-E-28 (edit and delete).
+- Trust: UX-A-07, UX-C-13, UX-A-30.
+
+**Next (sprints 2–3): one system and the journey**
+- Shared components: UX-0-06 sheet helper, UX-0-07 undo stack, UX-0-08 dialogs, UX-0-15 feedback component, UX-0-25 control states, UX-A-29 feedback tiers, UX-A-34 overlay stack.
+- First run and journey: UX-0-16, UX-0-17, UX-A-32, UX-B-32, UX-E-17, UX-F-30, UX-F-28 (trip in two taps).
+- Map: UX-B-01, UX-B-03/04 ("+" button), UX-B-35 (safe areas, needs a device), UX-B-27, UX-B-38, UX-B-39.
+- Search: UX-C-02, UX-C-10, UX-C-27, UX-C-20.
+- Bring legacy screens into V6: UX-D-01, UX-E-11, UX-B-06, UX-E-39 (one "Add a spot" entry).
+- Measurement: UX-0-19, so the Lean UX hypotheses can run from sprint 3.
+
+**Later: locale, privacy surfaces, craft, delight**
+- Locale: UX-0-20, UX-D-27, UX-D-36, UX-B-37.
+- Privacy and data: UX-A-37, UX-0-22, UX-F-26, UX-0-18 (Help).
+- Words: UX-0-24 and UX-0-12 (copy pass).
+- Motion and contrast: UX-0-09, UX-0-10, UX-0-11.
+- Signature moment 2 (see "Signature moments").
+- Then the Low items in each area.
+
+### Work packages (items that overlap and should be built as one change)
+
+| Package | Items | Why together |
+|---|---|---|
+| First run | UX-0-16, UX-0-17, UX-A-32, UX-B-32, UX-E-17, UX-F-30, UX-C-37 | One empty-state system and one first action (SJ worst touchpoint, RUI empty states) |
+| System Back and layers | UX-F-33, UX-A-17, UX-0-06, UX-0-08, UX-A-34 | One history and focus model for every sheet |
+| Honest sync and status | UX-E-01, UX-F-15, UX-E-29, UX-A-04, UX-A-26, UX-A-28, UX-B-31, UX-D-34, UX-F-35 | One write-state model: saving, saved, queued, failed |
+| Feedback system | UX-0-15, UX-A-29, UX-0-07, UX-0-25, UX-A-15, UX-A-16 | One component and one tier table instead of six mechanisms |
+| Tokens and type | UX-0-01, UX-0-02, UX-0-04, UX-0-13, UX-0-14, "Design token proposal" | One CSS custom-property block; then migrate surface by surface |
+| Viewport | UX-0-03, UX-0-23, UX-A-09, UX-B-35, UX-B-36 | `viewport-fit=cover`, `dvh` units, safe areas and zoom are one meta tag plus one CSS pass |
+| Locale | UX-0-20, UX-D-27, UX-D-36, UX-B-37 | One `Intl`-based formatter module |
+| Privacy and data | UX-A-07, UX-A-37, UX-0-22, UX-C-13, UX-F-26 | One "Privacy and data" screen and one disclosure pattern |
+| Words | UX-0-12, UX-0-24, UX-F-16, UX-B-05, UX-B-26 | One glossary, then rename |
+| Spot data correction | UX-E-28, UX-E-30, UX-E-26, UX-E-03 | The backend needs edit and delete actions before review or de-duplication can work |
+
+---
+
+## Steve Jobs design review
+
+**Design Review: Save2Go (whole app, V6 build, service worker `save2go-v5-r37`)**
+
+**Verdict:** NOT DONE (score 3/10)
+
+Scoring method (SJ Quick Diagnostic, 7 rows; map 7/7 = 10, 6/7 = 9, 5/7 = 7, 4/7 = 6, 3/7 = 4, 2/7 or fewer = 3 or less). Save2Go passes 2 of 7.
+
+| # | Diagnostic row | Result | Evidence |
+|---|---|---|---|
+| 1 | Can you state the One Thing in one sentence? | Pass | "Save2Go turns the places you saved into a day-by-day plan you can follow on one map." The v1 backlog thesis already says this. Weather, sky, stargazing and currency are the "and also" (SJ-02), handled in the cut list. |
+| 2 | New user reaches core value in 3 steps or fewer? | Fail | First saved spot: tap "+", choose Add spot, then name, city, category and link fields, then Save is 5 or more steps by the SJ-04 count (every field and wait counts). City and category are free text (UX-E-09), and the save ends with no confirmation (UX-E-05). First plan: New trip, a 5-outcome range calendar (UX-F-09), more steps, then a preview. SJ-05: remove or default steps, do not reorder them. |
+| 3 | Did the reviewer experience it cold, as a customer? | Fail | Reviewed from code and a scripted 390 px frame with real data and blocked writes. No one-handed cold run on a phone with a fresh profile (SJ-54). First-run empty states are dead ends (UX-E-17, UX-F-14), so a cold run would hit them first. |
+| 4 | Working demo on the real device? | Fail | v1 states it was not run on a physical iPhone: safe areas, keyboard zoom, VoiceOver, haptics are all "verify on device" (SJ-61, SJ-64). |
+| 5 | Anything removed this cycle? | Pass | V6 removed the zoom debug control and the old header slab, and moved Route Planner into the "+" menu. Caveat (SJ-67): legacy markup is hidden, not deleted, and the backlog so far is additive. The cut list below is the fix. |
+| 6 | Do error, empty and edge states match hero-screen quality? | Fail | Hero screens are V6; the back of the fence is not: 6 to 10 px type in the add-spot, AI and route sheets (UX-0-04), developer text ("OSRM error 400", "Bortle undefined", "Row #812": UX-0-12, UX-D-02, UX-E-04, UX-E-05), a green "Good" when air-quality data failed (UX-D-04). |
+| 7 | Would the team proudly use it daily and sign it? | Fail | A status that says "Starred" or "Saved" before the write lands (UX-E-01, UX-F-15) is a broken promise; grey meta text fails 4.5:1 on every row (UX-0-01, 3.85:1 measured). Not signable yet (SJ-70: measurements outrank taste). |
+
+To reach 10/10: rows 2, 3, 4, 6 and 7 must pass. Rows 3 and 4 are one task: a cold run on a real phone, airplane mode included (SJ-54, SJ-61, SJ-72).
+
+**Steps to value:** first saved spot = 5+ steps (tap "+", pick Add spot, name, city or category, link, Save; AI Assist is longer: open, paste, wait with no exit, confirm: UX-E-02, UX-E-03). Target: 3 (SJ-04). Fix direction in UX-E-09 (pick existing city and category as defaults, SJ-05 "make it a default") and UX-E-05 (the Save ends with a result, so no extra "did it work" step). First plan = 6+ steps; target 3 (pick dates, pick a base, see the days). Record the number every review like a performance budget (SJ-42).
+
+**The One Thing:** Save2Go turns the places you saved into a day-by-day plan you can follow on one map.
+
+**Keeps its promise?** Half. Yes where planning meets the map: numbered day pins, the "Now · until…" stop, legs with arrows and the one-shot "You're here" pulse (`style.css:3142-3162`) are the best work in the app, and shape + number + text carry state, not colour alone. No where the app lies about state or fails quietly (SJ-46, SJ-45):
+- "Starred" and "Saved" before the write lands (UX-E-01, UX-F-15).
+- "Near you" for the Lisbon default (UX-D-03); "Good" air quality on failure (UX-D-04); currency header and pair disagree (UX-D-15).
+- "Log out" can drop unsynced work with no warning (UX-A-06); Undo vanishes after the next action (UX-0-07).
+Promise test (SJ-53): "your plan, on one map, wherever you are" is not true offline (UX-A-25, UX-F-14, UX-A-04).
+
+**Cut list** (before any fix; SJ-57; each item is removal, not hiding):
+1. The pink second accent (FAB gradient, undo ripple `style.css:762`, glow pulse): one accent only (UX-B-24, SJ-67).
+2. The admin purge from the consumer Settings sheet (UX-A-13, SJ-12, SJ-50).
+3. The notification entry point unless it works end to end: real or absent (UX-A-22, SJ-27, SJ-25).
+4. The duplicate "Print" row in the share sheet; open the system share directly (UX-F-12, SJ-18).
+5. The legacy 6 to 10 px modals: migrate or delete the add-spot, AI and route sheets, and hide nothing "for compatibility" (UX-E-11, UX-D-01, UX-B-06, UX-0-04, SJ-67).
+6. The unlabeled radial "+" satellites and the second "Directions" (UX-B-04, UX-B-05, SJ-18: a menu that needs explaining has failed the one-sentence test).
+7. The overlapping "re-do" actions: three names for near-identical plan changes collapse to two (UX-F-16, SJ-36).
+8. Infinite animations that carry no information: holiday pulse and shake (UX-D-22, UX-A-20, RUI-66).
+9. Demotion test, not a cut yet: sky overlay, stargazing planner, holidays and currency do not serve the One Thing directly (SJ-02, SJ-25). Add three local counters (see Lean UX section) and apply SJ-27 after 90 days: under 5 % of active profiles touching a feature means demote it behind the "+" menu or deprecate it (SJ-22: every new item added must name what it retires).
+
+**Fix list** (ranked; each item: what, where, why it fails, direction; SJ-58):
+1. **Status honesty.** Spot status and trip save show success before the write lands. Why it fails: the user trusts a lie (SJ-46, SJ-45). Direction: optimistic row state with "Saving…" then "Saved" or "Couldn't save. Retry", queue offline writes and say so: UX-E-01, UX-F-15, UX-A-04, UX-A-06.
+2. **Readable at last.** Tertiary text is 3.85:1 on rows and white on violet is 3.33:1. Why it fails: the grey line is the "Landmark · 10:00-19:00" decision data (SJ-70). Direction: two tokens, `--v6-text-3 #8c95a8` (5.67:1 on the surface) and `--v6-accent-fill #6d5ae6` (4.93:1 with white): UX-0-01, UX-0-02.
+3. **First run is an empty table.** Empty Saved Spots shows a spinner then nothing; a failed load blocks starting a trip. Why: first run is the unboxing (SJ-40, SJ-41). Direction: one obvious action ("Add your first spot", or "Try a sample trip"), no tour: UX-E-17, UX-F-14, UX-E-05.
+4. **Errors that sound human.** Developer strings reach users. Why: SJ-44, SJ-51. Direction: what happened, what it means for the user's data, what to do next, via one copy pass: UX-0-12, UX-E-04, UX-D-05, UX-C-15.
+5. **No dead ends while waiting.** AI Assist progress has no exit, a failed header search eats the query, the stop-sheet rebuilds while typing. Why: "where does the user wait?" (SJ-33). Direction: cancel + progress honesty + keep input: UX-E-02, UX-C-01, UX-F-07.
+6. **Hit targets and zoom.** 32 px chips and close buttons, pinch-zoom blocked, px-only type. Why: the measured floor is not met (SJ-70). Direction: UX-0-05, UX-0-03, UX-0-04.
+7. **One sheet, one undo.** Sheets have grabbers that do nothing; Undo is a 5 s snackbar replaced by the next action. Why: the same thing must work the same way (SJ-16 turns confirms into undo, so undo must be reliable). Direction: UX-0-06, UX-0-07, UX-F-03.
+8. **Review AI output before it reaches the shared sheet.** Why: failure must never lose or pollute user work (SJ-45). Direction: UX-E-03, UX-E-26.
+9. **Name each action for what it changes.** Recalculate / Plan again / Re-plan overlap; preview shows nothing. Why: SJ-03, SJ-36. Direction: UX-F-16, UX-F-02, UX-F-22.
+10. **Real dialogs and focus.** Direction: UX-0-08, UX-0-09, UX-0-10.
+
+**Back of the fence** (SJ-50, SJ-52, SJ-68):
+- Ugliest screen (SJ-52): the stargazing planner result and saved cards (9 px text, `text-[8px]` x62 across the source: UX-D-01) and the add-spot / AI modals.
+- Plywood: the 6 px text in `map.js` labels, 8 px map-layer style labels (UX-B-15), the AI "Raw:" and `AI_ASSIST_CONFIG` text (UX-E-04, UX-0-12), "Row #812" confirmation (UX-E-05).
+- Circuit board (SJ-68): open the Apps Script responses and error paths once per review. Today a failed write surfaces as developer text; the user-facing wording is unowned.
+- Unowned touchpoints (SJ-39, SJ-69): the install-to-home-screen moment on iPhone (UX-A-12), the update moment after a new service worker, the shared-link landing for signed-out people (UX-F-13), the launch loader (UX-A-03), the profile list on the landing (UX-A-07), the log-out copy (UX-A-06).
+- Voice (SJ-49): sentence case and plain words are consistent in V6 and break in the legacy strings ("Maps Link", "Show Route": UX-0-12). Read every string aloud before release.
+
+| Touchpoint (SJ-39) | Designed? | vs hero bar |
+|---|---|---|
+| Install to home screen | No (UX-A-12) | Below |
+| Launch / loader | Partly (UX-A-03) | Below |
+| First run, empty lists | No (UX-E-17) | Far below |
+| Daily use: map, day, list | Yes | At bar after contrast fix |
+| Failure: offline, sync, API down | Partly (UX-A-04, UX-D-05) | Below |
+| Sharing a trip / link landing | Partly (UX-F-12, UX-F-13) | Below |
+| Leaving: log out, delete data, export | Partly (UX-A-06) | Below |
+The worst touchpoint sets the grade (SJ-38): **first run (empty states)**, owner: Saved Spots + Itinerary area leads, fix UX-E-17 + UX-F-14. Money surfaces: the currency sheet is the only trust surface; keep its stale-rate and header honesty (SJ-47, UX-D-15, UX-D-16). No billing exists; no billing findings are made.
+
+**Next review:** 14 Jan 2027 (4 weeks after the Now sprint). Must be demoable on an iPhone: fresh profile, airplane-mode save and trip start, the honest status line, two contrast tokens live, first-run empty state, and the cut list items 1 to 5 deleted. A cold run by someone who has not seen the app, timed to the first saved spot, target 60 s (SJ-42, SJ-54). Verdict held at NOT DONE until pride is real (SJ-59: no "good enough", no "ship and iterate" without this named iteration).
+
+Caution: the verdict is on the work, not the people (SJ-60, SJ-71). V6 dark and violet stay; nothing here argues for removing the dark theme.
+
+---
+
+## Lean UX: assumptions and hypotheses
+
+Lean UX score today (LUX Quick Diagnostic, about 1.25 per yes): **1/10**. Rows failing: no declared assumptions before this section (LUX-02), no pre-committed hypotheses (LUX-09, LUX-11), no experiment log (LUX-16), no research cadence (LUX-46), no outcome measure because there is no analytics (LUX-51), no invalidated hypothesis on record (LUX-67). Row passing: Agile integration, partly (the backlog already has a "Now / Next / Later" order); the other 7 rows are no. Whole-team design and dual-track are N/A for a solo or small team (LUX caution). After adopting the tables below: assumptions declared, 8 testable hypotheses, lowest-fidelity experiments = 3 rows = about 4/10; the rest needs a weekly 3 to 5 user session and a hypothesis log.
+
+Rule scope (LUX-70): contrast, 44 px targets, zoom, dialog semantics and reduced motion are non-negotiable. They are fixed without an experiment (UX-0-01 to UX-0-05, UX-0-08 to UX-0-10); the post-launch check is "scan returns 0" (LUX-66 Day 1 / Week 1). Hypotheses are reserved for behaviour-changing items.
+
+### Assumption map (risk x uncertainty; LUX-03, LUX-04, LUX-05)
+
+Type: U = user assumption, B = business or product assumption. Risk = damage if wrong. Uncertainty = how little we know today.
+
+| ID | Assumption behind the design | Type | Backlog items | Risk | Uncertainty | Quadrant action (LUX-05) |
+|---|---|---|---|---|---|---|
+| A1 | People save places before and during a trip, then plan days from the saved list ("plan from saved") rather than planning first. | U | UX-F-09, UX-E-09, UX-F-14 | High | Medium | Test first (H2) |
+| A2 | Users believe the "Starred / Saved / Done" state they see. | U | UX-E-01, UX-F-15, UX-E-15 | High | Low (we know writes are not confirmed) | Mitigate with best practice: ship UX-E-01, then confirm with H1 |
+| A3 | The phone is used one-handed, outdoors, often in bright sun or at night; the dark-only V6 theme is readable in both. | U | UX-0-01, UX-0-11, UX-0-05, UX-B-19 | High | High | Test first: outdoor 5-user session (H1 and H7 sessions double as this) |
+| A4 | Users find and understand the "+" radial menu and its unlabeled satellites without help. | U | UX-B-03, UX-B-04, UX-B-05 | Medium | High | Test first (H3) |
+| A5 | Natural-language AI search is wanted, and users know when a phrase is routed to strict keyword search instead (4-word rule). | U | UX-C-06, UX-C-07, UX-C-13, UX-C-15 | Medium | High | Monitor with local counters; test (H6) |
+| A6 | People can predict what "Recalculate", "Plan again" and "Re-plan" will do to their day. | U | UX-F-02, UX-F-16, UX-F-22, UX-F-11 | High | High | Test first (H5) |
+| A7 | People accept AI-extracted spots going straight into the shared sheet without a review step. | U | UX-E-03, UX-E-26, UX-E-02 | High | High | Test first (H4) |
+| A8 | Connectivity abroad is flaky, so a day plan must work offline and say so. | U | UX-A-04, UX-A-25, UX-F-14, UX-A-05 | High | Medium | Test first (H7) |
+| A9 | Gestures (sheet drag, row swipe, long-press drag reorder) are learned without a visible control. | U | UX-0-06, UX-F-06, UX-B-02, UX-F-08 | Medium | Medium | Mitigate with convention: visible alternative always (MI-04, MI-06, DET-11); verify in sessions |
+| A10 | Undo in a 5 s snackbar is enough for recovery; people notice it in time. | U | UX-0-07, UX-A-16, UX-F-03, UX-E-15 | High | Medium | Test (H8) |
+| A11 | The side features (weather, tonight's sky, stargazing planner, holidays, currency) earn their place for a typical trip. | B | UX-D-01 to UX-D-24, UX-B-17 | Medium | High | Monitor with local counters, then SJ-27 keep or demote |
+| A12 | Dark only, one violet accent and no appearance setting is the right identity. | B | UX-0-11, UX-B-24 | Low | Medium | Ignore as a test (LUX-08: committed direction); answer Increase Contrast only |
+
+Reading the grid: A3, A4, A6, A7, A8 are high-risk and high-or-medium uncertainty and go to the front of the experiment queue. A2 is high-risk and already known (we know the writes are optimistic), so it is built, not tested. A12 is declared honestly as a direction, not a falsifiable hypothesis (LUX-08).
+
+### Hypotheses (LUX-09 format, pre-committed thresholds: LUX-10, LUX-11, LUX-12)
+
+Ladder reminder (LUX-19, LUX-21): paper or first-click before clickable, clickable before coded; sample sizes: 5 per distinct persona (planner, casual explorer) for qualitative, 5 to 10 for concierge, A/B is not viable (LUX-27: needs 1,000+ per variant). Time boxes are single sessions of about 30 min.
+
+**H1 · Honest write status** (A2; UX-E-01, UX-F-15, UX-A-04)
+We believe people will stop double-checking and re-tapping a spot's status if they can see "Saving", "Saved" or "Couldn't save. Retry" on the row itself.
+- HEART: Task success + Happiness (LUX-53). Leading indicator (LUX-52).
+- Signal: (a) 5-user task in airplane mode: "mark this spot visited, then tell me whether it saved". (b) Local counter `status_retap`: same spot toggled twice within 10 s.
+- Pass threshold: 5 of 5 users correctly say whether the save landed; 0 false "Saved" in 20 forced-failure runs; `status_retap` falls at least 50 % against the baseline week.
+- Lowest-fidelity experiment: clickable on the real build with Chrome DevTools offline (no new code except the state label); 1 day, 5 users (LUX-23, LUX-29).
+- Decision: all pass, ship; "Saved" label correct but users still re-tap, add a sub-second inline spinner (MI-15, MI-28).
+
+**H2 · First-run empty state** (A1; UX-E-17, UX-F-14, UX-E-05, UX-E-09)
+We believe a new visitor will reach a first saved spot in under 60 seconds if they can do it from one obvious action on the empty Saved Spots tab, with existing cities and categories offered as defaults.
+- HEART: Adoption. Leading indicator (LUX-52).
+- Signal: time from launch to first spot appearing in the list (stopwatch in a 5-user cold run; SJ-42, SJ-54); help requests.
+- Pass threshold: median under 60 s and 4 of 5 complete with no help. Baseline first: run the current build with 3 users (LUX-55).
+- Experiment: concierge. A person types the empty-state card in a throwaway branch or a pasted HTML mock on a real phone (LUX-24), 1 session of 30 min, 5 users with no prior Save2Go.
+- Decision: pass, build; miss at the "fields" stage, apply SJ-05 (default city from GPS or the last used).
+
+**H3 · Labelled "+" actions** (A4; UX-B-03, UX-B-04, UX-B-05)
+We believe people will open "Add spot" on the first try if the "+" menu shows text labels beside its icons.
+- HEART: Task success.
+- Signal: 5-second and first-click test (LUX-30; DET-29): "You want to save a cafe you walked past. Where do you tap?"; time to first correct tap.
+- Pass threshold: 4 of 5 first-click correct and under 5 s; current radial: record for contrast.
+- Experiment: paper or static screenshot first-click, 4 h, 5 users (LUX-21, LUX-22). A paper test is not valid for the animation of the radial, so animation is judged later.
+- Decision: pass keeps labelled list; miss keeps the label but moves "Add spot" to a persistent button (SJ-07 one primary action).
+
+**H4 · Review before AI writes** (A7; UX-E-03, UX-E-26, UX-E-02)
+We believe wrong or duplicate spots will be written to the shared sheet less often if people can untick rows in a review step, and they will accept the extra step.
+- HEART: Task success + Happiness.
+- Signal: (a) manual count of wrong or duplicate extracted rows in 10 real AI batches; (b) local counter `ai_review_edit`: batches where at least one row is unticked or edited; (c) added seconds of review.
+- Pass threshold: at least 3 of 10 batches have a wrong or duplicate row (so review pays off), and median review time at most 15 s. If fewer than 1 of 10 batches has an error, default to "added, with Undo" and drop the gate (SJ-16).
+- Experiment: Wizard of Oz or concierge: 5 to 10 users paste real notes, the builder shows the extracted list in a plain page before writing (LUX-24, LUX-25). 1 to 2 weeks if recruiting; 1 day if the builder tests with own notes first.
+- Decision: pass, build the review step; fail, default accept + Undo (UX-0-07).
+
+**H5 · Preview before Recalculate** (A6; UX-F-02, UX-F-16, UX-F-22, UX-F-11)
+We believe people will understand and trust re-planning if a preview names which stops move and offers Undo, and the three actions have one name each.
+- HEART: Task success + Happiness.
+- Signal: prediction task, "What will happen to Thursday if you tap this?" before and after the change; 3 of the 5 users edit a plan first (a day with a pinned stop).
+- Pass threshold: 4 of 5 predict correctly with the preview versus 2 or fewer today; 0 of 5 report "it changed things I did not expect" (qualitative, LUX-56 pair a number with 3 to 5 interviews).
+- Experiment: paper prototype of the preview diff, about 30 min to draw (LUX-22). Not valid for latency of the planner (LUX-25 / paper caution).
+- Decision: pass, build the list diff; mixed, keep Undo and rename only.
+
+**H6 · Mode shown before submit** (A5; UX-C-06, UX-C-07, UX-C-13, UX-C-15, UX-C-17)
+We believe results will match what people expected if the header shows which mode a phrase will use (AI or keyword) before they submit, and shows what was done after.
+- HEART: Task success.
+- Signal: 10 prepared phrases per user (3 short, 4 natural, 3 vague). Count "results are what I expected" (yes or no) and a local counter `search_mode` (ai, keyword, fallback) for real use.
+- Pass threshold: at least 8 of 10 phrases rated as expected by each of 4 of 5 users. The 4-word rule is changed only if mismatch is concentrated in 3 to 4 word phrases.
+- Experiment: Wizard of Oz on the real header; builder routes by hand (LUX-25). 1 session each, 5 users.
+- Decision: use a high mismatch count to either lift the word limit or show the mode chip.
+
+**H7 · A day that works offline** (A8, A3; UX-A-04, UX-A-25, UX-F-14, UX-A-05)
+We believe a traveller can find today's stops and mark one done with no connection if the app says "Offline. Your plan is saved on this phone" and tiles near saved spots are cached.
+- HEART: Task success, Retention in the trip-day sense (LUX-57).
+- Signal: airplane-mode task on a real phone, outdoors if possible: "open today's plan, mark the first stop done"; time on task; the number of "is it loaded?" questions.
+- Pass threshold: 5 of 5 finish in under 30 s; the status pill is read aloud correctly by 5 of 5 ("what does this tell you?").
+- Experiment: real-device clickable test with no new code for the first run, to record the baseline (LUX-23, LUX-55); a real iPhone session is needed (SJ-61).
+- Decision: baseline failure justifies UX-A-25 as a High item; success demotes it to Medium.
+
+**H8 · Undo that survives** (A10; UX-0-07, UX-A-16, UX-F-03, UX-E-15, UX-F-17)
+We believe people will recover from a wrong action more often if the last 5 actions each keep an Undo for 10 seconds (hit area 44 px).
+- HEART: Task success + Happiness.
+- Signal: scripted task, delete two stops in a row, then "bring the first one back"; local counter `undo_used / destructive_actions` per week.
+- Pass threshold: 4 of 5 recover the first stop without help; weekly undo rate between 3 % and 30 % (below 3 % suggests it is not seen, above 30 % that the actions are too easy to trigger; targets are proposals, not facts).
+- Experiment: clickable on the current build for the baseline (the 5 s replaced snackbar), then the new build; 30 min x 5 users (LUX-23).
+- Decision: pass keeps the stack; fail adds a visible "Undo" row in the sheet (MI-10).
+
+### Lightest signals (the app has no analytics)
+
+1. **5-user sessions, every 2 to 3 weeks** on a real phone (LUX-46, LUX-29, LUX-49). One persona at a time; one outdoor session per cycle. Record screen and audio with consent (LUX-48). Plain stopwatch for time on task.
+2. **Local counters** in `localStorage` under one key (for example `s2g_metrics`): integers only, named events (`status_retap`, `search_mode_ai`, `search_mode_kw`, `search_mode_fallback`, `ai_review_edit`, `undo_used`, `destructive_action`, `sheet_open_weather`, `sheet_open_sky`, `sheet_open_stargaze`, `sheet_open_currency`, `fab_open`, `fab_action`). Read them from a hidden "Diagnostics" row in Settings that shows the numbers and offers Copy. No network. This covers baseline and SJ-27 usage with zero backend work.
+3. **Apps Script log (opt-in)**: a `log` tab in the existing spreadsheet; one row per day per install: date, random install id, the counter values, app version. The script already receives writes, so this is one new `doPost` action. It goes to the owner's own sheet, not to a third party.
+4. **Hypothesis log** (LUX-16): a table with ID, hypothesis, status, experiment, metric, target, actual, decision.
+
+| ID | Status | Experiment | Metric | Target | Actual | Decision |
+|---|---|---|---|---|---|---|
+| H1 | Untested | Offline clickable x 5 | correct "did it save" | 5 of 5 | | |
+| H2 | Untested | Cold-run concierge x 5 | median time to first spot | under 60 s | | |
+| H3 | Untested | First-click x 5 | correct first tap | 4 of 5 under 5 s | | |
+| H4 | Untested | Concierge x 5 to 10 | wrong rows per batch | at least 3 of 10 batches | | |
+| H5 | Untested | Paper prototype x 5 | correct prediction | 4 of 5 | | |
+| H6 | Untested | Wizard of Oz x 5 | results as expected | 8 of 10 per user | | |
+| H7 | Untested | Real-device airplane x 5 | time on task | 5 of 5 under 30 s | | |
+| H8 | Untested | Clickable x 5 | recovered first stop | 4 of 5 | | |
+Healthy targets (LUX-67): 2 to 4 hypotheses validated per cycle and at least 1 invalidated; zero invalidated means confirmation bias. Cap testing at one sprint ahead of building (LUX-60). Remove untested items after three sprints (LUX-64).
+
+### Privacy note
+
+Save2Go holds location, saved places and trip dates, which together describe where a person will be and when. The signals above are designed so that none of that leaves the phone by default: counters are integers with no place names, no coordinates, no profile name and no free text; the optional Apps Script log is off until the person turns on "Share anonymous usage numbers" in Settings (default off; plain-language explanation of what is sent; a visible switch to turn it off and a "Delete my usage data" row), and it carries only a random install id that resets on request (UXH-82, UXH-81, IOS-84, MI-20, MI-24). Test sessions use informed consent: tell people what is recorded, let them stop at any time, store recordings no longer than the synthesis week and never share a participant's real saved places (LUX-48). Any change that adds a new data field to the log needs the same plain-language line first; a feature that cannot be explained that simply is not built (SJ-20).
+
+---
+
+## Signature moments
+
+Rules: MI-21 (1 or 2 signature moments, on frequent visible actions, functional first, removal test), MI-89 (six criteria), MI-90 (limit 2 to 3, test at 1st, 10th and 100th use, early product invests near zero), MI-22 (never block behind a celebration), MI-26 (rich animation only for infrequent, high-impact moments), MI-60 (every animation says something), TD-84 (design the signature moment first), TD-28. Cautions: forms, settings, admin and error recovery are low-opportunity places (MI cautions); Save2Go is past MVP (V6 shipped) so one or two moments are justified, not three.
+
+### What exists today (verified in code)
+
+| Moment | Where | Today | Verdict |
+|---|---|---|---|
+| A. Day on the map: numbered pins, the "Now" and "Next" stop with a 2 s halo, legs fading in, one-shot "You're here" pulse with label | `style.css:2619-2634` (`v6IpHalo 2s ease-out infinite`), `style.css:2669-2672` (`v6IpPop 0.35s`, `v6LegIn`), `style.css:3142-3162` (`v6HereRing 1.6s`, label 2.1 s, reduced-motion branch), `map.js:1029` | Strong. The v1 summary already names it the signature. Functional (shows where you are in the day), distinctive, brand-aligned (violet halo, green "now"). Infinite halo has a reduced-motion rule (`style.css:2741`). | Protect and tighten |
+| B. Star or Done a spot, the card flashes and slides to its new place | `style.css:750-774` (`listCardStarFlash 0.52s ease-out`, done flash slate, undo flash pink), `aap.js:6478-6593` and `itinerary.js:1684-1761` (amber burst in place, then FLIP slide to top), `map.js:1823` | Frequent and functional (shows the new position), but: box-shadow spread animation is a paint-heavy property (TD-37), 0.52 s on the most frequent action (MI-26, MI-58 says minor feedback 100 to 300 ms), a pink ripple brings in the second accent (UX-B-24), and there is no reduced-motion path (UX-F-18). | Keep the idea, shrink and fix |
+| Candidates rejected | Holiday pulse and shake (`style.css:1263`, UX-D-22, UX-A-20), compass pulse, sky gauge shimmer | Infinite or decorative; no information. Not signature (MI-60, RUI-66). | Remove or stop looping |
+
+### Signature moment 1 (current, protect): "You're here, and this is your day"
+
+Criteria (MI-89): memorable yes, the pulse plus the "Now · until 14:30" stop is what a person describes ("it shows me where I am in my plan"); frequent yes on trip days, weekly or less otherwise (the weak point, see removal test); distinctive yes, no other saved-places app draws the day this way; functional yes, it answers "where am I in the plan?" (UXH-14); brand-aligned yes, one accent, calm; effortless yes, it plays once and does not block the map. Level: signature-grade in design, polished only until the three open issues are fixed.
+
+Current gaps against the rules: the Now halo is an open loop (MI-17) with no stop; contrast of the day-pin number is 3.3:1 white on `#8b7cf6` (UX-B-18, UX-0-02), the "!" overdue state differs from "up next" only by hue on the line (UX-B-20), and stepping stops snaps the camera back (UX-B-25).
+
+Proposed (small, not new art):
+- Trigger: opening a day, or tapping "Now" in the day bar. Rules: the camera fits the current stop with the leg to the next one; pulse plays once per open (not on each re-render). Feedback: pin pops (`v6IpPop` 0.35 s becomes 300 ms with the out-quart token), the halo repeats 3 times then stops (MI-17, RUI-66), the "You're here" label stays 2 s. Loops and modes: after the 5th open in a day the halo plays once only (MI-74 progressive reduction); a Settings "Reduce animations" is not needed because the OS setting is honoured.
+- Cap the halo at 3 repeats in CSS (`animation-iteration-count: 3`) instead of `infinite`; this removes the one open loop on the map.
+- Fill colour for the now/next pin number moves to `--v6-accent-fill` (4.93:1 with white, UX-0-02).
+
+### Signature moment 2 (proposed, rebuilt from B): "Saved" lands where you can see it
+
+Why this one (MI-21: frequent, visible, functional): saving, starring and marking done are the most repeated actions in Saved Spots and on the spot card; they currently signal success before the write lands (UX-E-01) and give nothing when a spot is added (UX-E-05). A moment that tells the truth and shows where the thing went is functional first, delightful second.
+
+- Trigger: tap the star, the Done check or Save in the add-spot sheet.
+- Rules: the visual change happens in under 100 ms (MI-11, MI-25): star fills, count updates. State then follows the write: "Saving" (a small ring on the star, MI-15 honest), then "Saved" (ring completes), or "Couldn't save. Retry" (UX-E-01). Debounce repeated taps (MI-41).
+- Feedback: one amber ring from the star icon, scale 1 to 1.6 and fade, 300 ms, out-quart (`transform` and `opacity` only on a `::after`, TD-37) replaces the 0.52 s box-shadow spread. If the row changes position by one row or more, the FLIP slide runs for 250 ms; otherwise no slide. On the map, the matching pin pulses once when the spot appears (links E-05's "Show" action to the pin). No pink ripple; Undo uses the accent ring (UX-B-24).
+- Loops and modes: first 3 stars use the full ring + label "Starred"; spots 4 to 10 ring only; beyond 10 the state change alone with a 150 ms fade (MI-74, MI-30). A "?" is not needed.
+- Accessible equivalents: `role=status` line "Starred Café Kitsuné" (MI-87, DET-65); the filled star plus a count change carries the information, so reduced motion loses nothing (RUI-65).
+
+Level after the change: polished, with one distinctive part (the pin pulse). Do not escalate to confetti or sound (MI-22, MI-65: haptics on iOS Safari do not exist; `navigator.vibrate` at `aap.js:242` and `map.js:1042` is Android-only and must stay optional).
+
+### Removal test (MI-89, signature-moments.md "Would they miss it")
+
+| Moment | Test | How to run it on Save2Go | Pass | If it fails |
 |---|---|---|---|---|
-| 0 · Cross-cutting | 5 | 6 | 1 | 12 |
-| A · App shell, account, settings, sync, GPS, feedback | 3 | 15 | 7 | 25 |
-| B · Map tab | 3 | 15 | 7 | 25 |
-| C · Search & filters | 3 | 12 | 11 | 26 |
-| D · Weather, sky, stargazing, currency, holidays | 5 | 15 | 4 | 24 |
-| E · Saved Spots, add spot, AI Assist | 4 | 14 | 9 | 27 |
-| F · Itinerary | 2 | 13 | 9 | 24 |
-| **Total** | **25** | **90** | **48** | **163** |
+| 1 Day on the map | Remove the halo and the "You're here" pulse for one user cohort of 5 for a week (Reduce Motion on their phone is a natural experiment, no code) | Ask on day 7: "what is the first thing you do on a trip day?" and "what would you miss?" | At least 3 of 5 mention seeing where they are in the plan unprompted, or ask for it back | Keep the pin and the label, drop the halo and the pulse |
+| 2 Saved lands | Same, with the ring and slide removed (state change only) | Count `status_retap` (H1) with and without; ask "did it save?" | No rise in re-taps and no "did it save?" questions without the ring | Keep only the filled star and the status line |
+Verdicts follow the table in `signature-moments.md`: missed = signature; "feels different" = polish; no reaction = decoration, then remove it (MI-60).
 
-No item is rated Critical. UX-0-03 (blocked zoom) is the closest; treat it as Critical if Android use matters. Area items marked "Fix with UX-0-xx" are delivered by that cross-cutting item.
+Also run at the 1st, 10th and 100th use (MI-90): the first save should smile; the tenth should be neutral to positive; at the hundredth it must be invisible and never block. Record in the hypothesis log (LUX-16).
 
-## Suggested order of work
+### How to protect them
 
-The skill's sequence is accessibility, then conventions, then craft, then polish. Items in the same bullet share code and should ship together.
+1. **Reduced motion.** Moment 1 already has a branch (`style.css:2741`, `3158`). Add the missing pieces with one shared flag, `const RM = matchMedia('(prefers-reduced-motion: reduce)')` (UX-0-10): list FLIP and the star ring skip when `RM.matches`; keep the information (filled star, status line) (RUI-65, TD-35, TD-36). Test: with Reduce Motion on, nothing loops and nothing moves more than a 150 ms fade.
+2. **Frequency budget.** Full version only on the first 3 uses of each moment, reduced after 10, state-only after 50 (MI-74), using a counter in `localStorage` (one integer per moment; the same Diagnostics row as the Lean UX counters). A hidden "Replay intro" is unnecessary for micro moments (MI-75: provide a way back only for taught hints).
+3. **Never block.** The ring and the pulse are `pointer-events: none`, the next tap is always accepted, the Undo window never starts late because of an animation (MI-22, MI-61, TD-34, MI-88).
+4. **Cheap properties only.** `transform` and `opacity` (TD-37, RUI-67); `will-change` only during the animation (TD-38). 60 fps on a mid-range Android or simplify (TD-02).
+5. **Keep to the token set** (see Design token proposal): durations 150, 200 and 300 ms only, ease-out entering, one expo-like curve (MI-62, RUI-58, TD-26).
+6. **Colour discipline.** Violet for state, amber only for "starred", green only for "now". No pink (UX-B-24), no third blue (the "You're here" ring uses `rgba(96,165,250)` at `style.css:3146-3153`; migrate it to the accent when the pulse is next touched).
+7. **Do not add moments** to forms, Settings, errors or sheets (MI cautions); there is no third candidate. Review once a quarter (MI-90) and delete any moment that fails the removal test (SJ-22 add-requires-kill).
 
-**Now (one sprint): honesty and access**
-- UX-0-01 contrast tokens + UX-0-02 primary button fill. This fixes about 70 % of the measured contrast failures with two token changes.
-- UX-0-03 allow zoom + UX-0-04 text scaling + UX-0-05 targets ≥ 44 px on chips, close buttons, the done check and calendar days.
-- Status honesty: UX-E-01 (write status), UX-F-15 ("Saved" only when confirmed), UX-D-04 (AQI), UX-D-03 ("Near you"), UX-D-15 (currency header), UX-A-06 (log-out copy + pending queue).
-- Lost input and dead ends: UX-C-01 (keep the query), UX-E-02 (AI progress exit), UX-F-01 (banner ✕ reverts a plan).
+---
 
-**Next: conventions and consistency**
-- UX-0-06 one sheet behaviour (grabber + swipe + focus), together with UX-B-02, UX-C-08, UX-F-08 and UX-A-17.
-- UX-0-07 one Undo model, together with UX-A-16, UX-C-18, UX-E-15, UX-F-03, UX-F-17 and UX-D-21.
-- UX-0-08 dialog semantics, together with UX-D-13 and UX-E-11.
-- UX-B-01 keep the tapped pin visible, UX-B-03/04 the "+" button, UX-C-02 a pinned Filters chip, UX-C-10 the filter sheet keeping focus.
-- Bring the legacy screens into V6: UX-D-01 (planner cards), UX-E-11 (add-spot / AI modals), UX-B-06 (route sheet).
+## Design token proposal
 
-**Later: craft and delight**
-- UX-0-09 focus rings, UX-0-10 reduced-motion gaps, UX-0-11 increased contrast / light appearance, UX-0-12 copy pass. Then the Low items in each area.
+### Current spread (measured on `style.css`, 3,163 lines; V6 block = lines 1633 to 3163)
+
+Method: regex scan over declarations with comments removed (`/tmp/spread.py` run with `python3 -I`). Counts are declarations, not rendered nodes; `padding`/`margin`/`gap` count every px value in a shorthand; transition counts include delay values when written as `0.2s`, so durations are slightly overstated. Whole-file figures include legacy rules; the V6 block is what new work touches.
+
+| Property | Distinct values, whole file | Distinct, V6 block | Most used | Comment |
+|---|---|---|---|---|
+| `font-size` | 24 (7 to 34 px) | 22 | 12.5 px x47, 12 px x46, 13 px x42, 14 px x34, 11 px x33, 15 px x19 | 12 / 12.5 / 13 / 13.5 / 14 / 14.5 differ by half pixels; 9 and 10 px: 10 rules in V6 (UX-0-04) |
+| `padding` (px values) | 22 | 21 | 12 x48, 10 x42, 16 x31, 4 x27, 14 x22, 6 x20 | 10, 14, 9, 7, 5, 3, 18, 22 are off-scale (RUI-11) |
+| `margin` / `gap` (px values) | 16 | 16 | 6 x55, 8 x50, 4 x39, 10 x32, 12 x26, 2 x26 | 6 and 10 dominate; 4 and 8 are second |
+| `border-radius` | 19 | 17 | 50% x29, 10 x24, 12 x22, 20 x15, 999 x14, 14 x12 | 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20 all in use |
+| transition / animation durations | 53 | 22 | 0.2 s x12, 0.15 s x5, 0.28 s x5, 0.18 s x4 | 0.12 to 2.1 s; 0.15, 0.16, 0.18, 0.2, 0.25, 0.26, 0.28 all mean "quick" |
+| easing | 15 | 9 | `ease` x30 of 53 uses in V6 (84 of 159 whole file), `ease-out` x7, `cubic-bezier(0.2,0.8,0.2,1)` x5 | 57 % of V6 transitions use the default `ease` (TD-25, MI-62) |
+| `box-shadow` | 53 | 25 | | most are glows or rings; elevation by shadow is invisible on `#0b0f17` (RUI-71) |
+| colour tokens | 14 `--v6-*` custom properties (`style.css:1633-1648`), no spacing, type, radius or motion tokens | | | Tailwind slate text classes still used in legacy markup (slate-500 x112, slate-600 x67; `ux-skills/ux_measurements.md`) |
+
+Result: 22 font sizes, about 21 padding values, 17 radii and 22 durations for what are really 8 sizes, 7 spaces, 6 radii and 5 durations. The cost shows in the backlog: nothing under 11 px should exist (UX-0-04) and nothing under 44 px should be a primary target (UX-0-05), and neither can be enforced without tokens (LUX-43: the style guide includes the spacing scale and the code is the source of truth; TD-62; RUI-11).
+
+### New contrast numbers (WCAG relative luminance; computed with a Python script)
+
+```
+text      #e6e9ef  on bg #0b0f17 15.77  s1 #121826 14.58  s2 #1a2132 13.21  s3 #232b3f 11.60
+text-2    #a3abbb  on bg  8.31   s1  7.68   s2  6.96   s3  6.11
+text-3    #8c95a8  on bg  6.37   s1  5.89   s2  5.34   s3  4.69   (s4 #2d3750 3.93 FAIL, chip #283044 4.37 FAIL)
+text-3 OLD #6f788b on s1  4.00   s2  3.62   s3 3.23  (fails everywhere)
+accent    #8b7cf6  on bg  5.76   s1  5.33   s2  4.83   s3  4.24 (FAIL as text)   s4 3.56 (ok as 3:1 UI)
+accent-text #a89cf8 on s1 7.41   s2  6.71   s3  5.89   s4  4.95
+white on accent-fill #6d5ae6 4.93     white on pressed #5b49d1 6.33     white on old #8b7cf6 3.33 (FAIL)
+bad text  #f87171  on s1  6.41   s2  5.81   s3  5.10
+white on bad-fill #c93c3c 5.01     (bad-fill vs s1 3.54 = ok as a 3:1 UI edge)
+line #283044 vs s1 1.35   (decorative only)     line-strong #667290 vs s1 3.69, s2 3.35, s3 2.94
+snackbar text #121826 on #e6e9ef 14.58     snack action #534ab7 on #e6e9ef 5.70
+ok #34d399 on s1 9.22     warn #fbbf24 on s1 10.62
+text at 60 % opacity on s1 5.91, at 50 % 4.48 (FAIL), at 40 % 3.36 (FAIL)   -> TD-55 "tertiary = 40 % opacity" cannot be used here
+```
+
+Four findings that change the backlog wording:
+1. The existing surface steps are nearly invisible: bg to sheet is 1.08:1, sheet to surface is only 1.04:1 (`#121826` to `#161c28`), surface to the current chip fill `#283044` 1.30:1. Elevation on dark is carried by lighter surfaces (RUI-71), so the ladder below widens each step to 1.10, 1.14 and 1.19 (about 1.08 to 1.19 across 5 steps).
+2. `--v6-text-3 #8c95a8` is only safe up to surface 3 (4.69:1). On the current chip fill `#283044` it measures 4.37:1 and fails; chips move to surface 3 (`#232b3f`) or use `--v6-text-2` (5.70:1), as UX-0-01 already says.
+3. `--v6-accent #8b7cf6` as text fails on surface 3 (4.24:1), which is where chips and selected states sit. Keep it for icons, focus rings and borders (3:1 needed) and add `--v6-accent-text #a89cf8` for accent-coloured text on raised surfaces (5.89:1).
+4. The snackbar action `#534ab7` on `#e6e9ef` computes to 5.70:1, so it passes; UX-C-23's concern is position and duration, not this contrast. Verified here, not assumed.
+
+### Token block
+
+```css
+/* Save2Go V6 tokens. Source of truth for new code; migrate old values opportunistically (see mapping). */
+:root {
+  /* ── Colour roles (dark only; elevation = lighter surface, RUI-71, RUI-68, TD-61, IOS-60) ── */
+  --v6-bg:          #0b0f17;   /* app, map letterbox. never #000 (RUI-68, TD-54)             */
+  --v6-surface-1:   #121826;   /* sheet, tab bar (was --v6-sheet)                              */
+  --v6-surface-2:   #1a2132;   /* row, card inside a sheet                                    */
+  --v6-surface-3:   #232b3f;   /* chip, input, menu, popover (was #283044)                    */
+  --v6-surface-4:   #2d3750;   /* pressed or selected surface; no body text lighter than text-2 */
+  --v6-line:        #283044;   /* decorative hairline only, 1.35:1                            */
+  --v6-line-strong: #667290;   /* input and unselected-control outline, 3.69:1 on s1 (UXH-67 3:1) */
+  --v6-hl:          rgba(255,255,255,.06); /* 1px top highlight on sheets: depth without shadow (RUI-31) */
+
+  --v6-text:        #e6e9ef;   /* 14.58:1 on s1                                             */
+  --v6-text-2:      #a3abbb;   /* 7.68:1                                                    */
+  --v6-text-3:      #8c95a8;   /* 5.89:1 on s1, 4.69:1 on s3; never on s4 or chip #283044  */
+  --v6-on-fill:     #ffffff;
+
+  --v6-accent:      #8b7cf6;   /* icons, rings, borders, text on bg/s1/s2 only (4.83 min)    */
+  --v6-accent-text: #a89cf8;   /* accent text on s3/s4: 5.89:1                               */
+  --v6-accent-fill: #6d5ae6;   /* filled buttons, badges, day-pin numbers: white = 4.93:1    */
+  --v6-accent-fill-press: #5b49d1; /* white = 6.33:1                                         */
+  --v6-accent-soft: rgba(139,124,246,.16);
+  --v6-accent-line: rgba(139,124,246,.55);
+
+  --v6-ok: #34d399;  --v6-warn: #fbbf24;  --v6-bad: #f87171;   /* text and icons; pair with icon + word (UXH-69) */
+  --v6-bad-fill: #c93c3c;                                       /* destructive button, white = 5.01:1 (UX-A-08) */
+  --v6-snack-bg: #e6e9ef;  --v6-snack-text: #121826;  --v6-snack-action: #534ab7;  /* 14.58 and 5.70 */
+
+  /* ── Type (rem so OS text size works, UX-0-04; no clamp on UI chrome, WT-28 caution) ── */
+  --v6-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; /* WT-83, 0 KB */
+  --v6-fs-2xs:  0.6875rem;  /* 11  tab labels, badges only (IOS-52 floor)                  */
+  --v6-fs-xs:   0.75rem;    /* 12  captions, row meta (needs 4.5:1: text-3 passes)         */
+  --v6-fs-sm:   0.8125rem;  /* 13  chip, secondary row text, snackbar                      */
+  --v6-fs-md:   0.875rem;   /* 14  buttons, dense body                                     */
+  --v6-fs-base: 1rem;       /* 16  row title, body, every input (no iOS focus zoom, UX-A-19) */
+  --v6-fs-lg:   1.125rem;   /* 18  sheet title                                             */
+  --v6-fs-xl:   1.25rem;    /* 20  section or stat                                         */
+  --v6-fs-2xl:  1.5rem;     /* 24  large number (temperature, amount)                      */
+  --v6-fs-3xl:  1.875rem;   /* 30  largest, one per screen                                 */
+  --v6-lh-tight: 1.2;  --v6-lh-ui: 1.35;  --v6-lh-body: 1.5;   /* headings / rows / text (WT-20, IOS-53) */
+  --v6-fw-regular: 400;  --v6-fw-medium: 500;  --v6-fw-strong: 600;   /* RUI-18, WT-45 */
+  --v6-num: tabular-nums lining-nums;   /* currency, temperature, times (TD-16, WT-46, WT-85) */
+
+  /* ── Space (4-based; 12 kept as a documented dense-UI step; RUI-11, IOS-05, LUX-43) ── */
+  --v6-s-1: 0.25rem;  /*  4 icon + label (RUI-13)   */
+  --v6-s-2: 0.5rem;   /*  8 in-group gap            */
+  --v6-s-3: 0.75rem;  /* 12 row padding, chip x     */
+  --v6-s-4: 1rem;     /* 16 content margin (IOS-05) */
+  --v6-s-5: 1.5rem;   /* 24 section gap             */
+  --v6-s-6: 2rem;     /* 32 */
+  --v6-s-7: 3rem;     /* 48 major block             */
+  --v6-hit: 2.75rem;  /* 44 minimum hit height or width (UX-0-05, IOS-06, DET-08) */
+
+  /* ── Radius (RUI-48 soft system; inner = outer minus padding) ── */
+  --v6-r-xs: 4px;  --v6-r-sm: 8px;  --v6-r-md: 12px;  --v6-r-lg: 16px;  --v6-r-sheet: 20px;  --v6-r-pill: 999px;
+
+  /* ── Elevation: surfaces on dark, shadow only where something floats over the map ── */
+  --v6-shadow-float: 0 4px 14px rgba(0,0,0,.35);     /* FAB, info pill, spot card over map */
+  --v6-shadow-top:   0 10px 28px rgba(0,0,0,.45);    /* snackbar over sheets (inverse light surface) */
+
+  /* ── Motion (MI-62: few durations; TD-25: no default ease) ── */
+  --v6-dur-press: 100ms;   /* press scale .97 (MI-59, RUI-60)                      */
+  --v6-dur-fast:  150ms;   /* chip, toggle, exits (RUI-58 exit faster)             */
+  --v6-dur-base:  200ms;   /* default: fades, row state, snackbar out (RUI-56)     */
+  --v6-dur-slow:  300ms;   /* sheet and snackbar in, pin pop (RUI-59, TD-27)       */
+  --v6-dur-long:  500ms;   /* ceiling: map fly-to; nothing else                    */
+  --v6-ease-out:    cubic-bezier(0.22, 1, 0.36, 1);   /* entrances: out-quint (TD-26)       */
+  --v6-ease-in:     cubic-bezier(0.5, 0, 0.75, 0);    /* exits: in-quart (TD-26)            */
+  --v6-ease-inout:  cubic-bezier(0.83, 0, 0.17, 1);   /* on-screen moves: in-out-quint      */
+  --v6-ease-pop:    cubic-bezier(0.34, 1.56, 0.64, 1);/* pin and badge pop only (TD-26 out-back, 14 uses today) */
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --v6-dur-press: 0.01ms; --v6-dur-fast: 0.01ms; --v6-dur-base: 0.01ms; --v6-dur-slow: 0.01ms; --v6-dur-long: 0.01ms; } /* TD-35, RUI-65 */
+}
+@media (prefers-contrast: more) {
+  :root { --v6-line: #3a4560; --v6-text-3: var(--v6-text-2); --v6-line-strong: #78849f; } /* UX-0-11; 4.73:1 on s1 */
+}
+```
+
+### Why each group (rule IDs and numbers)
+
+| Group | Decision | Justification |
+|---|---|---|
+| Colour roles | One neutral ladder bg, s1 to s4, steps 1.08 to 1.19:1 | RUI-71 (elevation = lighter surfaces), RUI-68 and RUI-69 (no pure black, `#09090b`-style off-black), TD-61 (bg `#0a0a0a`, surface `#141414` pattern), IOS-60 (layered backgrounds). Today's s1 to s2 step is 1.04:1, so rows and sheets blur together. |
+| | `--v6-text-3 #8c95a8` | Kept from UX-0-01: 5.89:1 on s1, 5.67 on `#161c28`, 6.37 on bg (UXH-39, UXH-67, RUI-76). Valid on s1 to s3. Solid hex, not opacity: TD-55's 40 % tertiary measures 3.36:1 here, so it is rejected (cautions in the TD digest). |
+| | `--v6-accent-fill #6d5ae6` | Kept from UX-0-02: white 4.93:1 (UXH-39). Keeps the hue; the accent is not desaturated further (RUI-70 vs IOS-59: checked on screen by contrast, not by rule). |
+| | New `--v6-accent-text #a89cf8` | `#8b7cf6` text on s3 is 4.24:1. UXH-39 4.5:1, RUI-23. RUI-26: one accent, three accent tones with fixed jobs (text, fill, line). |
+| | `--v6-line-strong #667290` | Controls need a 3:1 boundary (UXH-67, IOS-62, DET-16); the decorative `#283044` hairline is 1.35:1. Inputs and unselected chips use `line-strong`. Not for decoration. |
+| | `--v6-bad-fill #c93c3c` | White on `#dc2626` is 4.83:1 and on `#c93c3c` 5.01:1; RUI-09 (red confirm button, not screaming); UX-A-08. |
+| | Semantic colours stay text-only with an icon and a word | UXH-69, UXH-80, RUI-75, IOS-69. |
+| Type | 9 steps: 11, 12, 13, 14, 16, 18, 20, 24, 30 px, in rem | Replaces 22 sizes. Ratios approximate RUI-15 and WT-21 (about 1.2 upward); min 11 px (IOS-52, UX-0-04); body and inputs 16 px (WT-18, UXH-53, UX-A-19). Row meta stays 12 px but now has 5.89:1. Dense UI line height 1.35 (WT-20: UI cells 1.3 to 1.4, IOS-53: at least 1.3). rem, not `clamp()`: fixed-height chips and a phone-width column gain nothing from fluid type and clamp can fight the user's text size (WT cautions, WT-75). |
+| | System stack, no web font | WT-83 and WT-31 (payload 0 KB, offline PWA). TD-09 ("never system-ui") is scoped to hero experiences and is rejected here (TD cautions). `--v6-num` gives tabular figures for currency, temperature and agenda times (TD-16, WT-46). |
+| | Weights 400, 500, 600 | RUI-18, WT-22: change one or two of size, weight, colour between levels, never all three. |
+| Space | 4, 8, 12, 16, 24, 32, 48 | RUI-11 and LUX-43 (4, 8, 16, 24, 32, 48); IOS-05 (8, 16, 24; 16 content margin). 12 is the one deliberate extra because 48 of 253 V6 padding values are 12 px and 42 are 10 px (rows, chips). RUI-12: gap between groups larger than within. `--v6-hit` 44 px is a token so "all targets 44" is checkable (UX-0-05). |
+| Radius | 4, 8, 12, 16, 20, pill | RUI-48 (4, 8, 12, 16, full), MI-86 (snackbar 8 px; the present 12 px is kept as `--v6-r-md`), existing sheet 20 px (15 uses). From 17 values to 6. |
+| Elevation | Shadow only for objects floating over the map | RUI-71, RUI-31, RUI-29 (do not make everything float). A 1 px top highlight `--v6-hl` gives depth on dark sheets (RUI-31). |
+| Motion | 100, 150, 200, 300, 500 ms | MI-62 (100, 200, 300, 500), MI-59 (press 50 to 100, fade 150 to 300, sheets 200 to 400), RUI-55 to RUI-57 (about 200 ms default, over 400 ms sluggish), TD-27 (fast 150, normal 300). Exit faster than enter (RUI-58, MI-84: toast in 300, out 200). The app stays within 100 to 300 ms; the one-shot "You're here" pulse (1.6 s, `style.css:3153`) and the halo are named exceptions, not tokens. |
+| | Easing: out-quint, in-quart, in-out-quint, out-back | TD-25 bans default `ease` (57 % of V6 transitions use it today), TD-26 gives these exact curves; out-back exists in the file 14 times already and is confined to pops (IOS-49: spring, brief, purposeful). RUI-67 and TD-37: animate `transform` and `opacity` only. |
+| | Reduced motion collapses durations | RUI-65, TD-35: one place for UX-0-10. Replace slides with fades; keep information off the animation (DET-65). |
+
+### Migration map (old value to token) and order
+
+- Type: 9, 10, 10.5, 11, 11.5 px to `fs-2xs` (11) only for tab labels and badges, otherwise to `fs-xs` (12); 12.5 to `fs-xs`; 13.5 to `fs-sm`; 14.5 to `fs-md`; 15, 15.5, 16, 17 to `fs-base`; 22 to `fs-xl` or `fs-2xl`; 26 to `fs-2xl`; 34 to `fs-3xl`.
+- Space: 2, 3 to 4 (hairlines excepted); 5, 6, 7, 9 to 4 or 8; 10, 14 to 12; 18, 20, 22 to 16 or 24; 28 to 24 or 32; 36, 40 to 32 or 48.
+- Radius: 2, 3 to 4; 6, 7, 9, 10, 11 to 8 or 12; 13, 14, 15, 18 to 12 or 16; 50 % and 999 px stay as circle and pill.
+- Duration: 0.12, 0.15, 0.16, 0.18 to `fast`; 0.2, 0.22, 0.25, 0.26, 0.28 to `base` or `slow`; 0.3, 0.35 to `slow`; 0.4 and above only for named pulses.
+- Order: (1) colour tokens with UX-0-01 and UX-0-02 (two edits, about 70 % of contrast failures per the backlog); (2) type tokens with UX-0-04 as each screen is rebuilt; (3) space and radius as part of UX-0-05 target work; (4) motion tokens with UX-0-10 and UX-0-06 (one sheet helper). Do not mass-replace; one PR per surface, run the contrast scan after each (LUX-66).
+- Guard (SJ-22 add-requires-kill): a new hex, px size or duration is allowed only if a token it replaces is deleted in the same change. Lint: `grep -nE "font-size:\s*[0-9.]+px" style.css` should shrink every release.
+- Verification: re-run the contrast and target scans; Quick Diagnostics row 5 of refactoring-ui (spacing from a scale), rows 4 and 5 of web-typography (levels distinct, tested on a real phone), row 4 of top-design (no default `ease`; adapted to a utility app, see the TD cautions).
+
+---
+
+## How to use the 10 skills during development
+
+The ten skills are: Apple design (HIG; `Apple_SKILL.md`, which reads pages from developer.apple.com) and the nine digests in `ux-skills/digests/` (DET, IOS, LUX, MI, RUI, SJ, TD, UXH, WT). Full sources: `Shelf 3 UI UX skills/<skill>/SKILL.md` and `references/*.md` (currently in the Downloads folder; reference paths below are relative to it). Rule of thumb: open the digest first (one table, stable IDs), open the full reference only for a template or worked example.
+
+Three guards from the digests that apply at every stage:
+- Top-design: use only the craft layer (focus, loading and empty states, easing, tokens, reduced motion). Rules tagged [MKT] (hero type, scroll hijack, smooth-scroll libraries, custom cursors) do not apply to a utility PWA.
+- iOS-native rules must be translated to web: no Dynamic Type API, no SF Symbols, no `UIFeedbackGenerator` (use rem, inline SVG, optional `navigator.vibrate` on Android only).
+- Lean UX does not make accessibility, privacy or contrast a hypothesis (LUX-70). Those are fixed, then checked.
+
+### Workflow by stage
+
+| Stage | Question | Open this | Output |
+|---|---|---|---|
+| **1. Planning an item** | Is this the right thing, and how will we know it worked? | (a) Backlog item and its Heuristic, Nielsen severity (0 to 4; UXH-27, UXH-57 anchors) and Apple severity. (b) `ux-heuristics/references/audit-template.md` to write findings. (c) SJ: One Thing test (SJ-02), steps-to-value count (SJ-04, SJ-05), add-requires-kill (SJ-22), force-rank (SJ-21); `steve-jobs-design-review/references/simplicity-and-focus.md` for the simplicity audit and the no list. (d) LUX: standards fix or behaviour change? Standards fixes need no experiment; behaviour changes get a hypothesis (LUX-09, LUX-62) from `lean-ux/references/hypothesis-canvas.md`, with a pre-committed threshold (LUX-11) and the cheapest experiment (LUX-19, LUX-21; `lean-ux/references/experiment-patterns.md`). | A 5-line story: item ID, One Thing it serves, what it removes, hypothesis or "no experiment, fix and observe", acceptance test. |
+| **2. Designing** | Is it obvious, honest and calm? | (a) DET: seven stages and two gulfs (`design-everyday-things/references/seven-stages.md`, `two-gulfs.md`): can people tell what to do (DET-01), what happened (DET-50 to DET-57), how to recover (DET-62, DET-75)? (b) MI: write Trigger, Rules, Feedback, Loops and modes in one line each (MI-01) and map the six states (MI-27, MI-32; `microinteractions/references/rules-and-state.md`). (c) RUI: grayscale first (RUI-01), one primary action (RUI-08, SJ-07), hierarchy by size, weight or colour, not all three (RUI-03, WT-22). (d) Tokens from the Design token proposal. (e) Apple page for the pattern (see table). (f) Cheapest prototype: paper or first-click for flow and labels (LUX-22, LUX-30), a real-device clickable for motion and latency (SJ-66). | Sketch or clickable plus a states table (empty, loading, partial, full, error, offline, disabled) and the copy strings. |
+| **3. Building** | Is it built from tokens, semantic and cheap to run? | (a) Tokens only: no new hex, px size or duration (see guard in the token section). (b) Semantics: real `<button>`, `aria-label` on icon buttons, `role=dialog`+`aria-modal`+focus in and out, `aria-live` for status (RUI-79 to RUI-83, UXH-75, MI-43, MI-87); build on the shared sheet and snackbar helpers (UX-0-06, UX-0-07), do not add a new one. (c) Inputs 16 px, right `inputmode`, label above (UX-A-19, IOS-24, RUI-43, RUI-45). (d) Motion: `transform` and `opacity` only, interruptible, reduced-motion branch written with the animation (TD-37, MI-61, RUI-65). (e) Text under test at 360, 390 and 430 px wide, long names, 0, 1 and many items, 200 % text (MI-44, UXH-68, IOS-01). (f) Increment the service worker cache version, or the PWA serves stale files (`sw.js`, `save2go-v5-r37`). | A PR that lists which tokens and shared helpers it uses and which states it covers. |
+| **4. QA** | Does it pass the measured floor and a cold run? | (a) Re-run the lead's scans from `ux-skills/ux_measurements.md`: contrast (4.5:1 text, 3:1 UI), targets (44 px), type size (11 px), `:focus-visible`, reduced motion. (b) Quick Diagnostics, one per skill, on the changed surface (table below). (c) Offline, slow network and failure paths with DevTools throttling and airplane mode (MI-42, DET-66). (d) 5 users or yourself after a break, cold, on a real phone, timing the path (SJ-54, SJ-61, LUX-29). (e) VoiceOver pass on iPhone for the changed flow (IOS-70, UXH-76). (f) UXH-43 dark-pattern check on anything touching sharing, permissions or deletion. | Scan numbers, screenshots on device, a list of hesitations from the cold run (each "oh, that's because" is a fix: SJ-55). |
+| **5. Release** | Is the promise true and the back of the fence signed? | (a) SJ launch readiness: write the promise in one sentence and test exactly that (SJ-53); open one invisible surface (SJ-68); read every new string aloud (SJ-51). (b) LUX Definition of Done (LUX-65). (c) Apple release lens: severity roll-up, no new High. (d) Update the hypothesis log and the scorecards. | Release note with promise, hypothesis status and which cut was made (SJ-22). |
+| **6. After release** | Did behaviour change? | LUX-66: Day 1 verify counters and scans; Week 1 compare with target; Week 2 three follow-up interviews or sessions. SJ-72: re-run the cold walkthrough 2 to 4 weeks later. SJ-27: 90-day feature review with the local counters. SJ-28: delete expired flags. | Validated, invalidated or inconclusive recorded; at least one removal per quarter (LUX-67). |
+
+### Which diagnostic to run, when
+
+Score each skill with its own method (digest top lines). Target on any surface you touch: 9 or more.
+
+| Skill | Diagnostic (rows) | Run at | Score method |
+|---|---|---|---|
+| Apple | 5 lenses in priority order (accessibility, conventions, visual and craft, interaction, content), severity rules | Stage 1 triage, Stage 5 roll-up | Rating word and severity |
+| DET | 5 rows: discoverability, evaluation, error recovery, mapping, constraints | Stage 2 and Stage 4 | 2 points per row |
+| IOS | 6 rows (safe areas, 44 pt, dark mode, text scaling, VoiceOver, native navigation) + 4 idiom points | Stage 4 on device | 1 point per row + idiom points |
+| LUX | 8 rows (assumptions, hypothesis, lowest fidelity, whole team, weekly research, outcomes, agile, invalidated hypothesis) | Stage 1 and Stage 6, per cycle | about 1.25 per yes |
+| MI | 8 rows (trigger, state, rules, feedback in 100 ms, scaled feedback, evolves, modes, learnable) | Stage 2 and Stage 4, per interaction | passed / 8 x 10 |
+| RUI | 8 rows (blur test, grayscale, white space, labels de-emphasised, spacing scale, width, contrast, shadows) | Stage 2 and Stage 4 | satisfied / 8 x 10 |
+| SJ | 7 rows (One Thing, 3 steps, cold, demo on device, cut, back of fence, pride) | Stage 4 cold run, Stage 5 | 7/7 = 10 down to 2/7 = 3 or less |
+| TD | Craft rows only: focus, loading and empty states, easing, reduced motion, CLS and LCP (rows 4, 9, 10, 11, 12; skip 1, 5, 7, 8 as N/A) | Stage 3 and Stage 4 | 1 point per yes on applicable rows |
+| UXH | 10 rows (what is this, main action, navigation, search, status, errors, undo, no-hover, labels, "huh?") + `ux-heuristics/references/wcag-checklist.md` | Stage 4 | subtract per failed row by severity |
+| WT | 10 rows (16 px, measure, line-height, level contrast, real devices, payload, fallbacks, 200 % zoom, orphans, links) | Stage 3 and Stage 4 | 1 per row |
+
+### Per-surface lookup
+
+For each surface: skills and rules to apply, the reference file to open, the Apple page, and the backlog items that already describe the surface (read these first; they hold the code locations).
+
+| Surface | Rules to apply | Reference files to open | Apple HIG page | Backlog items |
+|---|---|---|---|---|
+| **Bottom sheet** (filter, weather, currency, trip form, settings, stop sheet) | Grabber that works plus a visible close and Escape (MI-04, MI-06, DET-11, DET-13, IOS-19); focus in and out and `inert` background (RUI-79); one primary action (SJ-07, RUI-08); a one-sentence purpose (SJ-03); 44 px targets (DET-08); sheet height and keyboard (IOS-28); animate `transform` only (TD-37) with the slow token | `design-everyday-things/references/affordances.md`; `microinteractions/references/trigger-design.md`; `ios-hig-design/references/navigation.md`; `refactoring-ui/references/accessibility-depth.md` | `sheets.md`, `modality.md` | UX-0-06, UX-0-08, UX-C-08, UX-C-10, UX-F-08, UX-F-07, UX-A-17 |
+| **List row** (Saved Spots, trip card, tasks) | Row 44 pt (IOS-06, IOS-34); meta in text-3 at 4.5:1 (UXH-39); one primary tap, secondary actions with visible controls and 44 px hit areas (MI-54, DET-11); VoiceOver label that carries state (IOS-66, IOS-67); no nested interactive elements; vary emphasis (RUI-40); long names truncate with ellipsis, titles may wrap to 2 lines, never body (RUI-49) | `refactoring-ui/references/accessibility-depth.md`; `design-everyday-things/references/signifiers.md`; `ios-hig-design/references/components.md` | `lists-and-tables.md` | UX-E-12 to UX-E-16, UX-E-27, UX-F-19, UX-F-04, UX-F-06 |
+| **Form and input** (add spot, trip dates, currency amount, planner search) | Label above field, placeholder only as format hint (DET-21, RUI-43); 16 px inputs (WT-18); correct keyboard type and autocapitalisation (IOS-24 to IOS-27); constrain before correcting: pickers over typing, existing city and category as options (MI-35, DET-41, UXH-21); inline errors on blur next to the field (MI-37, UXH-88, DET-32); disable on submit (MI-41, DET-59); keep typed input on failure (MI-36, DET-76); optional marked, not required (UXH-32) | `design-everyday-things/references/constraints.md`, `human-error.md`; `microinteractions/references/rules-and-state.md`; `ios-hig-design/references/keyboard-input.md`; `ux-heuristics/references/nielsen-heuristics.md` (H5) | `entering-data.md`, `pickers.md` | UX-E-06 to UX-E-09, UX-E-23, UX-A-19, UX-F-09, UX-F-10, UX-D-17, UX-D-18, UX-D-20 |
+| **Map pin and map controls** | Selected pin identifiable within 100 ms (MI-11, DET-87); pin legible and 44 px hit area (UXH-36, IOS-07); state by shape, number and text, not colour alone (UXH-69, DET-16); direct manipulation maps (DET-34); no gesture-only access (MI-06); fly-to and pulses respect reduced motion (RUI-65); keep Leaflet in charge of touch (UX-0-03) | `design-everyday-things/references/mappings.md`, `signifiers.md`; `microinteractions/references/feedback-patterns.md`; `top-design/references/layout-systems.md` (safe areas only) | `maps.md`, `motion.md` | UX-B-01, UX-B-09 to UX-B-11, UX-B-17 to UX-B-22, UX-B-25, UX-D-10 |
+| **Toast and snackbar** | Reserve for actions the user may undo or a result worth confirming (MI-69, MI-29); Undo 8 s, 10 s with the stack, info 5 s, error persists with Retry (MI-85, UX-0-07); `role=status` or `alert`, no focus steal, pause on touch (MI-87); bottom-centre, above tab bar and sheet footer (MI-84, MI-86, UX-C-23); text states what happened ("Starred Café Kitsuné", not "Done": DET-56); in 300 ms, out 200 ms (RUI-59) | `microinteractions/references/feedback-patterns.md` and `case-studies.md` (toast spec); `design-everyday-things/references/feedback.md` | `feedback.md`, `undo-and-redo.md` | UX-0-07, UX-A-15, UX-A-16, UX-C-23, UX-E-15, UX-F-03, UX-F-17 |
+| **Empty state** | Illustration or icon, one explanation, one primary action (RUI-38, MI-40, UXH-11, SJ-40); show what good looks like or a sample (SJ-41); not a spinner that never ends (UX-E-17); empty because of a filter vs empty because new: different copy and next step (UX-C-20); designed as hero quality (TD-48) | `steve-jobs-design-review/references/end-to-end-experience.md` (Stage 3); `microinteractions/references/rules-and-state.md` (state map) | `onboarding.md`, `loading.md` | UX-E-17, UX-F-14, UX-C-20, UX-D-05 |
+| **Error and offline** | What happened, what it means for your data, what to do (SJ-44, DET-62, UXH-25); next to the source (MI-16, MI-38); preserve work (MI-36, SJ-45); Retry or an alternative path (DET-76); never silent (DET-66); honest status (SJ-46, DET-64, DET-80); offline queue says "Will sync when online" (MI-42); icon + word + colour (UXH-69) | `design-everyday-things/references/human-error.md`; `ux-heuristics/references/nielsen-heuristics.md` (H9); `microinteractions/references/rules-and-state.md` | `alerts.md`, `feedback.md` | UX-A-01, UX-A-04, UX-A-06, UX-D-04, UX-D-05, UX-D-11, UX-E-01, UX-E-04, UX-F-15 |
+| **AI feature** (AI search, AI Assist import, AI trip suggestions) | Show what is sent and where it goes (UXH-82, UX-C-13); progress that is honest and has an exit (MI-15, MI-28, MI-63, UX-E-02); AI is a suggestion: review before write (SJ-45, UX-E-03), Undo after (SJ-16); show which mode ran (MI-19, UXH-01); never pre-check data-sharing (MI-24); prototype as Wizard of Oz first (LUX-25); Apple generative-AI guidance | `lean-ux/references/experiment-patterns.md`; `microinteractions/references/feedback-patterns.md` (time thresholds); `ux-heuristics/references/dark-patterns.md` | `generative-ai.md`, `progress-indicators.md` | UX-C-06, UX-C-13, UX-C-15, UX-C-16, UX-E-02, UX-E-03, UX-E-21, UX-E-22, UX-E-26 |
+| **Copy** | Sentence case house style; verb + noun buttons, no "OK" or "Submit" (UXH-03, MI-47, IOS-40); cut half the words (UXH-09, SJ-19); errors in three parts (UXH-25); no developer words (SJ-51); one term per concept (UXH-20, DET-81); confirmation states the outcome (UXH-12); decline options neutral (UXH-84); locale-aware dates and currency (UXH-78, DET-39); allow 30 % text growth (UXH-77) | `ux-heuristics/references/krug-principles.md`, `cultural-ux.md`, `dark-patterns.md`; `web-typography/references/css-implementation.md` (micro-typography); source of truth `Save2Go_UI_Strings.xlsx` (UX-0-12) | `writing.md` | UX-0-12, UX-A-14, UX-B-13, UX-C-14, UX-D-19, UX-E-24, UX-F-16 |
+
+Reference files not listed above that are worth knowing: `refactoring-ui/references/theming-dark-mode.md` (dark palette and testing checklist, used for the token block), `web-typography/references/responsive-typography.md` (rem, clamp, 200 % zoom checklist; apply rem, not clamp, to chrome), `lean-ux/references/outcome-metrics.md` (HEART and baseline rules), `microinteractions/references/signature-moments.md` (removal test), `steve-jobs-design-review/references/review-protocol.md` (output format and cadence), `top-design/references/animation-patterns.md` (easing tokens only).
+
+### Definition of done (UX)
+
+A UX item is done only when every applicable line is checked. "N/A" needs a one-line reason in the PR. Standards lines (accessibility, privacy) are never waived because a hypothesis passed (LUX-70).
+
+**Purpose and learning**
+- [ ] The item names the One Thing it serves and what it retires or simplifies (SJ-02, SJ-22).
+- [ ] Behaviour-changing items have a hypothesis with a pre-committed signal and threshold, and the experiment that ran or will run (LUX-09, LUX-11, LUX-62, LUX-65). Standards fixes say "no experiment, fix and observe".
+- [ ] Steps to the user's goal counted and not increased (SJ-04).
+
+**States and honesty**
+- [ ] All six states exist and are reachable: empty, loading, partial, full, error, disabled (MI-27, MI-32); offline and slow-network paths tested (MI-42, MI-44).
+- [ ] Status shown is true: nothing says "Saved" or "Starred" before the write lands; failures are visible and retryable; no silent failure (DET-66, SJ-46).
+- [ ] Waiting: nothing over 1 s without an indicator, over 10 s without a progress bar and an exit (MI-63, MI-66, DET-53).
+
+**Interaction**
+- [ ] Trigger discoverable with a visible label or signifier; no gesture-only path (MI-02, MI-06, DET-11, DET-13).
+- [ ] Immediate visual response in under 100 ms; repeated taps debounced (MI-11, MI-41).
+- [ ] Recoverable actions use Undo, not a confirm; the Undo is on the shared stack and hit area is 44 px (UXH-19, DET-46, UX-0-07).
+- [ ] Destructive and constructive actions are separated; confirm only the irreversible (DET-45, DET-70, UXH-89).
+
+**Visual and tokens**
+- [ ] Only tokens: no new hex, px size, radius or duration; one primary action; hierarchy survives blur and grayscale (RUI-01, RUI-08, RUI-12).
+- [ ] Text 11 px or more, body and inputs 16 px; set in rem; nothing clipped at 200 % (WT-18, UXH-68, UX-0-04).
+- [ ] Contrast measured: 4.5:1 text, 3:1 icons and control boundaries, including on s3 chips (UXH-67, IOS-62); state never by colour alone (UXH-69).
+
+**Accessibility**
+- [ ] Targets 44 px (28 px absolute minimum with spacing) (UX-0-05, DET-08).
+- [ ] Real button or link semantics, labels, roles, `aria-live` status; dialogs trap and return focus; visible `:focus-visible` ring (RUI-78 to RUI-83, UXH-71, UXH-75, TD-47).
+- [ ] VoiceOver completes the flow on an iPhone (IOS-70, UXH-76).
+
+**Motion**
+- [ ] Each animation says something (MI-60); `transform` and `opacity` only (TD-37); 300 ms or less on frequent actions (MI-26); interruptible (MI-61); no infinite loop without information (RUI-66); reduced-motion branch present and information survives it (RUI-65, DET-65).
+
+**Copy**
+- [ ] Sentence case; verb + noun labels; errors say what happened, what it means for the data and what to do; no developer words; read aloud (UXH-03, UXH-25, SJ-44, SJ-51, UX-0-12).
+
+**Privacy and trust**
+- [ ] Nothing new is collected or shared by default; permissions requested in context with a manual fallback; a plain-language line for any new data (UXH-82, IOS-76, IOS-78, SJ-20, LUX-48).
+
+**Device and release**
+- [ ] Verified on a real phone at 360, 390 and 430 px width: safe areas, keyboard, scroll, offline (IOS-01, IOS-02, SJ-61); service-worker version bumped.
+- [ ] Cold run by someone who has not seen the change; every hesitation logged and fixed or ticketed (SJ-54, SJ-55).
+- [ ] Per-skill Quick Diagnostics on the surface score 9 or more, or the failed rows are named with an item ID (Apple, DET, IOS, MI, RUI, SJ, TD adapted, UXH, WT).
+- [ ] Post-launch plan: Day 1 counters verified, Week 1 against target, Week 2 follow-up; cold walkthrough re-run in 2 to 4 weeks (LUX-66, SJ-72).
 
 ---
 
@@ -92,6 +742,25 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Acceptance: re-run the contrast scan (method in the Method section). 0 text nodes under 4.5:1 on Map, Saved Spots, Itinerary, Weather, Currency and the filter sheet.
 - Absorbs: UX-E-13, UX-F-05, UX-C-24, UX-B-19, UX-D-06 (contrast part), UX-E-22 (contrast part).
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-39`, `UXH-67`, `RUI-23`, `RUI-76`, `IOS-62`, `WT-27`, Apple `accessibility.md › Vision`
+- Heuristic: H8 Aesthetic and minimalist design (legibility) · Nielsen severity 3 (every screen / secondary text becomes unreadable outdoors / persistent)
+- What the skills add:
+  - Treat `--v6-text-3` as a token with a job, not "the dim grey" (RUI-24 three text levels). Rule: text-3 is only for non-essential captions. Anything the user acts on (hours, prices, "Feels like", forecast accuracy, currency disclaimer, offline notice) must use text-2 or better (WT-27: never bury disclaimers in small, low-contrast type).
+  - Check the three states of every colour, not just the resting one (IOS-63): pressed, selected and disabled variants of text-3 on chip backgrounds, and text over map tiles in the info pill, where the background is not a fixed token.
+  - Fix at the source, then delete the legacy override list: once the V6 override block maps slate-500/600/700, the 206 legacy utility uses (112 + 67 + 27 from the item) should be migrated to `--v6-text-*` classes so the `!important` override can be removed later (RUI-11 spirit: one system, not two).
+  - Disabled controls are exempt from 4.5:1 but must still read as disabled with the reason beside them (DET-43), so don't "fix" them by raising their colour.
+- Edge cases:
+  - `#8c95a8` on the chip `#283044` gives about 4.5:1 only barely; verify, otherwise chips use text-2 (the item already says this).
+  - Sky overlay and daylight mode change the background under text (UX-D items); the contrast scan must run in sky-on, daylight and Increase Contrast states too.
+  - Tailwind CDN injects its utilities at runtime into a `<style>` appended late, so an override in `style.css` loses on specificity ties; the override block needs the V6 container prefix or must be injected after the CDN style (verify in the browser).
+  - Colour-blind users: nothing here relies on colour alone, but UX-0-02 and semantic colours (`--v6-ok/warn/bad`) should be checked against RUI-27 (no green-as-error).
+- Microinteraction: n/a (static token).
+- Measure: We believe low-vision and outdoor-sun users read secondary info if text-3 reaches 5.5:1. Signal: automated contrast scan in the Method section plus a 5-user outdoor read test of the weather sheet ("what's the feels-like and the rain chance?"). Pass: 0 failing nodes; 5/5 answer without bringing the phone closer.
+- Dev checklist: re-run the contrast scan on all six surfaces; grep `text-slate-[567]00` in reachable markup after the change; check a screenshot at 60 % brightness; apply UXH-76 pre-launch row (axe 0 issues).
+- Severity review: keep High. Nielsen 3; one-line CSS token for a whole-app win, so it should ship first.
+
 ### ☐ UX-0-02 · Darken the filled-button violet so white labels pass
 - Severity: High · Lens: Accessibility · Principle: Craft · Effort: S
 - Evidence: white on `--v6-accent #8b7cf6` = 3.33:1. This is used for the "New trip" label (13.5 px), primary sheet buttons, day-pin numbers (UX-B-18) and the count badges ("1"). The avatar badge "9+" (white 11 px) measures 3.93:1.
@@ -100,12 +769,47 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Acceptance: every filled violet control with white text is ≥ 4.5:1 in the scan.
 - Absorbs: UX-B-18, UX-A-08 (danger button: same approach with a red fill of ≥ 4.5:1).
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-67`, `RUI-23`, `RUI-26`, `TD-56`, `MI-52`, `IOS-31`, Apple `color.md › Best practices`
+- Heuristic: H4 Consistency and standards (primary action must look primary and be legible) · Nielsen severity 3 (every primary action / label under-contrast / persistent)
+- What the skills add:
+  - Name the pair as tokens: `--v6-accent` (text and icon on dark), `--v6-accent-fill` (filled surfaces), `--v6-on-accent` (#fff). A developer who reaches for `--v6-accent` as a background should be wrong by construction (RUI-26 one accent, two roles).
+  - State changes need 3:1 against their neighbour, not only the label (MI-52, UXH-67): a selected chip (`accent-soft` tint on `#161c28`) must be 3:1 distinguishable from an unselected one by more than hue; add the check-mark or border weight (DET-16: never colour alone).
+  - Danger fill follows the same two-token approach (RUI-09: red-600 confirm, not screaming); pair it with the dialog rework in UX-A-08.
+  - Pressed state is derived by darkening the fill (RUI-46), so pick `#6d5ae6` with room: pressed `#5b49d1` still keeps 4.5:1 with white.
+- Edge cases:
+  - Badges and day-pin numbers are 11 px bold white on violet: the 4.5:1 rule applies because they are under 14 px bold.
+  - Disabled primary button (40 % opacity, MI-51): label contrast drops below 3:1 by design; add the reason text (DET-43).
+  - Map pins sit on varied tile colours: the pin ring (white stroke) carries the contrast, not the fill.
+- Microinteraction: n/a (token), but pressed/disabled variants follow MI-51.
+- Measure: Non-negotiable accessibility fix (LUX-70); no hypothesis. Check by scan: every filled violet control at 4.5:1 or better in default, pressed and disabled states.
+- Dev checklist: contrast scan; screenshot "New trip", add-spot primary, sheet primary at 100 % and 60 % brightness; grep for `background:\s*var\(--v6-accent\)` and move to the fill token.
+- Severity review: keep High (Nielsen 3).
+
 ### ☐ UX-0-03 · Allow pinch-zoom
 - Severity: High (borderline Critical) · Lens: Accessibility · Principle: Flexibility · Effort: S
 - Evidence: `index.html:5` sets `maximum-scale=1.0, user-scalable=no`. iOS Safari ignores it, but some Android browsers honour it. Together with the fixed-px type (UX-0-04), a person with low vision on those browsers has no way to enlarge text.
 - Why: `accessibility.md › Vision`: "Support larger text sizes." Apple asks for "at least 200 percent" enlargement.
 - Proposal: use `width=device-width, initial-scale=1, viewport-fit=cover`. Stop the map page from zooming with a pinch by using Leaflet's own touch handling (it already captures gestures on the map), not the viewport. **Dependency:** once the cap is removed, iOS zooms into any input under 16 px when it gets focus, so ship this together with UX-A-19 / UX-E-06 / UX-D-17 (inputs ≥ 16 px).
 - Acceptance: on Android Chrome, pinch-zoom works on the Saved Spots and Itinerary tabs. Focusing any input on an iPhone doesn't auto-zoom.
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-68`, `UXH-53`, `UXH-72`, `WT-41`, `WT-68`, `IOS-55`, Apple `accessibility.md › Vision`
+- Heuristic: H7 Flexibility and efficiency of use (user-controlled zoom) · Nielsen severity 3 (low-vision users on Android Chrome / blocks reading / persistent)
+- What the skills add:
+  - The change is also a testable promise: 200 % zoom without horizontal scroll at 320 px (UXH-68, WT-77). Run that test before shipping because with `user-scalable=yes` the first thing users will do is pinch the sheets, and fixed `88vh/90vh` sheets (style.css:2068, 2535) plus 203 `text-[…px]` classes in `index.html` may clip.
+  - Pinch must have a tap alternative (UXH-72): the map already has +/- rail buttons; keep them reachable at zoom 1.
+  - `touch-action: manipulation` on buttons and chips removes the 300 ms double-tap delay and prevents accidental double-tap zoom on controls, a cheap pairing with the viewport change (MI-11 feedback under 100 ms).
+- Edge cases:
+  - Leaflet map: page pinch and map pinch compete; Leaflet calls `preventDefault` on its container, but Leaflet controls and the pills over the map are outside it. Verify on a phone (unverified).
+  - Standalone iOS PWA: pinch zoom is already allowed by iOS regardless; the real regression risk is focus-zoom on inputs under 16 px (the dependency in the item).
+  - After zooming the page, fixed bottom tab bar and sheets stay at layout viewport; check that the snackbar (bottom 96 px) isn't pushed off-screen.
+- Microinteraction: n/a.
+- Measure: Accessibility, not a hypothesis. Test: 3 low-vision users or an Android Chrome run at 200 %: complete "save a spot" and "open tomorrow's plan" with no clipped controls.
+- Dev checklist: UXH-76 rows "200 % zoom, 320 px width"; focus each input on iPhone: no zoom jump; verify no `overflow:hidden` on body traps a zoomed page (index.html:54 sets `overflow-hidden`).
+- Severity review: keep High. Nielsen 3; WCAG 1.4.4 and 1.4.10 are both at stake.
 
 ### ☐ UX-0-04 · Let text follow the system text size
 - Severity: High · Lens: Accessibility · Principle: Flexibility · Effort: L
@@ -115,6 +819,25 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Acceptance: with iOS Settings › Display › Text Size at its largest, body text grows and no reachable screen shows text under 11 px. `grep` finds no `text-[6`/`7`/`8`/`9px]` in reachable markup.
 - Absorbs: UX-D-01, UX-B-06, UX-B-15, UX-C-25, UX-E-22 (size part), UX-F-01 (10 px banner copy).
 
+**Skill review (10 skills)**
+
+- Skills: `WT-18`, `WT-37`, `WT-68`, `WT-75`, `RUI-15`, `IOS-55`, `IOS-52`, Apple `typography.md › Supporting Dynamic Type`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 3 (every screen / small text unreadable for many / persistent)
+- What the skills add:
+  - Do not ship "rem everywhere" as 24 different rems. `style.css` has 24 distinct `font-size` values (7 to 34 px; the most common are 12, 12.5, 13, 14, 11, 15; half-pixel steps 10.5, 11.5, 12.5, 13.5, 14.5, 15.5 appear 78 times). Convert to a 7-step token scale first (new item UX-0-13), then convert tokens to rem (RUI-15, TD-19).
+  - Keep dense secondary UI readable by raising the floor, not the body: WT-18 sets body at 16 px minimum, but UXH-53 conflicts with dense dashboards, so judge only primary text against 16 px and set a hard floor of 12 px for anything readable (the item says 11 px; IOS-52 allows 11 pt for captions, but WT-37 says meta lines are the first complaint, so 12 px is the safer floor for meta).
+  - Fluid steps are not needed for a phone-only PWA; use fixed rem tokens and let the system text size do the scaling (WT-75: don't shrink on phones). Avoid `vw` type (WT-76).
+  - Bound the scaling: tab labels (49 px bar) and map pills should cap at about 130 % (`min()`/`clamp`) so chrome doesn't eat the map, while content sheets follow the full system size.
+- Edge cases:
+  - Fixed-height rows (spot row, day header, chip 32 px) clip at 130 %+; switch to `min-height` and padding in rem.
+  - `-apple-system-body` only works in WebKit; on Android Chrome the same effect comes from rem + the user's font-size setting, and the PWA inherits it (verify on a phone, unverified).
+  - Long place names plus bigger type: two-line titles with `-webkit-line-clamp` must still be reachable in full somewhere (RUI-49: never truncate important info).
+  - Leaflet attribution and the zoom HUD ignore rem unless set.
+- Microinteraction: n/a.
+- Measure: We believe users with large text complete "find tomorrow's first stop" if text follows system size. Signal: 3 testers with iOS Text Size at XL and one at the largest accessibility size. Pass: no clipped label and task done in under 30 s.
+- Dev checklist: WT-77 responsive checklist (readable at 320 px, 200 % zoom, no horizontal scroll); `grep -n "font-size" style.css | sort -u` collapses to token vars; screenshot all sheets at XL and XXXL.
+- Severity review: keep High. Effort L is right; split into (1) token scale, (2) rem conversion, (3) legacy removal, so (1) can ship alone.
+
 ### ☐ UX-0-05 · Bring every primary target up to 44 px (28 px absolute minimum with spacing)
 - Severity: High · Lens: Accessibility · Principle: Flexibility · Effort: M
 - Evidence (measured): filter chips 32 px tall. Quick chips 30 px. Close buttons 32×32 on weather, currency and the trip form, and 28×28 on the add-spot and AI modals. Calendar days 46×38. Done check 28×28. "Plan again" 72×27. "Show all" 51×20. Sort select 73×20. Star trip 32×32. Bottom-tab hit areas 67×42 and 45×42, and the "Map" label itself only 23×42. Currency quick amounts 32 px. Swap 34×34.
@@ -123,6 +846,23 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Acceptance: the target scan reports 0 primary controls under 44 px in either dimension, and 0 controls of any kind under 28 px.
 - Absorbs: UX-A-10, UX-A-11, UX-A-18, UX-B-08, UX-B-16, UX-C-04, UX-D-14, UX-E-10, UX-E-12, UX-F-04.
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-36`, `MI-46`, `MI-56`, `IOS-06`, `IOS-07`, `DET-08`, Apple `layout.md › Best practices`
+- Heuristic: H5 Error prevention (mis-taps) · Nielsen severity 3 (every session / slips on a one-handed phone / persistent)
+- What the skills add:
+  - Spacing is half the rule (DET-08, IOS-06, item's own quote): a `::before` inset of -6 px creates overlap where controls are closer than 12 px (filter chips have 6 px gaps: style.css gap values are 6 ×42, 8 ×35). Give priority by DOM order or stagger insets only on the vertical axis, so two neighbours never share a hit zone.
+  - Put the biggest hit area where the thumb lives (MI-56): bottom tab bar, FAB, sheet primary actions get 48+ px; top-right close and secondary links may stay at 44.
+  - A tap that misses must not be silent: pressed state on `:active` for the whole hit area, not just the visible glyph (MI-25), otherwise padding makes taps feel dead.
+- Edge cases:
+  - Chip row is horizontally scrollable: the enlarged hit area must not make a scroll gesture start as a tap (`touch-action: pan-x`).
+  - Overlays on the map (pills, rail): enlarged hit areas steal map taps near them; limit the inset to 4 px there.
+  - Snackbar Undo and "Plan again" are the two smallest high-value targets (UX-0-07, UX-F items).
+- Microinteraction: Trigger → any tappable. Rules → hit area ≥ 44 px, visual size unchanged. Feedback → `:active` scale 0.97 over the full hit box (MI-51, RUI-60). Loops & modes → none.
+- Measure: We believe mis-taps fall if hit areas reach 44 px. Signal: 5-user one-handed task on 360 px phone (open filter, pick two chips, close). Pass: 0 mis-taps in 5 runs; lightest instrumentation: none.
+- Dev checklist: MI Trigger Audit Checklist rows "size 44 pt" and "double-tap safe"; target scan reports 0 under 44; test at 360×640.
+- Severity review: keep High.
+
 ### ☐ UX-0-06 · One sheet behaviour everywhere: a working grabber, swipe down, Escape, focus in and out
 - Severity: Medium · Lens: Conventions · Principle: Familiarity · Effort: M
 - Evidence: several V6 sheets draw a grabber but have no drag-to-dismiss (filter sheet, spot card, itinerary sheets: UX-C-08, UX-B-02, UX-F-08). Focus isn't moved into a sheet when it opens or back to its trigger when it closes (UX-C-10, UX-A-17).
@@ -130,12 +870,50 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Proposal: one shared `v6Sheet` helper in `ui_v6.js` with: a grabber that drags (a dismiss threshold of 30 % or a fast flick), Escape to close, focus moved to the sheet title when it opens, focus returned to the trigger when it closes, background made `inert`, and `role="dialog" aria-modal="true" aria-labelledby`. Move all V6 sheets onto it.
 - Acceptance: every sheet can be dismissed by dragging the grabber, by Escape and by its close button, and focus returns to the control that opened it.
 
+**Skill review (10 skills)**
+
+- Skills: `DET-13`, `DET-11`, `MI-04`, `MI-06`, `RUI-79`, `UXH-71`, `UXH-41`, `IOS-18`, `IOS-44`, Apple `sheets.md › iOS, iPadOS`
+- Heuristic: H4 Consistency and standards · Nielsen severity 3 (every sheet / false promise + keyboard trap / persistent)
+- What the skills add:
+  - Specify the helper API before building it so six teams of code adopt it the same way: `v6Sheet.open(el, {title, onClose, detents})`, a single open-sheet stack, and `close()` that always runs the same cleanup. A sheet opened from another sheet (Settings → Profile; trip card → day sheet) returns to the previous one, not to the map (IOS-16: back goes to the previous title).
+  - Handle the system back button/gesture: push a history entry when a sheet opens and close the sheet on `popstate`, so Android back doesn't leave the PWA (UXH-41). On iOS standalone there is no back, so this is Android-only.
+  - Start dismiss drags only from the grabber and header, or at `scrollTop === 0` moving down, so scrolling notes can't dismiss (MI-04, IOS-44).
+  - Lock background scroll (`overscroll-behavior: contain`, body not scrollable) so the map doesn't pan under a sheet (DET-34 direct manipulation applies to the right surface).
+- Edge cases:
+  - Sheet opened while another sheet is mid-close (0.2 s `v6SheetDown`): the stack must not drop the new one.
+  - Keyboard open in a `90vh` sheet: `vh` is not `dvh` (13 `vh` rules, 0 `dvh`/`svh` in style.css), so footer buttons can hide behind the keyboard (see UX-0-19).
+  - Snackbar z-index 2100 vs sheets: undo must stay tappable above any sheet and not take focus (MI-87).
+  - VoiceOver: drag is not available; Escape/X must be there (DET-11).
+- Microinteraction: Trigger → grabber drag / X / Escape / back / scrim tap. Rules → ≥30 % travel or 0.5 px/ms closes, else springs back; one stack. Feedback → sheet follows finger, scrim fades with it. Loops & modes → modal mode with visible X (MI-78).
+- Measure: Non-negotiable convention fix. Check: in a 5-user test, 0/5 hunt for how to close a sheet.
+- Dev checklist: MI Invisible Trigger Checklist; RUI-79 modal checklist (focus in, Escape, focus back); manual test with stacked sheets and Android back.
+- Severity review: keep Medium for the grabber, but raise the focus trap and Escape portion to High because it blocks keyboard and switch users completely (Nielsen 3).
+
 ### ☐ UX-0-07 · One Undo model
-- Severity: Medium · Lens: Interaction · Principle: Agency · Effort: M
+- Severity: Medium → **High** (skill review) · Lens: Interaction · Principle: Agency · Effort: M
 - Evidence: Undo lives only in a 5 s snackbar, and each new action replaces the previous one (UX-A-16, UX-E-15, UX-F-03). Some destructive actions have no Undo: the clear actions in the filter sheet (UX-C-18), deleting a stargazing place (UX-D-21), and pin / booking clear / day note in the itinerary (UX-F-17).
 - Why: `undo-and-redo.md › Best practices`: "Help people predict the results of undo and redo as much as possible."
 - Proposal: a small undo stack (last 5 actions, 10 s per snackbar, extended while touched). Every destructive or bulk change goes through `v6Snack({undo})`. The snackbar's Undo button gets a 44 px hit area and is announced by `aria-live`.
 - Acceptance: each action in the list above shows Undo, and two quick actions can both be undone.
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-19`, `UXH-38`, `UXH-89`, `DET-46`, `DET-67`, `MI-84`, `MI-85`, `MI-88`, `SJ-45`, Apple `undo-and-redo.md › Best practices`
+- Heuristic: H3 User control and freedom · Nielsen severity 3 (several times a trip / lost itinerary edits / persistent)
+- What the skills add:
+  - Decide the undo window by the stakes, then publish it in the shared spec (UX-0-15): reversible small change 6 s, bulk or itinerary-wide change 8-10 s (MI-85, DET-55), extended while a finger is down. The proposal's flat 10 s for every toast would train people to ignore a long snackbar on trivial actions (MI-69).
+  - One stack is not one visible snackbar: show the latest action with a count ("Removed 2 stops · Undo") and consolidate repeats rather than stacking three bars (MI-69, MI-84 max 3 visible).
+  - Deleting a whole trip needs a recoverable trash window, not only a snackbar: soft delete with a 7-day "Recently deleted" row, because a snackbar vanishes on reload or app switch (DET-46, UXH-58, SJ-45). Until then keep the confirm for whole-trip delete (UXH-61).
+  - Undo after sync is the hard case: if a change already reached the sheet, Undo must write an inverse change, and the snackbar must say if it can't (DET-66: no silent failure).
+- Edge cases:
+  - Undo while offline: queue locally and show "Undone. Will sync when you're online" (MI-42, MI-88).
+  - Two devices on the same profile; undo overwriting a newer edit.
+  - App backgrounded during the window: the timer should pause, not expire silently.
+  - VoiceOver: Undo button needs `aria-live` announcement plus focusable for 8 s (UXH-75).
+- Microinteraction: Trigger → destructive or bulk action. Rules → apply at once (optimistic, MI-67); push inverse onto stack; Undo pops it. Feedback → snackbar with count and Undo (MI-58 tier "major"); timer pauses on touch. Loops & modes → stack depth 5, cleared on logout.
+- Measure: We believe people recover from accidental deletes if every destructive path offers Undo. Signal: local counter `undo_shown` vs `undo_tapped` (localStorage). Pass: Undo tap rate between 3 % and 15 % (0 % suggests nobody sees it; over 25 % suggests too many accidents).
+- Dev checklist: DET-74 three layers of defence on the listed actions; MI toast edge-case list (undo accepted while fading); test two actions within 2 s.
+- Severity review: raise to High. The unrecoverable deletes (stargazing place, pins, booking clear, day note) lose user-authored data (Nielsen 3, SJ-45 "failure must never lose work").
 
 ### ☐ UX-0-08 · Real dialog semantics for every modal
 - Severity: Medium · Lens: Accessibility · Principle: Familiarity · Effort: M
@@ -143,11 +921,45 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Proposal: route them through the UX-0-06 helper.
 - Acceptance: VoiceOver announces "dialog" plus its title for every modal, and swipe navigation stays inside it.
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-75`, `RUI-79`, `RUI-81`, `IOS-66`, `IOS-70`, `MI-43`, Apple `accessibility.md › Vision`
+- Heuristic: H4 Consistency and standards (platform semantics) · Nielsen severity 3 (every modal for VoiceOver users / task impossible without it / persistent)
+- What the skills add:
+  - The semantics are the contract of the UX-0-06 helper, so list what the helper must set, as a checklist: `role="dialog"`, `aria-modal`, `aria-labelledby` pointing at the visible title, initial focus on the title (not the first field, which opens the keyboard), `inert` on the rest of the app, label/value/hint on custom controls (IOS-66).
+  - Alerts differ from dialogs: confirm and error dialogs use `role="alertdialog"` with focus on the least destructive button (RUI-85).
+  - Group row content (icon + title + sub) into one accessible name so VoiceOver reads a spot row as one item, with the Star/Done/menu actions exposed as custom actions (IOS-67).
+- Edge cases:
+  - Modals created dynamically (confirm/result/password dialogs) must get the same treatment as static ones in `index.html`.
+  - Two modals at once (GPS error over a sheet, UX-A-01): the later one wins focus, and the earlier one stays inert.
+  - Screen reader reading order for the map: Leaflet markers are `div`s with no names (UX-B items).
+- Microinteraction: Trigger → modal opens. Rules → focus moves in, background inert; close restores focus. Feedback → VoiceOver announces "dialog, <title>". Loops & modes → modal mode, one level.
+- Measure: Accessibility, not a hypothesis. Test with VoiceOver: open and close each of 13 modals and sheets, confirm title announced and focus returns (pass 13/13).
+- Dev checklist: IOS-70 task flow with VoiceOver only; `grep -c 'role="dialog"'` equals the number of modal roots; axe 0 issues on opened-sheet DOM.
+- Severity review: keep Medium. Raise to High only if VoiceOver users are an explicit target; otherwise Nielsen 2-3 by audience.
+
 ### ☐ UX-0-09 · Visible keyboard / switch focus
 - Severity: Medium · Lens: Accessibility · Principle: Flexibility · Effort: S
 - Evidence: `:focus-visible` appears in only 4 rules, and `outline:none` / `outline:0` appears in 8 rules (style.css).
 - Proposal: add a global `:focus-visible { outline: 2px solid var(--v6-accent); outline-offset: 2px }` and remove the blanket `outline:none`.
 - Acceptance: tabbing through the Map, Spots and Itinerary tabs shows a ring on every control.
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-71`, `RUI-78`, `TD-47`, `MI-52`, `DET-06`, Apple `accessibility.md › Vision`
+- Heuristic: H1 Visibility of system status (where the focus is) · Nielsen severity 2 (hardware-keyboard / switch / Voice Control users only / persistent)
+- What the skills add:
+  - Make it on-brand and visible, not default (TD-47): 2 px ring in `--v6-accent` with 2 px offset works on the dark surfaces (5.13:1 on `#161c28`); on filled violet buttons the offset gap shows the dark surface, so the ring still reads. Use `:focus-visible` only, so touch taps never show a ring.
+  - Remove `outline:none` rules where no replacement exists (8 rules); search inputs may replace outline with a border change only if the change is 3:1 (DET-06).
+  - Focus order must follow the visual order inside sheets (UXH-71), and a custom tab bar should use roving tabindex with arrows (RUI-83).
+- Edge cases:
+  - Focus ring clipped by `overflow:hidden` parents (chip row scroller, sheet body): use `outline-offset` inside or padding.
+  - Elements swapped by JS re-render (spots list rebuild) lose focus; restore to the same row id (RUI-80).
+  - iPadOS with a keyboard, or Android with Bluetooth keyboard: realistic for a travel tablet; not otherwise.
+- Microinteraction: Trigger → Tab key / switch focus. Rules → one visible ring, logical order. Feedback → ring appears instantly (no transition). Loops & modes → none.
+- Measure: Accessibility check, not a hypothesis. Tab through Map, Spots and Itinerary: every control shows a ring (0 invisible stops).
+- Dev checklist: MI-52 "Focus: 2 px outline" state; keyboard-only run of "save spot → open day → close sheet"; no keyboard trap (UXH-71).
+- Severity review: keep Medium (lower to Low only if a keyboard audience is ruled out; WCAG 2.4.7 is still a failure).
 
 ### ☐ UX-0-10 · Close the reduced-motion gaps
 - Severity: Medium · Lens: Accessibility · Principle: Flexibility · Effort: S
@@ -156,12 +968,46 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Proposal: a single `const RM = matchMedia('(prefers-reduced-motion: reduce)')` in ui_v6.js. When it matches, use `map.setView(..., {animate:false})`, stop infinite animations, and use fades instead of slides.
 - Acceptance: with Reduce Motion on, nothing animates longer than 200 ms and nothing loops.
 
+**Skill review (10 skills)**
+
+- Skills: `TD-35`, `TD-36`, `RUI-65`, `RUI-66`, `MI-71`, `IOS-49`, Apple `motion.md › Best practices`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (users with vestibular disorders / nausea on the map fly-to and pulses / persistent)
+- What the skills add:
+  - Reduce, don't remove: when Reduce Motion is on, swap slides and zooms for 150-200 ms fades, so state changes are still visible (MI-87, RUI-65: "don't convey information by animation alone").
+  - Put the check in one place and make it live: `RM.matches` read at call time and a `change` listener, so toggling the setting mid-session works (TD-36). Put CSS fallbacks under one `@media (prefers-reduced-motion: reduce)` block with `animation-iteration-count: 1` and `0.01ms` durations (TD-35).
+  - Infinite loops are the first to go (RUI-66): holiday pulse, the "syncing" avatar pulse (`v6Pulse 1s infinite`, style.css:1932), the launch bar, skeleton shimmer. Keep one static indicator instead.
+- Edge cases:
+  - Leaflet's own `zoomAnimation`/`fadeAnimation`/`markerZoomAnimation` options: set `false` at map init when RM is on.
+  - Count-up and star-burst feedback: replace with a static check.
+  - The launch loader bar (`v6Indet`) is already covered at style.css:2321; verify the status text still changes.
+- Microinteraction: Trigger → any animated transition. Rules → read `RM` at call time. Feedback → fade ≤200 ms. Loops & modes → no looping animation under RM.
+- Measure: Accessibility check. With Reduce Motion on, a screen recording shows nothing moving longer than 200 ms and no loops (pass: 0 offenders).
+- Dev checklist: MI Feedback Accessibility Checklist; test map fly-to, FAB open, sheet open, list reorder with the setting on; no `animation: … infinite` outside the RM block.
+- Severity review: keep Medium.
+
 ### ☐ UX-0-11 · Answer "Increase contrast" (and decide on light appearance)
 - Severity: Low · Lens: Visual & craft · Principle: Flexibility · Effort: M
 - Evidence: there's no `prefers-contrast`, `prefers-reduced-transparency` or `prefers-color-scheme` handling. The app is dark-only (`theme-color #0b0f17`, index.html:20).
 - Why: `dark-mode.md › Best practices`: "Avoid offering an app-specific appearance setting." Apple expects apps to follow the system appearance. Judgment: dark-only is a reasonable product choice for night use and stargazing, so keep it as the identity, but at least respond to Increase Contrast.
 - Proposal: add `@media (prefers-contrast: more)` to raise the line colour to `#3a4560`, text-3 to text-2, and make sheet surfaces opaque. A light theme is optional, and only if users ask for it.
 - Acceptance: with Increase Contrast on, separators and secondary text are visibly stronger.
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-63`, `IOS-65`, `RUI-68`, `RUI-71`, `TD-54`, `UXH-67`, Apple `dark-mode.md › Best practices`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 1-2 (users who enable Increase Contrast / minor / persistent)
+- What the skills add:
+  - First close the unglamorous gap: there's no global `color-scheme: dark`. It appears only on 3 inputs (style.css:2906, 2908, 3037), so native scrollbars, autofill, date/time pickers, text-selection handles and form controls elsewhere can render in light styling. Add `:root { color-scheme: dark }` plus `<meta name="color-scheme" content="dark">` (RUI-74 dark-mode checklist). This is a Low-effort, visible fix that belongs in this item.
+  - Elevation in a dark theme is lightness, not shadow (RUI-71): sheets at `#121826` over a surface `#161c28` already invert that (the sheet is darker than the cards on it). Decide a single rule: higher = lighter, so modals and sheets sit lighter than the map overlay chrome, and replace shadows that don't read on near-black with a 1 px top highlight line (RUI-31).
+  - Increase Contrast (IOS-65): swap secondary text to primary, borders to a visible 3:1 line, and sheet surfaces to opaque; do it with one `@media (prefers-contrast: more)` block overriding the tokens, not per component.
+  - No pure `#000`/`#fff` surfaces (TD-54, RUI-68): the theme already uses `#0b0f17`; keep white only on filled-accent text.
+- Edge cases:
+  - Map tiles in dark style are fixed; Increase Contrast can't change them, so pins need the white stroke ring regardless.
+  - `forced-colors` (Windows High Contrast on Android/Windows PWA): filled backgrounds disappear; check buttons retain a border (unverified).
+- Microinteraction: n/a.
+- Measure: Not worth a hypothesis; verify by screenshot with Increase Contrast on.
+- Dev checklist: RUI-74 dark-mode test list (readable text, visible focus, distinct error/success); native date picker shows dark; scrollbars dark.
+- Severity review: keep Low for Increase Contrast, but treat the missing global `color-scheme` as Medium (visible inconsistency on every native control).
 
 ### ☐ UX-0-12 · One copy pass: sentence case, no developer words, errors that say how to fix
 - Severity: Medium · Lens: Content & writing · Principle: Craft · Effort: S
@@ -170,8 +1016,425 @@ These came out of the measurements and repeated across several areas. Fix them o
 - Proposal: update `Save2Go_UI_Strings.xlsx` as the source of truth, then apply it. A one-line rule for every error: what happened, plus what to do next.
 - Acceptance: `grep` finds no Title Case button labels and no "OSRM", "Raw:", "AI_ASSIST_CONFIG" or "undefined" in user-visible strings.
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-04`, `UXH-10`, `UXH-25`, `DET-62`, `SJ-44`, `SJ-50`, `SJ-51`, Apple `writing.md › Best practices`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 2 (many screens / confusing, not blocking / persistent)
+- What the skills add:
+  - A one-line error rule is good; add the five-part pattern from the skills as the standard (SJ-44, DET-62): what happened, what it means for the user's stuff ("Your spots are safe"), what to do next, a retry button where it applies, and technical detail only behind a "Details" expander (MI-68 progressive disclosure).
+  - Read the strings aloud (SJ-51) and audit the back of the fence (SJ-50): loading texts ("Loading Cache…", "Checking cloud…"), empty states, snackbar messages, About text ("Specs: Detecting…"), and the confirm dialogs. The first backlog pass found developer words; the same pass should cover tone consistency, e.g. "Oops" vs plain statements.
+  - The workbook is not wired to the code: no JS or HTML file references the strings file (0 matches), so "update the xlsx first" will drift. Either generate a `strings.js` from it (one object, `S.errors.offline`) or drop the xlsx and make the code the source of truth with a lint grep (LUX-43: style guide is living, code is source of truth).
+  - Use outcome verbs on buttons, not "OK"/"Submit" (MI-47, UXH-03), and keep "Cancel" left of the primary (UXH-59).
+- Edge cases:
+  - Strings built from data (place names with quotes, very long names, emoji): truncate with the full text reachable (RUI-49).
+  - Pluralisation: "1 stops" bugs; use a tiny `plural(n, 'stop')` helper.
+  - AI/Gemini failure text arrives from the backend and bypasses the UI strings file; map backend error codes to strings client-side.
+  - Locale (UX-0-20): hard-coded "AM/PM" and "en-US" are copy bugs as well.
+- Microinteraction: n/a (content).
+- Measure: We believe users recover from errors without help if each message names a next step. Signal: 5-user test with 3 induced failures (offline, AI down, bad link); pass: 5/5 take the intended recovery action with no prompt.
+- Dev checklist: DET error-message checklist (what/why/fix/alternative, not blaming); grep for "OSRM", "undefined", "Raw:", Title Case labels; read the diff aloud.
+- Severity review: keep Medium.
+
 ---
 
+**New items from the skill review (v2)**
+
+### ☐ UX-0-13 · Collapse type, spacing, radius, elevation and motion into one token set · *new in v2*
+- Severity: Medium
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: All parts · Register: new
+- Evidence: `style.css` (3,163 lines) defines only colour tokens (`--v6-*`, style.css:1633-1648, 14 variables). Everything else is a literal, counted on this pass:
+  - 24 distinct `font-size` values from 7 to 34 px, including six half-pixel steps (10.5, 11.5, 12.5, 13.5, 14.5, 15.5) used 78 times. The top four are 12 (47×), 12.5 (47×), 13 (42×), 14 (34×).
+  - Padding uses 20 different pixel values across 170 declarations. The most common is 10 px (37×), which is off any 4/8 scale. Others: 12 (31), 16 (23), 4 (20), 8 (16), 6 (16), 14 (12), plus stray 3, 5, 7, 9, 18, 22, 28, 36. `gap` has 6 px (42×), 8 (35), 10 (21), 12 (14).
+  - 19 distinct `border-radius` values in style.css (23 distinct declarations) (10 px 18×, 12 px 26×, 14, 16, 20, 999 and 9999 both used as "pill").
+  - 53 distinct `box-shadow` values.
+  - Easing: `ease` 84×, `linear` 23×, `ease-in-out` 19×, `ease-out` 15×, `ease-in` 5×, no custom curve. Durations: 0.2 s 22×, 0.15 s 15×, then 0.3, 0.28, 0.22, 0.18, 0.4, 0.35, 0.25, 0.52 and more.
+  - `!important` on 367 lines (785 uses), mostly forcing V6 over legacy Tailwind classes.
+- Why: `RUI-11` (spacing scale only: 4, 8, 16, 24, 32, 48), `RUI-15` (12-14-16-18-20-24 type scale), `RUI-28`/`RUI-48` (one shadow scale, one radius system), `MI-62` (small fixed set of durations and easings), `TD-62`/`TD-26` (token systems, named easings), `IOS-05` (8/16/24 pt steps), `LUX-43` (code is the living style guide). Without tokens every new sheet re-decides 8 values, which is why the V6 sheets drift.
+- Proposal: add a second `:root` block next to the colour tokens, about 30 variables, and migrate by file as each area is touched (no big-bang rewrite).
+  - Type (px now, rem after UX-0-04): `--fs-xs 12`, `--fs-sm 13`, `--fs-md 15`, `--fs-lg 17`, `--fs-xl 20`, `--fs-2xl 24`, `--fs-3xl 34` (Dynamic-Type-style names: caption, footnote, body, headline, title). Delete 10.5/11/11.5/12.5/13.5/14.5/15.5 by rounding to the nearest step (11 → 12 for captions only after the 12 px floor in UX-0-04).
+  - Space: `--sp-1 4`, `--sp-2 8`, `--sp-3 12`, `--sp-4 16`, `--sp-5 24`, `--sp-6 32`. Map 10 → 8 or 12 per context; keep 6 only for chip gaps (name it `--sp-chip`).
+  - Radius: `--r-sm 8`, `--r-md 12`, `--r-lg 20` (sheets, top corners), `--r-pill 999`. Drop 9999 and the 9/10/14/16 variants.
+  - Elevation (dark theme, RUI-71): `--elev-1` (card: lighter surface, no shadow), `--elev-2` (floating pill: `0 4px 14px rgba(0,0,0,.35)` the current `--v6-shadow`), `--elev-3` (sheet and snackbar: `0 10px 28px rgba(0,0,0,.45)`). Reduce 53 shadows to 3.
+  - Motion: `--dur-fast .15s`, `--dur-base .2s`, `--dur-slow .3s`, `--dur-sheet .32s`; `--ease-out cubic-bezier(.22,1,.36,1)` for entrances, `--ease-in cubic-bezier(.64,0,.78,0)` for exits, `--ease-io cubic-bezier(.65,0,.35,1)` for state changes (TD-25/TD-26, MI-62). Ban bare `ease` and `linear` except spinners.
+  - Add a dev-only check (a grep line in the Dev checklist, not a build tool): new CSS may not introduce a `font-size`, `padding`, `border-radius` or `transition` literal outside the token set.
+- Acceptance: after migration of one area (start with Settings and the sheets), `grep -oE "font-size:[^;]+" style.css | sort -u | wc -l` is 7 or fewer for that area's selectors, `border-radius` literals are 4 or fewer, `box-shadow` literals are 3, no bare `ease`. A visual diff of the Settings sheet shows spacing changes of at most 2 px.
+- Effort: L (progressive; first slice S)
+- Skills: `RUI-11`, `RUI-15`, `RUI-48`, `MI-62`, `TD-62`, `LUX-43` · Heuristic: H4 Consistency and standards · Nielsen severity 2 (every new screen inherits the drift / slow to see / persistent)
+- Edge cases: 12 px minimum conflicts with a few 9-11 px dense labels (day-pin numbers, count badges): decide a `--fs-badge` exception at 11 px bold only if contrast passes; Leaflet's own control CSS uses its own sizes; Tailwind utility classes in legacy markup bypass tokens (they keep the old values until migrated, so don't promise visual uniformity on legacy screens); half-pixel sizes were probably chosen by eye to fit a row, so check row heights after rounding.
+- Microinteraction: Trigger → any state change. Rules → one duration/easing per tier: press 100 ms ease-out (scale 0.97), toggle/chip 150-200 ms ease-io, sheet 300 ms out / 200 ms in (MI-59). Feedback → identical across tabs. Loops & modes → none.
+- Measure: We believe the team ships a consistent new screen faster if tokens exist. Signal: count of new literal values per PR (grep in review). Pass: 0 new literals for 3 consecutive changes; lightest tool: a one-line grep in the dev checklist.
+- Dev checklist: run the counts above before and after; squint test per screen (WT-23); LUX-43 check that adding a component takes minutes, not a new set of values.
+- Not covered by: UX-0-04 (converts px to rem, doesn't define the scale), UX-0-01/02 (colour tokens only), UX-A-15 and the sheet items (single component behaviour). No other area names a token set.
+
+### ☐ UX-0-14 · Declare the font stack in CSS and use tabular figures for numbers · *new in v2*
+- Severity: Medium
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: All parts › A (boot), D (weather, currency), F (times) · Register: new
+- Evidence:
+  - `style.css` never sets `font-family` for the app. `body` has only `overscroll-behavior-y` (style.css:88-90). The typeface comes from the Tailwind class `font-sans` on `<body>` (index.html:54), which the Tailwind CDN script generates at run time (Tailwind's own base reset sets the same stack, so both come from that script). If that script fails (CDN blocked, first visit offline before the service worker caches it) the whole app falls back to the browser default, which is a serif face. The V6 sheets inherit it, so they would also turn serif.
+  - The font that actually shows once Tailwind loads is the system UI stack (San Francisco on iPhone, Roboto on Android). `ai_assist.js:457` names `'Inter'` in its own stack but no Inter file is loaded anywhere, so on every device it falls through to `-apple-system`/`Segoe UI`. Two SVG badges in `index.html:2521, 2531` use `system-ui,ui-sans-serif,sans-serif`. Monospace appears at style.css:219, 668, 1335 as `ui-monospace`.
+  - `font-variant-numeric: tabular-nums` appears 9 times in `style.css`. Numbers that change or align elsewhere do not use it: currency amounts, hourly temperatures, "3 of 7 done", distances, countdowns.
+- Why: `WT-15` (always give a system fallback after any web font), `WT-83` (system stack, `system-ui`), `WT-14`/`WT-46`/`WT-85` (tabular, lining figures in data UI), `RUI-19`/`WT-16` (one family), `TD-16` (tabular nums for aligned numbers). Judgment: for a utility PWA the system font is correct (zero payload, matches the platform, honours Dynamic Type), so the item is to make that choice explicit, not to add a typeface. `TD-09` (premium foundry) and `TD-52` marketing type advice don't apply.
+- Proposal: in the first rule of `style.css`, `html { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-text-size-adjust: 100%; } code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }`. Keep `font-sans` on the body (harmless). Remove `'Inter'` from `ai_assist.js:457` (one stack). Add one utility `.num { font-variant-numeric: tabular-nums lining-nums }` and apply it in the V6 renderers for: weather temperature and wind rows, currency amount and rate, trip day "n of m", time and clock labels, distance chips, counts in pills and badges.
+- Acceptance: with the Tailwind script blocked (DevTools request blocking), the app's text still renders in the system sans. In the weather hourly row and the currency sheet, digits don't shift width when values change (check "1" vs "8" columns).
+- Effort: S
+- Skills: `WT-15`, `WT-83`, `WT-14`, `WT-85`, `RUI-19`, `TD-16` · Heuristic: H4 Consistency and standards · Nielsen severity 2 (only on CDN failure for the fallback; every update tick for number jitter)
+- Edge cases: Android fonts with proportional digits by default (Roboto has proportional figures; `tnum` is supported); currency symbols outside Latin-1 (₹, ₺, ₫) must exist in the system font, and they do on iOS and Android, but the weather sheet's "°" and "—" glyph differences by font are fine; `text-size-adjust` is needed so iOS landscape doesn't inflate text (see UX-0-23).
+- Microinteraction: n/a (type), but live-updating numbers (clock, countdown, FX refresh) should not reflow neighbouring text.
+- Measure: Not measurable by behaviour; verify with the blocked-CDN test and a screenshot diff of the currency sheet.
+- Dev checklist: WT-90 performance checklist line "system fallback matched, no layout shift"; WT-57 check that Il1/O0 are distinct in the system face for codes (booking codes, device ID); test with the CDN blocked.
+- Not covered by: UX-0-04 (sizes, not families), UX-0-13 (tokens but not font stack), UX-D-xx currency sheet items (checked the titles: none mention the font or tabular figures).
+
+### ☐ UX-0-15 · Write one spec for toast, snackbar, banner, skeleton and error, then build a single component · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Craft
+- Flow: All parts · Register: new (relates to A-15, A-16, E-15)
+- Evidence: feedback is delivered by at least six different mechanisms, each with its own position, colour, duration and accessibility:
+  - `v6Toast` (ui_v6.js:180-191): dark surface, top 116 px (style.css:1939-1950), 2.4 s default, `role=status`, tones ok/warn as a 1 px border colour only.
+  - `v6Snack` (filter_v6.js:112-130): light `#e6e9ef` surface, bottom 96 px, 5 s default; callers override with 6 s (itin_tab_v6.js:36) and 7 s (trip_form_v6.js:26). If `filter_v6.js` is missing, the other two files fall back to a plain toast with no Undo.
+  - Legacy speech-bubble HUD `#globalToastSpeechBubbleHUD` (index.html:76; aap.js:727, 743, 8184; map.js:2062).
+  - Hidden-pins banner `#hiddenPinsAlertBanner` (index.html:774) and AI status banner `#aiAssistStatusBanner` (index.html:1410, 12 px, `text-[12px]`).
+  - Dialog-style errors: `v6Alert` (trip_form_v6.js:469), plus result/confirm modals in aap.js.
+  - Loading: `fa-spinner` in 3 JS files, "Loading your spots…" as an `fa-spinner` card (spots_v6.js:202); only 3 `skeleton|shimmer` mentions in style.css.
+  Result: the same type of message looks and lasts differently by tab: a 2.4 s toast on top, a 5-7 s light snackbar at the bottom, a persistent banner, a modal.
+- Why: `MI-84`-`MI-88` (one position, max 3 visible, durations by type, role per type, pause on touch), `MI-70` (assign each event to a feedback tier), `MI-58`, `MI-63`/`MI-64` (loader chosen by wait time), `MI-83` (skeleton spec), `DET-55`-`DET-57` (4-8 s, state what happened, prominence by importance), `UXH-17`, `UXH-55`, `RUI-47`/`RUI-64`, `LUX-43`. Existing items fix pieces (A-15 tone and position, A-16 undo size, C-xx light snackbar contrast) but nobody owns the spec.
+- Proposal: one table (in the repo as `FEEDBACK.md`, short) and one helper `v6Notify(kind, msg, opts)` that replaces the first three mechanisms; the others call it.
+  | Kind | Surface | Duration | Role | Position |
+  |---|---|---|---|---|
+  | confirm (saved, copied) | snackbar | 4 s | status | bottom, 12 px above the tab bar or sheet footer |
+  | undo | snackbar with Undo | 8 s, pauses while touched | status | same slot |
+  | warning (offline, partial) | snackbar | 8 s | status | same slot |
+  | error with retry | inline banner at the source, or persistent snackbar with Retry | until dismissed | alert | at the source, else same slot |
+  | critical / destructive confirm | alert dialog | until answered | alertdialog | centre |
+  | loading under 1 s | nothing; 1-5 s inline spinner or skeleton matching the layout; over 5 s bar plus text | | status | at the content |
+  Rules: one visible at a time with a queue of at most 3 and merge of repeats ("2 spots saved"); never above the keyboard-covered field; dark surface with a 3:1 tone icon (not border colour alone); never covers a sheet's primary button (offset above the sheet footer); reduced motion uses a 200 ms fade. Skeleton uses `--v6-line` to `--v6-surface` pulse at 0.3-0.6 over 1.5 s, only when nothing cached exists.
+- Acceptance: grep shows one `v6Notify` implementation; the same "saved" action shows the same position, colour and duration from Map, Spots and Itinerary; with VoiceOver, status messages announce politely and errors assertively; no snackbar hides a sheet footer button at 360×640.
+- Effort: M
+- Skills: `MI-84`, `MI-85`, `MI-87`, `MI-70`, `DET-55`, `UXH-17` · Heuristic: H1 Visibility of system status · Nielsen severity 2-3 (every action / inconsistent trust signals / persistent)
+- Edge cases: message arrives while a sheet is closing; a snackbar for an action on a screen the user has left (cancel it if its context is gone); long messages truncate at 2 lines with "Show more" (MI-88); two Undo snackbars (UX-0-07 consolidates); offline queue message appears on resume; keyboard open on a form (the snackbar must sit above it or wait).
+- Microinteraction: Trigger → any app event with a user-visible result. Rules → classify tier, pick surface, queue; replace only a lower tier. Feedback → slide 300 ms ease-out in, 200 ms ease-in out (RUI-59); icon + text. Loops & modes → no mode; persistent errors have a visible dismiss.
+- Measure: We believe people notice and trust confirmations if they always appear in one place. Signal: local counter of messages shown by kind and Undo taps (see UX-0-19); 5-user test "did the last action work?" without prompting. Pass: 5/5 find and read the message within 3 s.
+- Dev checklist: MI Feedback Design Checklist (proportional, over 300 ms gets an indicator, animations under 500 ms); MI toast edge-case list; check toast over the Directions sheet and Settings.
+- Not covered by: UX-A-15 (toast tone/persistence/position only), UX-A-16 and UX-E-15 (Undo duration and size), UX-C snackbar-contrast item (colour only), UX-0-07 (undo stack). This item defines the whole spec including skeleton and banners.
+
+### ☐ UX-0-16 · Design the first run: one orientation, one suggested first action, one visible win · *new in v2*
+- Severity: High
+- Lens: Content & writing
+- Principle: Familiarity
+- Flow: Part A › 1 (boot, landing), Part E › 4 (empty Saved Spots) · Register: new
+- Evidence:
+  - There is no onboarding code. A search for `onboard`, `welcome`, `tour`, `first run`, `coachmark` in `index.html`, `aap.js`, `ui_v6.js`, `spots_v6.js` and `itin_tab_v6.js` finds nothing relevant. The only "first run" comment is for a weather capsule preference (aap.js:5843).
+  - A new profile goes landing → map with no pins. The only guidance is the empty Saved Spots card "No saved spots yet. Use + to save a place from a link." (spots_v6.js:221), and that card is shown only after the list loads (UX-E-17 covers the endless spinner in that state). On the Map tab, the code searched shows no hint for an empty library.
+  - The first thing the app does is ask for location (aap.js:7739-7748, UX-A-02), before any explanation of what the app is for.
+  - The "+" has three satellites (Directions, Add spot manually, AI Assist; index.html:1286, 1292, 1298), labelled only by icon and `aria-label`, with no hint which one a new user should pick. "Add spot manually" needs a link, name and city typed by hand; AI Assist needs the user to know what to paste.
+  - Spot, trip, planner and share are four separate concepts with no connecting thread: nothing says "save places, then turn them into a day plan".
+- Why: `SJ-40` (first run is the unboxing: the empty state is the opening scene, one obvious action), `SJ-41` (pre-populate or start inside value), `SJ-04` (core value in 3 steps), `UXH-52` (answer what is this / what can I do / why be here), `UXH-11`, `DET-84` (empty states teach the model), `MI-18`/`MI-74`/`MI-75` (scaffolding is shown first sessions, then removed, with a way back), `DET-02` (a manual is not the fix, the product must teach). Counter-rule `SJ-09` (every coachmark is an apology) shapes the fix toward inline, removable, minimal hints, not a tour.
+- Proposal: no carousel and no tour. One inline card, pinned in the empty Map tab and in the empty Saved Spots tab, driven by a single local flag set:
+  - Map tab with 0 spots: a bottom card (dismissible, 44 px X) "Save your first place". Primary button "Paste a link or note" opens AI Assist (the one entry that takes pasted text from Maps, Instagram or notes). Secondary text link "Add one by hand". Two lines of body: "Save places you find. We'll put them on the map and help plan the days."
+  - After the first save: the same card slot shows a one-time success line "Saved. Open Itinerary to plan a day" with a link to the trip form (the next value step), then disappears for good. At the third visit it never shows again (MI-74).
+  - Settings › About gets "Show first-run tips again" (MI-75).
+  - Counter flags in `localStorage`: `s2g_fr_spots_seen`, `s2g_fr_dismissed`. No analytics, no network.
+  - Let the location prompt wait for the first tap on the locate button (UX-A-02); this item just states the dependency.
+- Acceptance: a brand-new profile on a clean install reaches "first spot saved" in 3 taps from the map (button, paste, save). The card never shows after a spot exists or after dismissal, and is reachable again from About. VoiceOver reads the card as a region with a heading.
+- Effort: M
+- Skills: `SJ-40`, `SJ-04`, `UXH-52`, `DET-84`, `MI-74`, `MI-18` · Heuristic: H10 Help and documentation (and H6 Recognition) · Nielsen severity 3 (every new user once / may not find a first action / affects activation)
+- Edge cases: user who signs in on a second device and has spots (no card); first launch offline (card appears with the offline note and the paste button disabled with a reason, DET-43); recipient of a shared trip link who has never opened the app (they see the shared viewer first, UX-0-17); user clears "Hide completed" or filters so the visible list is empty while the library isn't (that's a different empty state, already handled); small 360×640 screen: card must not cover the + button or the tab bar; VoiceOver users meet the card before the map controls.
+- Microinteraction: Trigger → empty library on Map or Saved Spots. Rules → show while count is 0 and not dismissed; hide at first save; never return unless re-enabled. Feedback → card fades in after the loader, not over it; success line replaces it. Loops & modes → long loop: first 1-3 sessions, then removed (MI-74), with a way back (MI-75).
+- Measure: We believe more new users save a first spot in their first session if the empty Map offers one obvious action. Signal: time from first launch to first saved spot (local timestamps `s2g_first_open` and `s2g_first_spot`, shown in About › Details for the tester or sent with diagnostics, UX-0-19). Pass: median under 90 s in a 5-user cold test (baseline expected: several give up or try the wrong satellite).
+- Dev checklist: MI Quick Diagnostic row 8 ("first-time user figures it out"); test the state matrix 0 spots / 1 spot / offline / 360 px; SJ-54 cold run on a clean browser profile.
+- Not covered by: UX-E-17 (the Saved Spots empty state and spinner only), UX-A-02 (permission timing), UX-A-12 (iPhone install hint), UX-A-07 (profile list on the landing).
+
+### ☐ UX-0-17 · Fix the weakest step of the journey: install, first spot, first trip, on-trip day, share · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Familiarity
+- Flow: All parts (A boot → E add spot → F trip → F share) · Register: new
+- Evidence: a touchpoint walk in code and flows, scored per `SJ-38` (the weakest step sets perceived quality). Taps are counted from the flows document and the files named.
+  | Touchpoint | What happens | Weak point | Score /5 |
+  |---|---|---|---|
+  | 1. Install | Safari › Share › Add to Home Screen; no in-app hint (UX-A-12), manifest `description` says "AI-powered … synced with Google Sheets" | No instruction; first launch shows a loader that blocks touch for up to 3 s (index.html:57-62, map.js:453) | 2 |
+  | 2. First open | Landing lists profiles (UX-A-07), then location prompt at once (aap.js:7739-7748) | Two decisions before any value, no explanation | 2 |
+  | 3. First spot | `+` → satellite → form (link, name, city, category) or AI Assist | 4+ fields by hand, city is free text (register E-11), Maps link not stored (E-1), short links lose coordinates (flow 4.4 step 5); result lands ~1 s later via sync | 2 |
+  | 4. First trip | "New trip" → 3-step form → planner engine | Good once spots exist, but it needs a city with spots and "staying at"; no bridge from the first saved spot | 3 |
+  | 5. On-trip day | Itinerary tab → day → now/next, directions, done | Strongest area, V6 rebuilt; offline map tiles missing (UX-A-25) and no stale-data note on weather | 4 |
+  | 6. Share | Share sheet → text, read-only link, print, calendar | Share is under the trip menu and the footer says what is not included; recipient lands in a viewer, then on a profile picker if they close it | 3 |
+  The minimum is touchpoint 1-3 (first spot, score 2). The best part of the app (planning and on-trip) is reached by users only after the weakest part.
+- Why: `SJ-37`/`SJ-38`/`SJ-39` (journey quality = its minimum; build a touchpoint map), `SJ-42` (track time-to-first-win like a vital sign), `SJ-06` (value is "spot saved, day planned"), `SJ-04` (3 steps), `UXH-06`, `DET-89` (stages 1-3: suggest goals, keep context). Judgment: there's no single bug; the fix is to run this walk every release and to attack the minimum.
+- Proposal:
+  - Adopt the table as a standing artefact (`JOURNEY.md`) and re-score every release.
+  - Attack touchpoint 3 first with the smallest change that removes steps (`SJ-05` order: remove, default, defer): default the city from GPS or the last used city, make category optional ("Other" default), keep only link and name required; accept pasted Google Maps URLs in AI Assist and save the link (E-1). This belongs in the E items; track the cross-area effect here.
+  - Add a "Plan a day with these" suggestion after the 3rd saved spot in a city (the bridge from touchpoint 3 to 4), as a one-time snackbar line, not a prompt (MI-69).
+  - Add a recipient-side line to the shared viewer: "Save2Go · Plan trips with saved spots" and an "Open Save2Go" action that doesn't ask them to pick a profile first. Check with product whether recipients should be able to browse without a profile (unverified).
+- Acceptance: the table is re-scored with real numbers after the fixes: install-to-first-spot under 2 minutes with no help and 5 or fewer taps from the map; no step scores below 3.
+- Effort: M (planning artefact S, fixes spread across areas)
+- Skills: `SJ-38`, `SJ-37`, `SJ-42`, `SJ-04`, `UXH-06`, `DET-89` · Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 3 (new users hit it once, decides retention / persistent)
+- Edge cases: user with spots already (touchpoint 3 is skipped); user who only uses AI Assist; user who first meets the app as a shared-link recipient (touchpoints 1-3 never happen); trip during travel with no signal (touchpoint 5 offline); two profiles on one phone.
+- Microinteraction: n/a (a review process), the new "Plan a day with these" line follows MI-69 (reserve toasts for things users may want to act on).
+- Measure: We believe more new users reach a first plan if the first-spot step has 3 or fewer fields. Signal: the cold 5-user walk, times per touchpoint, plus local `s2g_first_open` → `s2g_first_spot` → `s2g_first_trip` timestamps (UX-0-19). Pass: median time to first trip under 6 minutes; zero users stuck at touchpoint 2 or 3 for over 90 s.
+- Dev checklist: SJ-54 cold run on a clean profile; SJ-31 review the slowest moment, not the happy path; record the score per touchpoint before closing the release.
+- Not covered by: UX-0-16 (first-run orientation card only), UX-A-12, UX-A-02, UX-E-17, UX-F share items (each fixes one touchpoint). This item is the cross-touchpoint score and the "no step below 3" rule.
+
+### ☐ UX-0-18 · Add a small, task-based Help sheet and make the About row human · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Familiarity
+- Flow: Part A › 6 (Settings), D (stargazing terms), C (AI search) · Register: new
+- Evidence:
+  - There's no Help, FAQ or "How it works" anywhere. Settings has Map / Data / Danger zone groups only (index.html:1700-1730). The only help-like element is one 10 px question-mark icon in a legacy panel (index.html:328).
+  - The About row shows `Version`, `Device ID: DEV-XXXXX` and `Model: <UA-guessed hardware>` as raw text, with placeholders "Loading…" and "Detecting…" in the markup (index.html:1712-1714; aap.js:7733-7735). That is useful to the developer and meaningless to a traveller.
+  - Specialist and technical terms reach the user unexplained: "Seeing conditions", "Bortle" (index.html:705, 1059-1060), "Transparency", jet-stream layers; AI search and AI Assist have no explanation of what to type or what is sent to the server; the planner's "Staying at", "Keep this time", "Re-plan" have inline hints only in the trip form.
+- Why: `UXH-26`/`UXH-66` (help must be contextual, task-focused, searchable), Nielsen H10 in `nielsen-heuristics.md`, `DET-84`/`DET-85` (teach through empty states and inline hints; progressive disclosure), `SJ-09` (help is an apology for design, so keep it to the few things that need it), `UXH-34` (user-test labels, drop jargon). Counter-balance: `UXH-09` (cut half the words), `DET-02` (the product must teach; a manual is the last resort).
+- Proposal: three small pieces, no documentation site.
+  - Inline: add a 12 px helper line or a tap-to-expand "What is this?" next to each jargon term (Seeing, Transparency, Bortle). One sentence each, reading level of a traveller ("Seeing: how steady the air is. Steadier means sharper stars.").
+  - One "Help" row in Settings that opens a sheet with 6 task cards phrased as what the user wants to do: "Save a place from a link", "Plan a day", "Move or skip a stop", "Share a trip", "Use it offline", "Why does it ask for my location?". Each card is 2-3 lines and links to the control (opens the sheet or highlights the button). No search needed at 6 entries.
+  - About: show "Save2Go 6.0.0 · up to date" and a "Details" disclosure holding Device ID, model and cache version, plus a "Copy details" button for bug reports. Replace "Loading…"/"Detecting…" with nothing until values exist.
+  - Where the UI says "AI", add one line what is sent ("Your pasted text is sent to Gemini to find the places"), see `UXH-05`, `UXH-82`.
+- Acceptance: the Help sheet opens from Settings in 2 taps and each task card is 40 words or fewer. Every domain term in the weather and sky sheets has an inline explanation. About shows no "Loading…" placeholder after boot and keeps Device ID behind Details.
+- Effort: M
+- Skills: `UXH-26`, `UXH-66`, `DET-84`, `SJ-09`, `UXH-34`, `WT-27` · Heuristic: H10 Help and documentation · Nielsen severity 2 (occasional use / users guess / persistent)
+- Edge cases: help text must follow the contrast and size floors (UX-0-01, UX-0-04); long text in a 360 px sheet; offline (all help is bundled, no remote links); localisation not needed yet but keep strings in one place (UX-0-12); "Why does it ask for my location" must match the actual permission timing once UX-A-02 ships.
+- Microinteraction: Trigger → Settings › Help row, "What is this?" chevron. Rules → one sheet, cards expand in place, stay read-only. Feedback → expand 200 ms ease-io, `aria-expanded` flips. Loops & modes → static content; tips from UX-0-16 can be re-enabled from here.
+- Measure: We believe fewer people stall on the sky and AI terms if each is explained in one line. Signal: 5-user test with "what is Seeing and should you go tonight?" Pass: 5/5 answer correctly without asking. Lightest instrumentation: a local counter of Help opens (UX-0-19); a very high count on one card means the screen it explains needs redesign, not documentation.
+- Dev checklist: UXH-26 contextual help; check help content in the offline cache; read each card aloud (SJ-51); no orphan jargon left (grep "Bortle", "Seeing", "Transparency" in visible strings).
+- Not covered by: UX-A-13 (Settings structure and admin purge), UX-A-14 (copy case and jargon in status text), UX-D-02/UX-D-19 (jargon strings like "Bortle undefined"), UX-C-15 (AI status banner). None adds a help surface or explains the domain terms.
+
+### ☐ UX-0-19 · Add a privacy-first measurement layer so every "Measure" line in this backlog can be checked · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Responsibility
+- Flow: All parts · Register: new
+- Evidence: there's no analytics, error reporting or timing capture. A search for `gtag`, `analytics`, `plausible`, `posthog`, `sentry`, `telemetry`, `logEvent` finds nothing in the JS or HTML (the two "telemetry" hits at map.js:777 and 897 are GPS cache comments). The backend is a Google Apps Script web app writing to a sheet, with a device ID in `localStorage` (`compass_device_id`). The enriched backlog sets success thresholds (time to first spot, Undo rate, mis-taps) that nobody can read today, so each item can be shipped without ever knowing whether it worked. Failures are invisible too: the 20 s GPS timeout, offline sync failure, AI errors and OSRM errors only reach `console`.
+- Why: `LUX-01`/`LUX-52`/`LUX-55`/`LUX-65` (instrument before shipping, baseline first, UX Definition of Done), `LUX-58` (avoid vanity metrics), `LUX-48` (consent), `UXH-82`/`MI-24` (privacy-respecting defaults), `IOS-84` (data transparency), `SJ-42` (time-to-first-win as a vital sign), `LUX-66` (post-launch loop: Day 1 verify instrumentation). Apple `privacy.md`: collect only what the feature needs.
+- Proposal: a 60-line `metrics.js`, local-first and opt-in for sharing.
+  - Capture only counters and timestamps in `localStorage` under `s2g_m`, no place names, notes, coordinates or trip text: `first_open`, `first_spot`, `first_trip`, `first_share` (timestamps); counts for `undo_shown`, `undo_tapped`, `sheet_close_by` (x, drag, escape, scrim), `error_shown:<code>`, `offline_sessions`, `help_open`, `ai_search_ok`/`ai_search_fail`, `plan_run`/`plan_undo`.
+  - Settings › Help › "Diagnostics": show the counters in plain language with a "Copy" button and an optional "Send to the developer" action that posts the JSON to the existing Apps Script endpoint, only when tapped. Default off, nothing leaves the device otherwise. One line says what is included.
+  - Use it for usability sessions first: testers open Diagnostics at the end of a run.
+  - Add a one-line `track(name)` helper so each item's Measure line can be wired with one call.
+- Acceptance: the counters update during a test run; no network request is made by `metrics.js` unless "Send" is tapped; the payload contains no place names, coordinates or text; clearing app data resets them.
+- Effort: S
+- Skills: `LUX-65`, `LUX-55`, `LUX-58`, `UXH-82`, `MI-24`, `IOS-84` · Heuristic: H1 Visibility of system status (for the team) · Nielsen severity 2 (no user harm today / blind to regressions / persistent)
+- Edge cases: private mode or storage quota full (wrap in try/catch, never break the app); two profiles on one phone (key by the same device id, not by name); user clears data via "Log out" (it runs `localStorage.clear()`, aap.js:7693, so counters reset; keep `s2g_m` out of that clear, or say so); counters must not be written during the first-run card render (cost); the Apps Script endpoint isn't a safe place for IP-linked data, so send no device hardware string.
+- Microinteraction: Trigger → Settings › Help › Diagnostics, Send. Rules → read-only summary; Send is a deliberate tap with a visible payload preview. Feedback → "Sent. Thanks" snackbar (UX-0-15). Loops & modes → none; no prompts to share (MI-20, MI-50).
+- Measure: We believe the team learns faster if each shipped item has one counter. Signal: number of backlog items with a live counter. Pass: the 6 highest-severity items each have a counter before release.
+- Dev checklist: LUX-65 UX Definition of Done "instrumented"; confirm with DevTools that the Network tab is silent on a normal session; review the payload with one real test profile.
+- Not covered by: no existing item. UX-A-04 (sync state) and UX-0-07 touch Undo but add no measurement.
+
+### ☐ UX-0-20 · Follow the device locale for dates, 12 or 24 hour time, and units · *new in v2*
+- Severity: Medium
+- Lens: Conventions
+- Principle: Flexibility
+- Flow: Part D (weather, sky), Part F (itinerary times), Part B (distances) · Register: new
+- Evidence: the app mixes forced US formats with device-following ones.
+  - Forced `en-US` date labels: aap.js:4057, 4277, 4289, 4293, 4305; itinerary.js:1046, 2028, 2030, 2838. Weekday and month order are fixed as "Mon, Dec 17" regardless of device language (about 9 hard-coded calls; `smart_search.js:666` also sends `language: 'en-US'`).
+  - Hard-coded 12-hour strings built by hand: `'AM'`/`'PM'` at aap.js:3080-3082, 3384-3386, 3692, 3778-3780, 5977-5980, giving "3PM", "9:30 PM", "~11:00 PM" in the weather and sky sheets.
+  - Meanwhile itinerary times follow the device: `toLocaleTimeString([], …)` at itin_tab_v6.js:42 and itin_map_v6.js:61, and currency numbers use the device locale (`toLocaleString(undefined, …)`, aap.js:5086-5090, 5615-5619). So one phone in 24-hour mode shows "21:30" in the itinerary and "9:30 PM" in the weather sheet, and a UK phone shows "Dec 17" dates.
+  - Units are fixed to metric: temperatures shown in °C (aap.js:4546; the API request sets no `temperature_unit`), wind in km/h (aap.js:3747, 4543), distances in km (`fmtKm`, itin_map_v6.js:48). There's no unit preference in Settings.
+- Why: `UXH-78` (format dates, numbers, currency through locale `Intl.*`; show month names), `UXH-79` (respect metric vs imperial, °C vs °F, 24 h vs 12 h), `DET-39` (unambiguous dates), `SJ-12` (prefer one good default over a setting), `SJ-34` ("it just works"), cultural-ux.md pre-launch checklist (locale formatting). Judgment: the main user is likely metric and 12-hour, so this is Medium now; it becomes High the day someone with an American or 24-hour phone opens the app.
+- Proposal: one formatting module (`fmt.js`, or a block at the top of `ui_v6.js`) with `fmtDate`, `fmtTime`, `fmtTemp`, `fmtWind`, `fmtDist`, all using `Intl` with `undefined` locale.
+  - Replace all hard-coded `en-US` and the manual AM/PM code with `Intl.DateTimeFormat(undefined, {hour:'numeric', minute:'2-digit'})`. Keep compact labels like "3PM" using `hour: 'numeric'` and `hourCycle` from the device.
+  - Units default from the region: `Intl.Locale(navigator.language).region` in US, LR, MM → °F, mph, miles; everything else metric. One Settings row "Units: Automatic / Metric / Imperial" (the SJ-12 test: only because automatic can be wrong for travellers abroad). Request the weather API with the matching `temperature_unit` and `wind_speed_unit`, so there's no client-side conversion bug.
+  - Show the currency code with the symbol where ambiguous (US$, CA$, ₹) (UXH-78).
+- Acceptance: switch the iPhone to a 24-hour region and the UK locale: every time label (weather, sky, itinerary, planner) shows 24-hour and dates read "Wed 17 Dec". With a US locale the weather shows °F and mph, distances show miles. `grep "en-US"` and `grep -E "'AM'|'PM'"` find nothing in render code.
+- Effort: M
+- Skills: `UXH-78`, `UXH-79`, `DET-39`, `SJ-12`, `SJ-34`, `WT-46` · Heuristic: H2 Match between system and the real world · Nielsen severity 2 (daily for non-US users / mild misreading / persistent)
+- Edge cases: the weather location may be in a different time zone from the device (use the location's zone for "sunset", the device's for reminders, and label which); itinerary dates are stored ISO (`T12:00` anchors in aap.js:4277 are correct, keep them) so only formatting changes; trip with different home currency vs destination currency; RTL languages are out of scope (the app is English-only) but don't hard-code left/right in new code; long month names in German or Finnish add 30 % width (UXH-77), so row layouts must wrap.
+- Microinteraction: n/a (formatting). The Settings row is a standard single-select with a checkmark (IOS-35).
+- Measure: We believe non-US users read times and temperatures correctly if formats follow the device. Signal: a 3-user test on a 24-hour, Celsius or Fahrenheit device: "what time is sunset? what's the temperature?" Pass: 3/3 answer without conversion.
+- Dev checklist: cultural-ux.md pre-launch "technical" rows (locale formatting, externalised strings); test with iOS region set to United States, United Kingdom, Germany, Japan; check sort order is unaffected.
+- Not covered by: UX-D currency items (number display, not time/units), UX-F times item (itinerary only, already device-following), UX-0-12 (copy). No item names the hard-coded `en-US` or `AM/PM`.
+
+### ☐ UX-0-21 · Set a load budget: replace the Tailwind runtime, defer scripts, subset the icon font · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Craft
+- Flow: Part A › 1.1 (boot), 1.2 (service worker) · Register: new (relates to A-03, A-25)
+- Evidence:
+  - The page loads four third-party resources in the `<head>` before first paint: `cdn.tailwindcss.com` (the JIT script that scans the DOM and builds CSS at run time, meant for prototyping), Leaflet CSS and JS from `unpkg.com` (index.html:8-10), and Font Awesome 6.4.2 CSS (index.html:11, which pulls its own font files). All are render-blocking.
+  - Own assets are unminified: `aap.js` 453 KB, `itinerary.js` 240 KB, `map.js` 189 KB, `style.css` 189 KB, `index.html` 216 KB, plus `itin_tab_v6.js` 107 KB, `smart_search.js` 83 KB, `planner_v6.js` 77 KB and others, about 1.83 MB in total before compression, loaded as 11 synchronous `<script>` tags at the end of `body` (index.html:2197, 2830-2839).
+  - About 125 distinct Font Awesome icons are used (`fa-solid`/`fa-regular`/`fa-brands` names in the JS and HTML), out of several thousand in the kit.
+  - After the first visit the service worker serves everything from cache, so the cost is paid on first load, on every update (`CACHE_VERSION` bump re-downloads the 20 shell files) and on a slow connection. The launch loader (map.js:432-453) waits for the first tile `load` or 3 s. Without Leaflet or Tailwind, `initLeafletMapEngineCanvas` throws (map.js:363) and the page stays on the loader (USER_FLOWS 1.1).
+  - Tile and data requests have no budget; none of this has been timed here ("unverified": no device timing was taken).
+- Why: `SJ-32` (first screen under 1 s or it fails; a 2 s wait is a design flaw), `SJ-31` (review the slowest moment: cold start), `TD-77`/`TD-80` (LCP under 2.5 s, minified and compressed assets), `TD-75`/`TD-82` (defer non-critical JS, inline critical CSS), `WT-59`/`WT-90` (font budget under 100-200 KB), `UXH-54` (fast loads), `MI-63`. Counter-rule `TD-78` (never trade accessibility for speed) and `TD-83` (plain CSS). Marketing-site skills don't apply; the budget applies to an installed PWA's cold start and update.
+- Proposal:
+  - Budget (check on a mid-range Android on throttled "Fast 3G" and a warm iPhone): shell transferred under 600 KB compressed on first visit; map visible in under 2 s warm; update under 1 s of blocking.
+  - Replace the Tailwind CDN with a one-off generated stylesheet: run the Tailwind CLI once with `--minify` over `index.html` and the JS files (commit the output `tailwind.css`, expected tens of KB), and drop the runtime script (several hundred KB). Keep legacy classes working; this is a drop-in. Put the file in the shell precache.
+  - Load Leaflet and the shell scripts with `defer`; inline nothing else. Add `<link rel="preconnect">` for the tile host.
+  - Replace Font Awesome CSS+fonts with a subset: generate a ~125-icon CSS/woff2 or switch those to inline SVG sprite. Keep `font-display: swap`.
+  - Minify the JS for production (a `terser` run in the deploy step); keep the readable sources in the repo.
+  - Decide the loader's honesty with UX-A-03: show real progress text ("Loading map… Loading spots…") and a Retry if scripts fail, so a blocked CDN no longer means an eternal loader.
+- Acceptance: DevTools Network (cold, "Fast 3G"): no request to `cdn.tailwindcss.com`; transferred bytes for first load under 600 KB; Lighthouse Performance 80+ on mobile; with unpkg blocked the app shows a clear "Can't load the map. Retry" instead of an endless loader.
+- Effort: L
+- Skills: `SJ-32`, `TD-77`, `TD-82`, `WT-59`, `UXH-54`, `SJ-31` · Heuristic: H1 Visibility of system status · Nielsen severity 2-3 (every cold start and every update / slow, and one failure mode traps / persistent)
+- Edge cases: first install on a train with weak signal (the very case for a travel app); iOS evicts PWA caches after weeks of disuse so the "cold" path returns; update flow reloads the page (`controllerchange`, index.html:42-47), so a mid-edit user loses unsaved form fields (see UX-0-26 `s2g` drafts); Tailwind classes assembled at run time in JS strings (e.g. `text-[10px]` built dynamically) won't be found by a static scan, so include the JS files and a safelist; Leaflet CDN version pin (1.9.4) is already good.
+- Microinteraction: Trigger → app launch / update. Rules → show shell at once, hydrate later; never block touch for more than 1 s. Feedback → real status text, skeleton for the list. Loops & modes → none.
+- Measure: We believe cold starts are acceptable if the shell is under 600 KB and renders in under 2 s. Signal: Lighthouse run plus a stopwatch on a real phone, 3 runs. Pass: map interactive under 2 s on warm cache, under 5 s cold on throttled 3G.
+- Dev checklist: TD-80 pre-launch checklist rows (minified, compressed, deferred); confirm the service worker still precaches the generated CSS; test with Tailwind output deleted to make sure the V6 CSS alone leaves the app readable (see UX-0-14).
+- Not covered by: UX-A-03 (loader content and fallback), UX-A-25 (map tiles offline), UX-A-12 (update moment). None addresses the Tailwind runtime, script weight or icon font.
+
+### ☐ UX-0-22 · Self-audit for dark patterns: add data export and honest reversal · *new in v2*
+- Severity: Medium
+- Lens: Conventions
+- Principle: Agency
+- Flow: Part A › 6 (Settings), 3 (profile) · Register: new
+- Evidence: ran the `dark-patterns.md` checklist on the shipped app. Most patterns don't apply (no subscription, checkout, paywall, urgency timers or affiliate). Findings:
+  | Pattern | Result | Evidence |
+  |---|---|---|
+  | Roach motel (UXH-81: leaving as easy as joining) | Gap | A profile is one tap on the landing, but there's no way to export spots or trips, and no self-service delete of a profile. Settings › Data has only "Sync now" and "About" (index.html:1700-1720). The only deletion is "Delete online history — Admin password required" (index.html:1727), shown to everyone (UX-A-13) |
+  | Privacy Zuckering (UXH-82) | Partial | Location prompt fires at launch (aap.js:7744, UX-A-02). AI Assist and AI search send pasted text to a Gemini backend with no on-screen note. Share links are opt-in and read-only (good), and the share text includes booking codes (itin_tab_v6.js:1124-1132, flagged in the footer) |
+  | Bait and switch (UXH-83: "X must close") | Pass with one exception | The GPS error dialog's actions can restart tracking (UX-A-01). Close buttons close |
+  | Confirmshaming (UXH-84) | Pass | Decline buttons are "Cancel"/"Close". No guilt copy found |
+  | Hidden costs, forced continuity, fake urgency, scarcity (UXH-85, UXH-86) | N/A / pass | No payments. "Tonight's sky" scores are computed from data, not timers |
+  | Nagging / repeated permission asks (MI-20, IOS-81) | Pass | `initNotifications()` is defined but never called (only in comments), so no notification prompt exists today. Revisit if notifications are switched on |
+  | Symmetry of Log out (UXH-81) | Gap | "Log out" silently clears all offline data (aap.js:7693) and the sub-label "Clears offline data on this device" understates it if sync is pending (UX-A-06) |
+  The real gap is data portability and ownership: the user's saved places live in a sheet the user may not control, and the app gives them no copy.
+- Why: `UXH-43`, `UXH-81` (deletion and data export must be self-service), `UXH-82`, `IOS-84` (provide transparency and deletion options), `SJ-48` (leaving must be findable and dignified, with export in a usable format), `SJ-20` (never bury privacy or exit controls), `MI-24` (defaults never opt into data sharing).
+- Proposal:
+  - Add "Export my data" in Settings › Data: one file, JSON plus a CSV of spots (name, city, category, status, lat/lng, link) and a printable list per trip (reuse the existing `.ics` and print builders). Generated client-side from the cache, no server call, with a progress-free instant download. Sub-label "Spots and trips on this device, as a file".
+  - Replace "Delete online history — Admin password required" for ordinary users with a plain "Delete my data" flow that explains what is removed online and offline and asks for confirmation by typing the profile name; keep the admin purge behind a hidden path (UX-A-13).
+  - Add one line under AI Assist and AI search: "Text you paste is sent to our AI service to find places."
+  - Keep this audit as a release checklist: re-run on any change that adds notifications, payments, sharing or sign-up.
+- Acceptance: a user can download all their spots and trips as a file from Settings in 2 taps without a password; the Settings sheet no longer shows the admin purge to non-admins; the AI entry points include the data-use line.
+- Effort: M
+- Skills: `UXH-43`, `UXH-81`, `UXH-82`, `SJ-48`, `IOS-84`, `MI-24` · Heuristic: H3 User control and freedom · Nielsen severity 2 (rarely used until needed, then critical / users can't leave with their data / persistent)
+- Edge cases: large libraries (500+ spots: build the CSV in chunks, no UI freeze); spots without coordinates ("No location yet"); special characters and emoji in names (UTF-8 BOM for Excel); iOS PWA download handling is awkward (`a[download]` opens a preview; use `navigator.share({files})` where available, with a "copy" fallback) (unverified on device); offline export works from cache; profile shared by two people on one phone.
+- Microinteraction: Trigger → Settings › Data › Export. Rules → build file from current cache; if unsynced changes exist, say so first. Feedback → file share sheet or download; "Exported 128 spots" snackbar (UX-0-15). Loops & modes → none.
+- Measure: Principle, not behaviour: no hypothesis. Check by task: 5 users "get a copy of your saved places" in under 30 s.
+- Dev checklist: dark-patterns.md checklist (cancel as easy as join; data export self-service); open the exported CSV in Numbers/Excel; test with 0 spots (button says "Nothing to export yet").
+- Not covered by: UX-A-13 (admin purge placement), UX-A-06 (Log out warning), UX-A-02 (location timing), UX-F-xx share items (sharing, not export). No item adds export.
+
+### ☐ UX-0-23 · Use dynamic viewport units, handle landscape, and prove 320 px and 200 % reflow · *new in v2*
+- Severity: Medium
+- Lens: Accessibility
+- Principle: Flexibility
+- Flow: All parts (every sheet) · Register: new (relates to B-36 landscape card, UX-0-03, UX-0-04)
+- Evidence:
+  - `style.css` sizes its sheets in `vh`: 13 rules, none in `dvh`/`svh` (0 matches), for example `.v6-tasks-body { height: 88vh }` (2068), `.v6-fsheet { max-height: 90vh; height: 90vh }` (2535), spot card `max-height: 82vh` (2450), day sheet 85vh (2707), settings 72/88vh (1853, 1961), notes 30vh (2483). On iOS Safari `vh` is the tall viewport; in the standalone PWA it matches the screen, but with the keyboard open the visual viewport shrinks and a 90vh footer (Save, Apply) can be covered by it.
+  - There's no `orientation` handling: the manifest has no `orientation` key, `style.css` and `index.html` have no `orientation` media query, and only 6 `@media` rules exist in 3,163 lines. A phone in landscape (about 390 px tall) makes a 90vh sheet 351 px tall with a fixed header and footer, leaving almost no scroll area (UX-B-36 covers the spot card only).
+  - Layout uses `overflow-hidden` on the body (index.html:54), so content that doesn't fit can't be scrolled by the page. Fixed px heights on controls (chips 32, inputs 38, rows 44-56) are the first to break at 200 % text.
+  - `viewport-fit=cover` is missing and `user-scalable=no` is set (index.html:5; UX-0-03, UX-A-09).
+- Why: `UXH-68` (200 % text without loss; no horizontal scroll at 320 px), `WT-41`/`WT-77` (200 % zoom, portrait and landscape checks), `UXH-70` (support portrait and landscape, WCAG 1.3.4), `WT-76` (use `dvh` for mobile browser chrome), `IOS-01` (design for the smallest screen: 320-375 pt), `IOS-28` (keyboard avoidance: keep the field and submit visible), `TD-68` (no fixed pixel widths). Judgment: don't lock orientation to "fix" this (that would fail 1.3.4); make the sheets adapt.
+- Proposal:
+  - Replace `vh` with `dvh` (fallback line first: `max-height: 90vh; max-height: 90dvh`) in all 13 rules, or better a token `--sheet-h: min(90dvh, calc(100dvh - env(safe-area-inset-top) - 12px))`.
+  - Landscape rule: `@media (orientation: landscape) and (max-height: 500px)` makes sheets full-height with a compact header (title and X on one 44 px row), the footer sticky, and the tab bar slimmer (label beside icon). Hide the radial FAB behind a single "+" in the rail if it overlaps.
+  - Keyboard: on focus of an input inside a sheet, scroll it into view (`scrollIntoView({block:'center'})`) and use `visualViewport.resize` to lift the sheet footer, so Save stays visible.
+  - Reflow test as part of release: Chrome device mode at 320×568, text size 200 %, and iOS Settings text size at the largest; every sheet scrolls vertically only, nothing clipped, no horizontal scrollbar.
+- Acceptance: at 320×568 with 200 % text and at 844×390 landscape, each of the filter sheet, trip form, settings, spot card and day sheet keeps its header and primary button visible and the content scrolls. With the keyboard open in Add spot, the Save button is visible.
+- Effort: M
+- Skills: `UXH-68`, `UXH-70`, `WT-41`, `WT-76`, `IOS-28`, `IOS-01` · Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2-3 (landscape and keyboard are occasional, but the keyboard case blocks saving / persistent)
+- Edge cases: iPad and Android tablets (sheets max 28rem wide already, so centred); foldables; the in-app browser view when opened from a message (shorter viewport); text-size-adjust inflating text in landscape (`-webkit-text-size-adjust: 100%`, see UX-0-14); the safe-area insets differ in landscape (left/right notch); map pills over the notch.
+- Microinteraction: Trigger → keyboard open or rotate. Rules → sheet height tracks `visualViewport`; focused field stays visible. Feedback → 250 ms ease-out adjustment (IOS-50). Loops & modes → none.
+- Measure: We believe people can finish "add a spot" on a small phone with the keyboard open if Save stays visible. Signal: 5-user run on 360×640 with the keyboard; pass: 5/5 tap Save without scrolling first.
+- Dev checklist: UXH-76 (200 % zoom, 320 px width); WT-77 responsive checklist; rotate on a real iPhone and an Android phone with each sheet open; `grep -c "100vh\|[0-9]vh" style.css` shows none outside fallback lines.
+- Not covered by: UX-B-36 (spot card in landscape only), UX-A-09 (safe-area insets), UX-0-03 (pinch-zoom), UX-0-04 (text size). No item addresses `vh`→`dvh`, orientation, or keyboard avoidance across sheets.
+
+### ☐ UX-0-24 · Pick one word for each concept: spot, trip, plan, done · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Familiarity
+- Flow: All parts · Register: new (relates to A-14, F-xx copy)
+- Evidence: the same idea has several names, counted in the V6 files and `index.html` (grep of quoted or tagged strings, so approximate):
+  - Saved items: "spots" (about 57 uses), "places" (15), "stops" (74). Examples: tab "Saved Spots" (index.html:1115) vs the pill "3 spots here" (ui_v6.js:335) vs the agenda list label "Stops" (itin_tab_v6.js:444) vs "No stops yet" (itin_tab_v6.js:343) vs the empty state "save a place from a link" (spots_v6.js:221). A "spot" becomes a "stop" when it joins a day; users aren't told they are the same thing.
+  - Trip container: the tab is "Itinerary" (index.html:1118; the tasks tab too, index.html:1588), the form says "Plan a trip" / "Build trip" (trip_form_v6.js:106, 111), the cards say "trip", and the code says itinerary (about 102 "trip" vs 56 "itinerary" strings).
+  - Replanning: "Recalculate" (menu row index.html:2086; button and title planner_v6.js:1014-1016, "Recalculate failed" at 888), "Re-plan trip" (trip_form_v6.js:106, 111, 419), "Plan again" (trip_form_v6.js:106). Three verbs for what are really two actions: re-run the planner for today (Recalculate) vs rebuild the whole trip (Re-plan trip), and "Plan again" for a past trip. Users can't tell which one changes what.
+  - Completion: "done" on stops ("3 of 7 done", itin_tab_v6.js:343), "Visited" on spots (spots_v6.js:268), status value `done` in the data, "starred" (32) for favourites, and the filter "Hide completed" (index.html:257).
+- Why: `UXH-20` (one term per concept: "Projects" everywhere, never also "Workspaces"), `UXH-02`/`UXH-47` (clear names; no puzzling labels), `UXH-18` (plain, real-world words), `UXH-03` (verb + noun buttons), `DET-81` (the same action always produces the same result), `MI-47`. Apple `writing.md`: consistent terms.
+- Proposal: a glossary (6 lines in `FEEDBACK.md` or the strings workbook, UX-0-12) and a find-and-replace pass of visible strings only (not code names).
+  - Place → "spot" everywhere a person saves or browses it ("Saved spots"); "stop" only for a spot placed on a day, and say so once in the day header's empty state: "Add spots from Saved to make stops".
+  - Itinerary tab → keep the tab label "Trips" and call each item a "trip" everywhere; "itinerary" appears only in the file name, the calendar export and developer docs. If the product owner prefers "Itinerary", the rest of the strings change to match, but not a mix.
+  - Replanning: "Update plan" for the whole-day/trip engine run (what the Recalculate menu does, with the preview from UX-F-02), "Replan trip" is dropped in favour of "Edit trip" for the form (it already has Edit, index.html:2089), and "Plan again" becomes "Copy as a new trip" (what it actually does). Check each against the real behaviour before renaming (unverified here for "Plan again"; the form title implies a copy).
+  - Completion: "Done" on stops and "Visited" on spots are both fine as human words, but use one: "Visited" for both ("3 of 7 visited") (stops are places visited). Then the toggle and filter ("Hide visited") match.
+- Acceptance: a glossary file exists and a grep of visible strings finds one term per concept: no "Recalculate" and "Re-plan trip" both; "stop" appears only in day context; no "Itinerary" in UI labels if "Trips" is chosen. 5 users asked "what does Update plan do?" and "what's the difference between a spot and a stop?" answer correctly.
+- Effort: S (copy only, plus tests)
+- Skills: `UXH-20`, `UXH-18`, `UXH-47`, `DET-81`, `MI-47`, `UXH-03` · Heuristic: H4 Consistency and standards · Nielsen severity 2 (every session / creates doubt about what a button does / persistent)
+- Edge cases: stored data fields keep their names (`status: done`, `itinerary_id`) so no migration; screen reader labels and `aria-label`s must change with the visible text (the `aria-label="Stops"` at itin_tab_v6.js:444 is one); push/notification text (notification.js) uses its own wording, keep it aligned; shared trip links show "shared with you" copy; the xlsx strings file and USER_FLOWS.md should carry the same glossary; sentence-case rule still applies.
+- Microinteraction: n/a (content).
+- Measure: We believe users know what each button does if each concept has one word. Signal: 5-user label test (cards "what will happen if you tap this?") on Recalculate vs Update plan vs Replan trip. Pass: 5/5 predict the result of each; baseline expected 2-3/5 on the three verbs.
+- Dev checklist: UXH-20 consistency check across tabs; UXH-34 label test; screen-reader label sync; read each tab aloud and listen for the second word (SJ-51).
+- Not covered by: UX-A-14 (sentence case and internal jargon in status text), UX-0-12 (case and error copy), UX-F-02 (previews Recalculate but keeps the name), UX-F-11 (names the prompt "Keep the current plan?"). None sets terminology.
+
+### ☐ UX-0-25 · Define one state table for every tappable: pressed, selected, disabled, loading, with the reason shown · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Craft
+- Flow: All parts · Register: new
+- Evidence: counted in `style.css`: only 27 `:active` rules and 14 disabled-style rules (`:disabled`, `[disabled]`, `aria-disabled`) for about 185 `<button>` elements in `index.html` plus all the V6-generated buttons, chips and rows. Chips, rows, rail buttons and tab-bar items that have no pressed state give no feedback within 100 ms on a slow tap. Toggles are built three ways: `role="switch"` appears in none of the files (0 matches); `aria-pressed` is used 4 times in `index.html` and 3 in `ui_v6.js`. The Settings switch is a 44×26 control (style.css:2191), the filter sheet uses checkbox-like chips, and legacy panels use Tailwind toggles. Loading states: the AI submit disables with `opacity: 45%` plus `pointer-events: none` and no reason (USER_FLOWS 5.2); other buttons show a spinner inside; others show nothing. Disabled controls rarely explain why (the filter sheet's Apply, Route "Show Route" when the link is short, planner "Next").
+- Why: `MI-25` (immediate visual state change on every interactive element), `MI-51`/`MI-52`/`MI-53` (five trigger states, selected and focus states, timings), `MI-81` (toggle spec: `role=switch`, `aria-checked`, 150-200 ms, 44 px), `MI-41`/`MI-45` (disable during processing, no double submit), `DET-43` (disabled controls say why), `DET-58`, `RUI-46`, `UXH-56`, `UXH-75`. The microinteraction skill treats this as one library: define once, apply everywhere.
+- Proposal: one short table, implemented as CSS classes on the V6 primitives (`.v6-btn`, `.v6-chip`, `.v6-row`, `.v6-switch`, `.v6-tab`) so every control inherits it:
+  | State | Look | Timing |
+  |---|---|---|
+  | rest | token colours | n/a |
+  | pressed (`:active`) | scale 0.97 on buttons and chips, row background lightens one step; applies to the full hit area | 80-100 ms ease-out in, 150 ms out |
+  | selected (`aria-pressed`/`aria-selected`) | accent fill plus a check or weight change, not colour alone | 150 ms |
+  | focus-visible | 2 px accent ring, offset 2 px (UX-0-09) | none |
+  | disabled | 40 % opacity, `aria-disabled="true"`, and a reason line or toast on tap ("Paste a longer link to show the route") | 150 ms |
+  | loading | label replaced by a spinner, width locked, `aria-busy`; taps ignored | spinner after 300 ms |
+  | success/error | check for 1.5 s (success); inline error text at the source (error) | 200-400 ms |
+  Toggles get `role="switch"` and `aria-checked`, a thumb that moves 150-200 ms ease-io, an immediate visual change with the network call debounced afterwards (MI-81), and a revert with a short inline error if saving fails.
+- Acceptance: tap-and-hold any of 12 sampled controls (chip, row, tab, rail button, switch, primary, close, star, done, Undo, FAB, calendar day): each shows a distinct pressed state within 100 ms. Every disabled primary shows or speaks its reason. VoiceOver reads each Settings switch as "switch, on/off".
+- Effort: M
+- Skills: `MI-25`, `MI-51`, `MI-81`, `DET-43`, `RUI-46`, `MI-41` · Heuristic: H1 Visibility of system status · Nielsen severity 2-3 (every tap / feels broken on slow phones / persistent)
+- Edge cases: pressed scale on map overlay pills mustn't shift the map's touch anchor; chips inside a horizontal scroller need `touch-action: pan-x` so the pressed state doesn't flash on scroll; reduced motion keeps colour change but drops the scale (UX-0-10); pressed state on touch can "stick" on iOS after a long press, so clear on `pointercancel`; double tap guarded by the loading state; hover styles must be wrapped in `@media (hover:hover)`.
+- Microinteraction: Trigger → touch or key on any control. Rules → state is a pure function of `aria-*` attributes, so JS sets attributes and CSS draws. Feedback → table above. Loops & modes → none.
+- Measure: We believe people double-tap or give up less if every control responds instantly. Signal: 5-user test with a throttled CPU (4× slowdown) on "apply filters then save a spot"; count repeated taps. Pass: 0 repeat taps on the same control.
+- Dev checklist: MI Quick Diagnostic rows 1-4 per control; MI Trigger Audit Checklist (five states distinct, disabled explains why); run `grep -c ":active"` before and after; test with VoiceOver for switch semantics.
+- Not covered by: UX-0-09 (focus ring only), UX-0-05 (hit size), UX-A-11 (avatar menu announcements), UX-C chip items (filter chips only), UX-0-15 (messages). This item is the common state spec.
+
+### ☐ UX-0-26 · Write the app's one-sentence promise and a "not doing" list before adding the next feature · *new in v2*
+- Severity: Low
+- Lens: Conventions
+- Principle: Craft
+- Flow: All parts · Register: new
+- Evidence: the app already carries more than one product: a saved-places map, an AI importer, a trip planner and engine, weather, a stargazing planner with sky overlay and a light-pollution map layer, currency conversion, holidays, a route planner, reminders, share and print. The manifest describes it as "AI-powered travel spot tracker with smart search, custom filters, and live weather — synced with Google Sheets" (manifest.json), which names tools and plumbing, not the user's job. Settings has 3 groups and a Danger zone; the avatar hub holds Profile, Sync, Tasks, Location and Settings; the "+" holds 3 satellites; the Map header carries search, avatar, filter chips, pills and a right rail (see area B and C elements census). There's no written statement of what the product is for, so each new feature is judged only on whether it can be built.
+- Why: `SJ-02` (state the One Thing in one sentence; "and also" means two things), `SJ-21`/`SJ-22` (force-rank to three; add-requires-kill), `SJ-23`/`SJ-24` (keep a no list; ask what the product is deliberately bad at), `SJ-25` (every feature names the customer job or dies), `SJ-27` (annual review of shipped features by use), `SJ-08` (element census), `UXH-24` (every element must earn its place). Counter-weight: `LUX-71` (invalidation is valuable) and `SJ-10` (cut if removing breaks nothing). Judgment: this is a product artefact, not a UI fix, so it's Low and S, but it makes every later keep-or-cut call faster.
+- Proposal:
+  - Draft the one-sentence promise for the team to edit, for example: "Save the places you find, and turn them into a day plan you can follow offline." Test it against the six surfaces; anything that needs "and also" goes on the no-list or becomes a secondary layer (stargazing, sky overlay, currency).
+  - Keep `NOT_DOING.md` with 5-8 lines each with a reason, e.g. "No social feed", "No booking or payments", "No turn-by-turn navigation (hand off to Maps)", "No light theme until asked" (see UX-0-11).
+  - Use the local counters from UX-0-19 to run the SJ-27 review after 90 days: which sheets (weather, sky, currency, holidays, route) are opened by the user at all. Features nobody opens move behind a single "More tools" row or get cut. Don't cut before there's data.
+  - Add one rule to the backlog process: any new UI element names the element it retires or merges (SJ-22) or says why it adds none.
+- Acceptance: a one-sentence promise and a no-list are checked in and linked from `UX_BACKLOG.md`; every new item in the backlog cites the job it serves; the 90-day usage review is on the calendar.
+- Effort: S
+- Skills: `SJ-02`, `SJ-23`, `SJ-22`, `SJ-27`, `UXH-24`, `LUX-04` · Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 1 (strategic / indirect / persistent)
+- Edge cases: the owner uses every feature, so personal use is not evidence (LUX-50 "we know our users"); stargazing may be the signature moment (MI-89), so don't cut it by default: judge by use; a cut feature that users export data from needs a graceful retirement note (UX-0-22).
+- Microinteraction: n/a (process).
+- Measure: We believe the next release is smaller and clearer if a promise and a no-list exist. Signal: number of new elements added per release against elements retired. Pass: net zero or negative in two consecutive releases.
+- Dev checklist: SJ-02 and SJ-03 (one sentence per screen) as part of PR review; SJ-08 element census on the Map screen once per quarter; update the no-list when a "no" is said.
+- Not covered by: no existing item. UX-A-13 trims Settings only; the area items fix each element on its own and nothing weighs whether the element should exist.
+
+### Cross-cutting scorecard (10 skills)
+
+Scores use each skill's own method (see its digest). Area 0 is cross-cutting, so each score is for the app foundations (tokens, type, colour, targets, sheets, feedback, first run), not a single screen. "Unverified" rows were judged from code only; no device was used.
+
+| Skill | Score /10 | Failing diagnostic rows (short) | Top fix (item IDs) |
+|---|---|---|---|
+| Apple design (rating word) | Needs work | Foundations missing for a home-screen app: contrast under 4.5:1 on text-3 and white-on-violet, no Dynamic Type, targets under 44 px, modals without dialog semantics, reduced-motion and Increase Contrast gaps. Good: system dark identity, sentence case, sheets and undo snackbars | UX-0-01, UX-0-02, UX-0-04, UX-0-05, UX-0-06 |
+| design-everyday-things (2 pts per row of 5) | 4 | Discoverability fails (icon-only FAB satellites, no first-run, invisible sheet drag). Evaluation fails (six feedback mechanisms, no common spec). Error recovery fails (deletes without Undo, no export). Mapping passes (tab bar, drag the map). Constraints pass (date pickers, disabled submits) | UX-0-07, UX-0-15, UX-0-16, UX-0-25 |
+| ios-hig-design (6 rows + up to 4 idiom points) | 3 | Fails: safe areas (UX-A-09, no `viewport-fit`), targets, Dynamic Type, VoiceOver (labels, dialog roles). Passes: Dark Mode, tab-bar navigation. Idiom points 0-1: Font Awesome not SF-style, hard-coded colours outside the token block, custom radial FAB (IOS-13 flags it, kept by choice) | UX-0-05, UX-0-04, UX-0-08, UX-0-23 |
+| lean-ux (1.25 per yes of 8) | 1 | No declared assumptions, no instrumentation (UX-0-19), no weekly research cadence, no outcome metrics, no recently invalidated hypothesis. One yes: the enriched backlog now carries hypotheses with thresholds. Dual-track and whole-team rows don't apply to a solo build, so mark partial | UX-0-19, UX-0-26 |
+| microinteractions (passed of 8, x10/8) | 4 | Passes: simple rules, feedback scaled to the event, mode-free. Fails: trigger discoverability (icon-only satellites, invisible drag), trigger states (27 `:active`, 14 disabled rules), sub-100 ms feedback on rows and chips, progressive reduction (no first-run to reduce), first-time learnability | UX-0-25, UX-0-15, UX-0-16, UX-0-05 |
+| refactoring-ui (passed of 8, x10/8) | 6 | Passes: hierarchy in blur test, grayscale, label de-emphasis, text width, white space. Fails: spacing scale (20 padding values, 10 px most common), contrast (text-3, accent fill), shadows (53 values, mostly invisible on dark) | UX-0-13, UX-0-01, UX-0-02 |
+| steve-jobs-design-review (7 rows, mapped) | 3 (NOT DONE) | Fails: One Thing sentence (UX-0-26), core value in 3 steps (first spot needs 4+ taps and typed fields, UX-0-17), cold run on a real device by the reviewer (this review is from code), working demo on device, removal this cycle, back-of-fence quality (dev words, endless spinner, UX-E-17), pride bar. Verdict: NOT DONE | UX-0-16, UX-0-17, UX-0-26, UX-0-12 |
+| top-design (weighted 0-10; [MKT] rules N/A) | 4.7 (Basic to Competent) | Typography 4 (system face by default, 24 sizes, no scale), Composition 5, Motion 4 (`ease` 84 times, no custom curve), Colour 6 (violet accent owned, contrast flaws), Details 5 (loading and empty states plain). Hero-type, parallax, custom cursor and smooth-scroll rules are N/A for a utility PWA | UX-0-13, UX-0-15, UX-0-14 |
+| ux-heuristics (start 10, subtract per failed row) | 4 | Fails: system status (inconsistent feedback, endless spinner, silent sync), helpful errors (developer words), undo and back (unrecoverable deletes), labelling (icon-only satellites), "huh?" test (spot/stop/trip/itinerary, Recalculate/Re-plan/Plan again). Passes: navigation clarity, search findable, works without hover. H10 Help is absent (UX-0-18) | UX-0-07, UX-0-12, UX-0-24, UX-0-18 |
+| web-typography (passed of 10) | 5 | Passes: line length, level contrast, font payload (system font, 0 KB), links distinct (unverified), line height (unverified). Fails: body under 16 px, fallback stack not declared in CSS (UX-0-14), 200 % zoom, orphan control, testing at real sizes on devices | UX-0-04, UX-0-14, UX-0-23 |
+
+### Cross-cutting merge and duplicate notes
+
+- UX-0-03 and UX-0-04 depend on each other (zoom needs 16 px inputs; larger text needs the token scale). Keep separate for effort tracking but ship UX-0-13 (type tokens) first, then UX-0-04, then UX-0-03. UX-0-23 (viewport units, landscape, keyboard) should be reviewed with them as one "text and viewport" release.
+- UX-0-06 and UX-0-08 are the same helper: build once, track as one task with two acceptance lists. UX-0-07 plus the new UX-0-15 share the snackbar component: define UX-0-15's table first, then UX-0-07's undo stack plugs into it.
+- UX-0-09 (focus ring), UX-0-10 (reduced motion) and UX-0-25 (state table) can share one CSS change set: the focus and disabled rows of UX-0-25 should be implemented together with UX-0-09. UX-0-25 supersedes any item that only adds a pressed or disabled style to one control.
+- UX-0-01, UX-0-02 and UX-0-11 are all colour tokens: do them in one PR (text-3, accent-fill, `color-scheme`, `prefers-contrast`). UX-0-13 should include the colour token names so there's one `:root` block.
+- UX-0-12 (copy pass) and UX-0-24 (terminology) overlap on the strings workbook: apply UX-0-24's glossary first, then the case and error pass in UX-0-12, in one string change.
+- UX-0-16 (first-run card) overlaps UX-E-17 (empty Saved Spots spinner), UX-A-02 (location timing) and UX-A-12 (iPhone install hint): treat them as one "first run" release, with UX-0-17 as the cross-journey check after it ships. UX-0-18 (Help) hosts the "show tips again" switch from UX-0-16 and the Diagnostics panel of UX-0-19.
+- UX-0-19 (measurement) is a dependency for the Measure lines in all areas: if only one new item is built from this list, build it. UX-0-26 (promise and no-list) depends on its counters for the 90-day review.
+- UX-0-21 (load budget) overlaps UX-A-03 (loader) and UX-A-25 (tile cache) only at the edges; keep it separate because it needs a build step. Its Tailwind-removal change interacts with UX-0-14 (font fallback) and UX-0-01 (legacy slate overrides): after the CDN script goes, legacy utility colours exist only if they were compiled, so do the contrast migration first.
+- UX-0-20 (locale) touches the same files as the weather and sky items in area D and the itinerary time items in area F; coordinate so the fmt module lands before those areas rewrite their time strings.
+- UX-0-22 (export, dark-pattern audit) overlaps UX-A-13 (admin purge in Settings) and UX-A-06 (Log out warning): ship the export and "Delete my data" row together with the A-13 Settings cleanup.
+
+---
 ## Part A — App shell, account, settings, sync, GPS, feedback
 Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, alerts.md, feedback.md, loading.md, launching.md, managing-accounts.md, privacy.md, settings.md, tab-bars.md, modality.md, writing.md, onboarding.md.
 
@@ -186,6 +1449,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Simulate a TIMEOUT error while the trip form is open: no modal appears, the form keeps focus, tracking restarts, and a single passive indicator shows. PERMISSION_DENIED still shows the modal once.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-63`, `DET-57`, `MI-38`, `MI-70`, `MI-73`, `IOS-80`, `UXH-17`, Apple `alerts.md › Best practices`, `feedback.md › Best practices`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every outdoor session, a TIMEOUT is routine / interrupts the task and stops tracking / recurs each time the signal drops)
+- What the skills add:
+  - Give every GPS event a feedback tier before touching code (MI-70): TIMEOUT and UNAVAILABLE = tier 3, a state change on the existing GPS pill (it already has an amber "syncing" look with `subtle-gps-pulse`, map.js:628-631); three failures in a row = tier 2, one toast; PERMISSION_DENIED = the only tier 1, because the user must act outside the app (DET-57, DET-63 "dialog blindness").
+  - Make the loop explicit: keep the watch running after a TIMEOUT, count consecutive failures, skip the failed cycle and warn only after 3 (MI-73). The warning is a toast that persists until dismissed or the fix arrives, with Retry (MI-85 error row, DET-76).
+  - The remaining denied modal follows the denied-permission template: title, one line on what to enable, primary action, neutral "Not now" of equal weight (IOS-80, UXH-84). On the web there is no "Open Settings" deep link, so the primary becomes "Show me how" (expands the platform steps from UX-A-27) and the secondary is "Not now".
+  - Report the cause, not only the symptom: "No GPS signal" must not say "try again" when the browser permission is denied (DET-62: what happened, why, how to fix).
+- Edge cases:
+  - Tunnel, metro, museum: TIMEOUT fires repeatedly; the user must not see a modal every 20 s (map.js:747-761 hard timeout).
+  - User taps "Try again" and the next TIMEOUT arrives in seconds: today that loops the same modal (map.js:675 and 683, `startLiveHardwareGPSTracking()` on click).
+  - Dialog opens over the trip form or the filter sheet with a keyboard up; focus is lost and the form is covered (z 9999).
+  - Return from background: `visibilitychange` restarts tracking only when `liveGpsWatchId === null` (aap.js:7783), so a stalled-but-alive watch is not repaired.
+  - VoiceOver: no `role` on the modal (index.html:95-104), nothing announced.
+- Microinteraction: Trigger → system, `watchPosition` error callback. Rules → TIMEOUT/UNAVAILABLE never stop the watch; 3 consecutive failures or 60 s without a fix raise one toast; PERMISSION_DENIED raises the modal once per session. Feedback → pill label "Searching…" with amber pulse (reduced-motion: static), toast with "Try again". Loops & modes → open loop (auto-retry) with a visible status; mode = "searching", visible on the pill.
+- Copy: "No GPS signal / We couldn't get a GPS fix. Move near a window or outside, then try again." → pill "Searching for GPS…"; toast after 3 misses "Still no GPS. Try near a window or outdoors."
+- Measure: We believe GPS interruptions will drop if recoverable errors are passive for any user outdoors with the map open. Signal: local counter `gps_modal_shown` and `gps_passive_state_shown` per session (localStorage, shown in "Copy support info", UX-A-13); pass = TIMEOUT modals per session is 0, median modals per session ≤1.
+- Dev checklist: simulate with Chrome DevTools › Sensors (location unavailable) and a 1 s mocked timeout; Trigger Audit "activation during loading is disabled or queued" (MI-57); Error message checklist (DET) rows "says how to fix" and "alternative path"; confirm the form keeps focus.
+- Severity review: keep High. Nielsen 3 sits at the High line; it becomes 4 only if tracking silently stays off after dismiss.
+
 ### ☐ UX-A-02 · Do not ask for location at launch, before sign-in and without context
 - Severity: Medium
 - Lens: Conventions
@@ -196,6 +1480,26 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: Defer the first request until the user opens the Map and taps the locate control, or show a one-line pre-prompt ("Show where you are on the map? Your location stays on this device.") with "Not now". Only auto-start silently when permission is already granted (`navigator.permissions.query`).
 - Acceptance: Fresh profile, first launch: no browser location prompt appears until the user taps the locate control. A returning user who already granted permission still gets the blue dot at launch.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-76`, `IOS-77`, `IOS-78`, `UXH-82`, `MI-24`, `SJ-15`, Apple `privacy.md › Requesting permission`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (first launch only / permission fatigue and a possible permanent deny / persistent once denied, because the browser will not ask again)
+- What the skills add:
+  - Resolve the conflict between "it just works" (SJ-34) and just-in-time (IOS-76) by state: `navigator.permissions.query({name:'geolocation'})` is already used (map.js:705-716). `granted` = start silently (zero ceremony for returning users); `prompt` = do nothing until the user taps locate; `denied` = show "Blocked" on the pill, never prompt.
+  - The pre-prompt is the user's choice, not the browser's: primary "Show my location" calls the API; "Not now" never calls it, so the browser does not record a refusal (IOS-77). Wait at least 3 days before offering it again (IOS-81), stored as one timestamp.
+  - Show value without location first (IOS-78): the map opens fitted to saved spots (or a default region), and the first card of the day says nothing about GPS.
+  - Copy follows the usage-string pattern "[App] [action] to [benefit]" (IOS-83), and states data handling honestly (UXH-05, MI-24: no pre-checked sharing).
+- Edge cases:
+  - Landing is shown over the loader on a logged-out first launch; today the system prompt can appear before the user has signed in (aap.js:7744-7748).
+  - iOS standalone PWA: whether `permissions.query` returns a real state for geolocation is unverified; fall back to "treat as prompt".
+  - Device Location Services off (OS-level) while the browser permission is granted: error is UNAVAILABLE, not DENIED; copy must differ (see UX-A-01).
+  - User declines the in-app pre-prompt, later taps the hub "Location" row: that tap is a fresh explicit request and may call the API directly.
+- Microinteraction: Trigger → tap on the locate control (or hub Location row). Rules → query state; prompt only in `prompt` state; one pre-prompt per 3 days. Feedback → pre-prompt sheet, then pill goes "Searching…" → "GPS on". Loops & modes → long loop: after two "Not now" the pre-prompt stops appearing and the pill carries the cue (MI-74/MI-20: never escalate).
+- Copy: (no copy today) → "Show where you are on the map? Save2Go uses it to show you on the map and to fetch local weather." / buttons "Show my location" and "Not now".
+- Measure: We believe more first-time users will grant location if they are asked after tapping locate rather than at launch. Signal: on second launch read `permissions.query` and bucket granted / denied / prompt into a local counter, or ask 5 test users to install fresh and watch; pass = 4 of 5 testers grant on the pre-prompt path (qualitative), no immediate denials at launch.
+- Dev checklist: IOS permission test matrix (never requested, authorized, denied, restricted); fresh profile and installed PWA both; confirm "Not now" leaves `permissions.query` at `prompt`.
+- Severity review: keep Medium. Apple severity rule: a permission request without context is a conventions defect, not a blocker.
 
 ### ☐ UX-A-03 · Replace the static, blocking launch loader with progress and a fallback
 - Severity: Medium
@@ -208,6 +1512,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: With network throttled so tiles do not load, the text changes at 4 s and a "Continue anyway" control is tappable at 8 s. With Leaflet blocked, the loader shows an error state, not an endless bar.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-51`, `DET-53`, `MI-66`, `SJ-31`, `SJ-32`, `UXH-35`, `TD-77`, Apple `loading.md`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every cold launch / blocks all taps for up to 10 s, forever when Leaflet fails / persistent until reload)
+- What the skills add:
+  - Treat launch as the slowest moment of the product (SJ-31) and budget it: first meaningful frame under 1 s, the loader gone by 3 s on a mid-range phone (SJ-32). Record the real number on every launch (local array of the last 10 loader durations) so the budget is checked, not assumed.
+  - Cover only the map area, not the whole screen. Today the scrim is `pointer-events:all` at z 99999 (index.html:57-62), so the tab bar and avatar are dead even when Saved Spots could render from cache. Let the shell (header, tab bar) be tappable and show cached content (DET-75 graceful degradation, SJ-31).
+  - Use the escalating time ladder from the digests (MI-66, DET-51): 0-4 s indeterminate bar only; 4-8 s add the "Still loading…" line; at 8 s allow cancel ("Continue anyway"). Keep the bar honest and indeterminate, never fake progress (MI-15, MI-28).
+  - Fail loudly, not forever: a missing Leaflet is a designed error state with Retry (TD-48, DET-62), not a spinner.
+- Edge cases:
+  - Tailwind, Leaflet and Font Awesome come from CDNs in `<head>` (index.html:7-11); they are cache-first only after one success (sw.js:122-138), so the very first install on a bad network is the worst case.
+  - Offline cold start with a warm cache: should show "You're offline. Showing saved spots" within 1 s (UX-A-25 caption links here).
+  - Register A-02 says a first install reloads once on `controllerchange` (index.html:43-47; because sw.js:76 calls `skipWaiting()` and sw.js:95 `clients.claim()`, `controller` is already set when the event fires, so the guard on line 44 should not stop it; reasoned from code, runtime unverified), so the loader and its text can run twice.
+  - Resume from background must not re-show it (the `visibilitychange` handler at aap.js:7767 already hides it; keep that).
+  - VoiceOver: the changing status text should be announced once per change (polite), not on a loop (MI-71).
+- Microinteraction: Trigger → cold launch. Rules → 0-4 s bar only; 4 s text; 8 s button; Leaflet failure = error card. Feedback → text swap with a 150 ms fade, no layout shift (TD-76). Loops & modes → single closed loop that ends when the map is ready or the user continues.
+- Copy: "Loading your map…" → after 4 s "Still loading. You can keep waiting." → offline "You're offline. Showing saved spots." → failure "Couldn't load the map. Check your connection." / "Try again".
+- Measure: We believe fewer users will force-close the app during launch if they can see what is happening and continue after 8 s. Signal: local loader-duration log and a "Continue anyway" counter; pass = p75 loader time ≤3 s on 4G, "Continue anyway" used in <5% of launches.
+- Dev checklist: throttle to "Slow 3G" and block `unpkg.com` in DevTools; Feedback Design Checklist rows ">300 ms indicator" and "errors explain and fix"; verify no tap is swallowed on the tab bar while the loader is up.
+- Severity review: keep Medium. Raise to High only if A-03 (endless loader) ships unfixed.
+
 ### ☐ UX-A-04 · Make the offline/sync state visible beyond a colour dot, and keep it current
 - Severity: High
 - Lens: Accessibility
@@ -218,6 +1543,28 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: (1) Call `setupNetworkListeners()` on load, and on `offline` show a persistent slim banner under the header, "Offline. Showing saved spots", with `role="status"`; remove it on `online` and auto-sync. (2) Put a text state in the hub row ("Synced 14:32" / "Offline, last synced 14:32"). (3) Update the avatar `aria-label` to include state and task count: "Account. Offline. 3 tasks." (4) Add a shape cue to the dot (amber dot with a slash/cloud glyph) for colour-blind users.
 - Acceptance: Toggle airplane mode with the app open: within 1 s the banner shows and the avatar label announces "Offline". The hub row shows a last-synced time. A colour-blind simulation can tell online from offline without hue.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-64`, `DET-68`, `DET-79`, `DET-28`, `MI-42`, `MI-32`, `UXH-69`, `IOS-66`, Apple `accessibility.md › Color and effects`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every session, most visibly on trips / the user cannot tell stale from fresh data / persistent, because the dot never corrects itself)
+- What the skills add:
+  - Name the states once and use them everywhere (MI-32 six states mapped to sync): Idle = "Up to date · 14:32"; Active = "Syncing…"; Success = brief tick on the avatar ring; Error = "Couldn't sync"; Partial = "Spots synced, trips waiting"; Disabled/Offline = "Offline". A bare dot with no text is the exact anti-pattern in DET-28.
+  - Show the timestamp, not just the verdict: "Synced 14:32" (DET-64). Compute it from the last successful response, not from the last click.
+  - One source of truth (DET-79). Today three places hold sync state: the hidden legacy dot copied by a MutationObserver (ui_v6.js:95-108, 790-793), the `syncText` string, and the Itinerary header "N changes waiting to sync" (itin_tab_v6.js:119-123). Create one `syncState` object the shell, hub, settings row and itinerary header all read.
+  - Derive "offline" from evidence, not only from the `offline` event: a captive Wi-Fi or a dead server returns `navigator.onLine === true` while every fetch fails (MI-42, DET-66). Mark offline after one failed request and recover on the next success.
+  - The avatar label carries state, count and time: "Account. Offline. 3 tasks." (IOS-66 label + value); decorative dot stays `aria-hidden`.
+- Edge cases:
+  - Flapping signal (train, lift): debounce state changes by about 2 s so the banner does not flicker.
+  - The banner on the Map tab competes with the chip row and the info pill (UXH-24); on Map use the existing info pill state (UX-A-25), on other tabs a 28 px strip. It must overlay without shifting content (TD-76).
+  - Offline at cold start: the state must be correct before the first tap, not after the first failed sync (aap.js:6956-6959 listeners never attached, A-06).
+  - Timestamps in other time zones or after midnight: show "yesterday 23:40" past 24 h.
+  - Colour-blind and greyscale: amber vs green is the only cue today (style.css:1705-1709).
+- Microinteraction: Trigger → system (connectivity change, sync result). Rules → state derived from last request outcome plus the `online`/`offline` events; 2 s debounce. Feedback → text in hub row and strip, ring on the avatar, icon shape change on the dot (slash cloud). Loops & modes → open loop, refreshed on reconnect and on foreground (UX-A-26); mode "offline" is visible and always has a way out (hub "Sync now").
+- Copy: "Synced Live Data" / "Offline Mode" / "Checking cloud..." → "Up to date · 14:32" / "Offline · last synced 14:32" / "Checking…"; strip "Offline. Showing saved spots."
+- Measure: We believe users will trust the data more if they can read the sync state without opening a menu. Signal: 5-second test (DET-29) with airplane mode on: "Is what you see up to date?" Pass = 5 of 5 answer correctly within 5 s; today expected 0-1 of 5.
+- Dev checklist: Feedback Accessibility Checklist (no colour alone, polite live region, visible focus); toggle airplane mode with the app open, on and off 5 times in 10 s; test with Wi-Fi connected but no internet; VoiceOver reads state from the avatar.
+- Severity review: keep High. Nielsen 3; the false-green dot makes users act on stale data.
 
 ### ☐ UX-A-05 · Give pull-to-refresh and boot sync the same visible result as "Sync now"
 - Severity: Medium
@@ -230,6 +1577,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Pull to refresh on Saved Spots: avatar ring shows while loading, then a result toast. Forcing a non-array response yields the failure toast, not "Synced".
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `MI-70`, `MI-82`, `DET-57`, `DET-56`, `DET-88`, `MI-39`, `UXH-17`, Apple `feedback.md`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (pull-to-refresh is a habit gesture / user is unsure it worked and repeats / happens every refresh)
+- What the skills add:
+  - Assign each sync entry point a tier (MI-70): boot and post-add syncs are ambient = ring only (DET-57); pull-to-refresh and "Sync now" are user-initiated = ring plus a result line; any failure = tier 2 with Retry. This removes the toast-after-every-boot trap.
+  - Say what changed, not only how many: "Up to date" when nothing changed, "3 new spots" when something did (DET-56, UXH-12). "Synced · 214 spots" on every pull is noise.
+  - Handle partial success as its own state (DET-88, MI-39): spots arrived but itineraries failed → "Spots updated. Trips couldn't sync. Try again." A single boolean cannot express that.
+  - Pull-to-refresh rules from MI-82: only at scroll top, threshold 60-80 px, minimum visible spinner 500 ms so fast success does not look like nothing, ignore a second pull within 5 s, and a visible non-gesture route (the hub row) stays.
+- Edge cases:
+  - GAS returns a JSON error object, not an array (A-05): must land in Error, not Success.
+  - Offline pull: show "Offline. Showing saved spots." instantly rather than a 10 s fetch timeout.
+  - A pull while itinerary edits are queued: flush the queue first so a stale pull cannot overwrite (itin_tab_v6.js:176 already warns about newer remote versions).
+  - Pull on the Map tab must do nothing (Leaflet pan owns the gesture, MI-82 caution).
+  - A large library (hundreds of spots) takes 1-5 s: ring plus skeleton for list, never a frozen list.
+- Microinteraction: Trigger → pull past 60-80 px at scroll top, or "Sync now". Rules → single `runSync({source})` returning `{ok, offline, error, count, changed}`; ignore re-entry for 5 s. Feedback → avatar ring immediately; result line within 3 s; error toast with Retry. Loops & modes → closed loop; boot sync is the only silent loop.
+- Copy: "Synced · 214 spots" → "Up to date" / "3 new spots"; failure "Couldn't reach the server. Showing saved spots." / "Retry".
+- Measure: We believe users will stop pulling repeatedly if the first pull shows a result. Signal: local counter of pulls followed by another pull or "Sync now" within 10 s; pass = under 10% of pulls repeated (baseline to be measured first).
+- Dev checklist: Trigger Audit "activation during loading is disabled or queued"; force each response shape (array, object, HTML, timeout) and check the state; verify the 500 ms minimum spinner; `overscroll-behavior` already `contain` (style.css:21, 89).
+- Severity review: keep Medium. Nielsen 2; it becomes 3 together with the false "Synced" on a non-array response.
+
 ### ☐ UX-A-06 · Warn before Log out discards unsynced work, and say what is lost in plain words
 - Severity: High
 - Lens: Content & writing
@@ -241,8 +1609,30 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: With one queued offline edit, Log out shows the changed-count warning and the "Sync, then log out" path flushes the queue first. With an empty queue the copy names settings, not "offline data".
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-74`, `DET-71`, `DET-46`, `UXH-61`, `UXH-81`, `SJ-45`, `SJ-11`, `IOS-39`, Apple `alerts.md › Best practices`
+- Heuristic: H5 Error prevention · Nielsen severity 3 (rare action, but the loss is permanent / unsynced trip edits and device identity are destroyed / no recovery)
+- What the skills add:
+  - Remove the need before polishing the warning (SJ-11, DET-46): logging out only has to forget who is signed in. If Log out removes just `compass_user` (and keeps preferences and the device id), nothing is lost, there is nothing to confirm, and the confirm disappears. `localStorage.clear()` at aap.js:7693 is the real defect.
+  - Resolve the Apple conflict deliberately: `IOS-39` says log out usually needs no confirm; `DET-71`/`UXH-61` say interrupt with context when loss is possible. Both hold if the dialog appears only when the queue is non-empty and says the number (swiss-cheese layers, DET-74: constraint = sync first, warning = count, recovery = sync-then-out).
+  - Count across all profiles on the device: queues are keyed `v6_itin_pending_<user>` (itin_tab_v6.js:110), and `clear()` wipes every profile's queue, not only the active one.
+  - Make the wipe a separate, honest action in Settings, "Remove data from this device" (UXH-81 symmetry: leaving is as easy as joining, and says what is deleted; SJ-48).
+  - "Log out" overpromises: the app has no password (flows doc §2), so the dialog should say plainly that spots and trips stay in the cloud and that anyone can pick this profile again from the landing list (see UX-A-07).
+- Edge cases:
+  - Offline with a queue: "Sync, then log out" cannot work; the dialog must offer only "Log out anyway" with the loss count, or "Stay signed in".
+  - Flush fails halfway (2 of 3 sent): show the remaining count and stop; do not log out silently.
+  - Several tabs/windows of the PWA on desktop: the other window keeps writing after the wipe (unverified).
+  - A profile name with 30+ characters in the dialog body: wrap, no truncation of the count.
+  - Log out immediately after creating an offline profile (A-11): the profile exists only here; warn that it will be unreachable.
+- Microinteraction: Trigger → tap the red "Log out" row. Rules → queue empty = log out at once and show a "Logged out. Undo" snackbar (restores `compass_user`) or a plain confirm; queue non-empty = three-button dialog. Feedback → spinner on "Sync, then log out" with the count ticking down. Loops & modes → closed loop; no modes.
+- Copy: "Offline data on this device will be cleared. Your spots stay safe in the cloud." → empty: "Log out? / Your spots and trips stay in the cloud."; with queue: "Log out with unsynced changes? / 2 trip changes haven't synced yet and will be lost." Buttons "Cancel" · "Sync, then log out" · "Log out anyway".
+- Measure: We believe no one will lose edits at logout if the dialog names the count and offers sync first. Signal: local counter of logouts with pending > 0 and the chosen button; pass = 0 logouts that discard edits without the dialog (check by code path), and 5 of 5 testers who queued an edit offline choose "Sync, then log out" or "Stay" when asked what they expect.
+- Dev checklist: error audit checklist rows Prevention and Recovery (human-error.md); queue 1 edit offline for two different profiles, then log out; confirm `localStorage` keeps the device id.
+- Severity review: keep High. Nielsen 3 (catastrophic only for users with queued edits, but unrecoverable).
+
 ### ☐ UX-A-07 · Do not list every profile on the landing without any protection
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Conventions
 - Principle: Responsibility
 - Flow: Part A › 2 Landing, 3.A Switch profile · Register: new (related A-10, A-11)
@@ -251,6 +1641,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: Show only profiles created on this device (the `compass_registered_users` entries this device registered or switched to), not the global server list. If shared-sheet semantics must stay, rename the section "Profiles on this device" and add a short explainer. Optional later: a 4-digit PIN per profile.
 - Acceptance: On a device that never used profile "X", the landing does not show "X". The create-profile path still works.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-82`, `UXH-48`, `UXH-05`, `SJ-20`, `SJ-15`, `IOS-84`, `MI-24`, `LUX-70`
+- Heuristic: H5 Error prevention (privacy) · Nielsen severity 3 (every first visit by anyone with the URL / exposes real names and opens other people's trips / persistent)
+- What the skills add:
+  - Treat this as a privacy defect, not a hypothesis (LUX-70: security and privacy are non-negotiable, no experiment). The default must be "share nothing" (UXH-82, MI-24); the global `get_users` list breaks that default.
+  - Removing the list breaks the legitimate case of a second phone. Do not stop at "device-only list". Keep sign-in on a new device by letting the typed name double as the lookup: exact, case-insensitive match against the server list returns "Sign in as Maya?" instead of today's "That name is taken. Pick it above" (aap.js:423-461). Others' names are never displayed, but the owner can still get back in on a new device in 3 steps (SJ-04).
+  - Be honest about what a profile is (UXH-05, SJ-20): one line under the form, "Profiles aren't password protected. Anyone who knows your name can open your trips." This is the disclosure the original item implies but does not write.
+  - Defer the account question where possible (SJ-15): a first-time user must pick a name before seeing any value. Consider letting a brand-new visitor skip with a local "Guest" profile and ask for a name when the first trip is created (see UX-A-32).
+- Edge cases:
+  - 50+ profiles: today an unbounded list with no search; the landing becomes a scroll of strangers.
+  - Two people share one phone: the device list holds both; the "Continue as" order should be most recent first.
+  - Same name typed with different capitalisation or trailing space: normalise before matching (aap.js:7556-7561 already blocks a case-only rename).
+  - Offline first launch: the server lookup cannot run, so the typed name can only create a local profile (links to A-11, UX-A-21).
+  - A profile name with an emoji or 40+ characters in a row: truncate with ellipsis inside the row, keep the chevron (RUI-49 says never truncate important info; here the name is also in the sheet header).
+- Microinteraction: Trigger → tap a profile row, or type a name and tap "Continue". Rules → list = this device only; typed exact match = sign in; typed new name = create. Feedback → row spinner (already `is-busy`), inline "Sign in as Maya?" confirm only for the typed-match case. Loops & modes → none.
+- Copy: "Continue as" → "Profiles on this device"; helper under the form "Profiles aren't password protected."; match prompt "Maya already exists. Sign in as Maya?" / "Sign in" · "Use a different name".
+- Measure: We believe first-time visitors will feel safer if they never see other people's names. Signal: 5-user session on a fresh browser: "Whose profile can you see?" Pass = 0 of 5 can name another person; a returning tester signs in on a second device in 3 taps or fewer.
+- Dev checklist: IOS privacy "test all states" rows (new device, returning device, offline); confirm the landing makes no `get_users` render of foreign names; log-out then landing shows only device profiles.
+- Severity review: raise to High. Nielsen 3 (names are personal data, no authentication in front of trips, the exposure is permanent and trivial to exploit).
 
 ### ☐ UX-A-08 · Fix the danger button contrast and make dialogs consistent
 - Fix with: UX-0-02 (cross-cutting)
@@ -264,6 +1675,28 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Contrast checker shows at least 4.5:1 for button label vs fill on both. Trigger GPS error while a confirm is open: only one dialog is visible and the confirm is not silently cancelled.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-09`, `RUI-08`, `DET-27`, `DET-20`, `UXH-59`, `UXH-60`, `UXH-67`, `MI-47`, `MI-51`, `IOS-31`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every confirm and every Danger-zone action / readable but below AA / persistent)
+- What the skills add:
+  - You may not need to darken the red as far as the original says. RUI-09 prescribes a `red-600` confirm; `#dc2626` gives about 4.8:1 with white (computed here) and stays clearly red on the dark surface, while `#b42c2c` reads as brown on the V6 surface. Change the two places the colour lives, style.css:2114 and 2382, not one.
+  - Button order is a convention choice, and the skills disagree: `IOS-41` puts the destructive button left, `UXH-59` and Material put Cancel left. Pick one, document it in the style guide (LUX-43), and keep it in all four dialog systems. Recommendation: Cancel left, action right, because it already matches the app (flows doc 11).
+  - Name the action (MI-47, DET-27): "OK" and "Confirm" become verbs ("Log out", "Remove trips", "Switch profile"). The danger fill is reserved for the irreversible verb only (RUI-07: routine destructive actions can be muted, so "Clear itinerary" may not need red at all).
+  - Safer default focus: for destructive dialogs focus lands on Cancel, not on the red button (DET-74 layer 2).
+  - Pressed and disabled states belong in the spec (MI-51): 100 ms scale 0.97 or darker fill on press; disabled at 40% with the reason in text (DET-43).
+- Edge cases:
+  - Stacking: after UX-A-01 the GPS modal no longer appears over other work, which removes the most likely collision. Still define a queue: a second request waits, it does not resolve the first as "Cancel" (ui_v6.js:600).
+  - 360×640 and landscape: a 3-button dialog with a long body must scroll inside a `max-height`, not push the buttons off-screen.
+  - Backdrop tap and Escape must mean "Cancel" for destructive dialogs, never "confirm".
+  - Dialogs opened from a sheet return focus to the sheet row that opened them (UX-0-08).
+  - Large text (UX-0-04): button labels wrap to two lines without clipping.
+- Microinteraction: Trigger → any destructive row or confirm. Rules → one dialog at a time, queued; Cancel is the default; Escape = Cancel. Feedback → press scale 0.97, fill change, then result toast or result dialog. Loops & modes → modal by design; always-visible escape.
+- Copy: audit every "OK" in `v6Alert` calls; "Got It" vs "OK" is already flagged in UX-A-14.
+- Measure: Accessibility change, no experiment (LUX-70). Check: contrast tool on button fill vs label at rest and pressed; ≥4.5:1.
+- Dev checklist: Pre-launch checklist (UXH-76) contrast pass; open each of the four dialog systems and compare size, radius, padding side by side (RUI-48); trigger two dialogs in a row.
+- Severity review: keep Medium. Nielsen 2 (cosmetic-to-minor, but wide).
+
 ### ☐ UX-A-09 · Move overlay chrome out from under the status bar and home indicator (verify on device)
 - Severity: Medium
 - Lens: Conventions
@@ -275,9 +1708,28 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: On an iPhone with a notch/Dynamic Island and home indicator, installed to the home screen: the avatar and search bar sit below the status bar, and tab icons sit above the home indicator (at least 8 pt clearance).
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-02`, `IOS-04`, `IOS-08`, `IOS-01`, `TD-68`, `SJ-61`, `SJ-65`, Apple `tab-bars.md`
+- Heuristic: H4 Consistency and standards (platform) · Nielsen severity 3 if confirmed (every launch on a notched iPhone, the main install target / controls partly covered / persistent). Not confirmed on a device in this run.
+- What the skills add:
+  - Verify before fixing: SJ-61 and SJ-65 forbid declaring UI done, or broken, from code alone. First step is a screenshot of the installed PWA on an iPhone with a Dynamic Island and one with a home button (iPhone SE, 375 pt, IOS-01), then fix what is actually covered.
+  - Put the bar height in one token, `--v6-nav-h: calc(56px + env(safe-area-inset-bottom))` (IOS-08: 49 pt bar, IOS-04: 34 pt inset). The 76 px bar height is baked into other offsets: snackbar at `bottom: 96px` (style.css:2593), FAB and peek sheet offsets. Move them all to the token (TD-62), otherwise fixing the bar will leave the snackbar floating over the tab labels.
+  - Backgrounds may bleed, controls may not (IOS-03): keep the dark `background` painting under the status bar, pad only the header and bar content.
+  - `viewport-fit=cover` also exposes left and right insets in landscape; add `env(safe-area-inset-left/right)` to the header and bar padding (UXH-70 portrait and landscape).
+- Edge cases:
+  - Android Chrome standalone: insets are 0, so the same CSS must degrade to the current look.
+  - Keyboard open on the landing or search: the fixed bar should not ride above the keyboard (IOS-11: bar hidden only for modals and the keyboard).
+  - Safari non-standalone (browser tab): the bottom toolbar already handles its own inset; check double padding.
+  - Tall Pro Max and short SE: tab bar total height 49 + 34 pt = 83 pt on SE is acceptable; check Leaflet attribution and the map controls above it.
+- Microinteraction: not interactive; layout only.
+- Measure: Standards check; acceptance in the original item is sufficient (screenshots on two devices).
+- Dev checklist: IOS Quick Diagnostic row 1 ("safe areas on all device sizes"); screenshot standalone vs browser; test rotate to landscape; confirm snackbar and FAB sit above the new bar height.
+- Severity review: keep Medium until the device screenshot exists, then raise to High if the bar or header is covered (Apple severity: controls hidden behind hardware).
+
 ### ☐ UX-A-10 · Enlarge the bottom-tab hit areas and expose the selected tab
 - Fix with: UX-0-05 (cross-cutting)
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Accessibility
 - Principle: Craft
 - Flow: Part A › 4 Bottom navigation · Register: A-31 (a11y part)
@@ -286,6 +1738,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: Make each tab `flex:1; min-height:49px` so the three tabs split the width equally (each about 130×49 px). Set `aria-current="page"` on the active tab. Raise inactive label colour to --v6-text-2 (#a3abbb, 7.7:1 on the bar). Keep the filled icon plus accent colour for the active state.
 - Acceptance: Each tab's hit rectangle is at least 44 px tall and at least 100 px wide at 390 px viewport. Inactive labels pass 4.5:1. VoiceOver reads "Map, current page".
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-09`, `IOS-10`, `IOS-12`, `DET-19`, `DET-16`, `UXH-30`, `UXH-67`, `MI-46`, `RUI-83`, Apple `tab-bars.md › Best practices`
+- Heuristic: H1 Visibility of system status ("you are here") · Nielsen severity 3 (every session, primary navigation / mis-taps and unreadable inactive labels / persistent)
+- What the skills add:
+  - The contrast problem is larger than the original says. Inactive tabs carry both `text-slate-500` and the Tailwind class `opacity-50` (index.html:1113-1118, re-applied at aap.js:657); the V6 override resets opacity only for the active tab (style.css:1905). Slate-500 at 50% over the bar (about #0f1420) works out to roughly 1.9:1 (computed here by blending; the earlier 3.87:1 ignores the opacity; sample the rendered pixel to confirm). That fails UXH-67 and IOS-62 for the app's main navigation. Fix: drop `opacity-50`, use `--v6-text-2` (UXH-39).
+  - The selected state needs a second cue that is not colour (DET-16, IOS-12). All three icons are `fa-solid`, so selected and unselected differ only by hue. Add a 3 px accent bar above the active icon, or swap to outline variants for inactive (`fa-regular` exists for folder and calendar-days, not for location-dot, so the bar is the consistent choice).
+  - Re-tapping the active tab should return to that tab's root (IOS-10). Today `switchMasterMenuDashboardTab` returns early when the target equals the active tab (aap.js:654). Define: Map = close card and recentre; Saved Spots = scroll list to top; Itinerary = leave trip focus and show the trips list.
+  - Semantics: the three buttons switch in-page panels, so `role="tablist"` with `role="tab"` and `aria-selected` fits better than `aria-current` (UXH-75); if arrows are not implemented, plain buttons with `aria-current="page"` are acceptable. Choose one and test with VoiceOver (RUI-83).
+  - Labels: "Saved Spots" is two words and Title Case, IOS-17 asks for single-word tab labels; "Saved" or "Spots" fits at 360 px with larger text. Coordinate with UX-A-14 and with the Itinerary/Trips naming (UXH-20).
+- Edge cases:
+  - 360 px width: three equal 120 px tabs; 11 px labels at 200% text size must not wrap or clip.
+  - Tab switch closes the filter sheet and the detail card silently (aap.js:650-652): check the user does not lose a half-typed AI search.
+  - Scroll position per tab (IOS-10 "remembers state"): unverified whether Saved Spots keeps its scroll after leaving.
+  - Landscape: bar height 76 px takes a third of the screen; safe-area work in UX-A-09.
+- Microinteraction: Trigger → tap a tab (full-width target, ≥49 px tall). Rules → switch panel; re-tap = root. Feedback → colour and bar change within 100 ms, no bounce (the V6 override already removes the scale and weight jump, style.css:1904-1906, keep that). Loops & modes → each tab keeps its own state.
+- Copy: "Saved Spots" → "Saved" (or keep, decide with UX-A-14).
+- Measure: We believe fewer mis-taps happen if each tab is a full-width target. Signal: 5-user task "go to Saved, then Itinerary, then Map" while walking; count mis-taps. Pass = 0 mis-taps in 15 taps per user (baseline: expect misses on Map, whose hit rectangle is 23 px wide).
+- Dev checklist: Trigger Audit "size 44 pt" and "state communication"; contrast sample of the rendered label pixel; VoiceOver reads "Map, selected, tab 1 of 3"; hit-area overlay in DevTools.
+- Severity review: raise to High. Nielsen 3 and WCAG 1.4.3 fails by a wide margin on the primary navigation.
 
 ### ☐ UX-A-11 · Make the avatar menu announce state and badge, and size its targets
 - Fix with: UX-0-05 (cross-cutting)
@@ -299,6 +1772,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: VoiceOver announces "Account, 5 open tasks, collapsed". Badge contrast at least 4.5:1. Closing the hub returns focus to the avatar.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-66`, `UXH-75`, `RUI-79`, `RUI-81`, `MI-40`, `IOS-36`, `SJ-17`, Apple `accessibility.md › Controls`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every session, VoiceOver and switch users / state and count unannounced / persistent)
+- What the skills add:
+  - Decide what the hub is. It is not a menu in the ARIA sense: rows carry live state text ("Synced 14:32", "GPS active") and open sheets. `role="menu"` promises arrow-key navigation and `menuitem` behaviour that is not built. A disclosure popover (`aria-expanded` on the avatar, plain buttons in a `role="dialog"` or no role) is simpler and honest (UXH-75, RUI-81). If it stays a menu, add Arrow/Home/End handling.
+  - The avatar button label is "label + value + hint" (IOS-66): "Account", value "Offline, 3 tasks", hint "Opens account menu". Build it from the same `syncState` as UX-A-04.
+  - Zero reads as nothing (MI-40): keep the hidden badge at 0; at one or more say what is counted ("3 tasks"), and cap identically in avatar and hub ("9+").
+  - Deep versus surface simplicity (SJ-17, SJ-18): five unrelated actions behind one avatar is surface simplicity unless the hub is also the status board. Keep it, but make the avatar itself carry the two states people check most (offline ring, task badge); do not add more rows.
+  - Focus: first row on open, avatar on close (RUI-79), and Escape already closes (ui_v6.js:668-670).
+- Edge cases:
+  - Long profile name (30+ characters) in the first row: single-line ellipsis, name also in `aria-label`.
+  - Names starting with an emoji or non-Latin script: the initials routine must not split a surrogate pair (unverified).
+  - Hub opens during a sync: row shows the live state without reflow.
+  - Backdrop is a full-screen div at z 990 (style.css:1810) above sheets (900): opening the hub while a sheet is open must close the sheet or be impossible.
+- Microinteraction: Trigger → tap avatar (44×44). Rules → toggles hub; any row closes hub then acts. Feedback → `aria-expanded` flips at once, ring animates only while syncing. Loops & modes → no modes.
+- Copy: hub sub-texts "View profile" → "Maya · 3 profiles on this device"; "Open tasks for your spots" → "3 to do" (see UX-A-33).
+- Measure: Accessibility fix, no hypothesis (LUX-70). Check: VoiceOver reads "Account, offline, 3 tasks, collapsed".
+- Dev checklist: IOS Quick Diagnostic row "VoiceOver completes every task"; axe run with hub open; keyboard-only open, move, close; badge contrast at 4.5:1.
+- Severity review: keep Medium.
+
 ### ☐ UX-A-12 · Add an install hint for iPhone and expose the update moment
 - Severity: Low
 - Lens: Interaction
@@ -309,6 +1803,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: After the second successful session, show a dismissible one-line tip on iOS Safari: "Add Save2Go to your Home Screen: tap Share, then Add to Home Screen." On Android, use `beforeinstallprompt` behind an Install row in Settings. Replace the silent reload with a snackbar, "Update ready", with a "Reload" action, and only reload automatically when there is no focused input.
 - Acceptance: iOS Safari (not standalone): tip appears once and is not shown again after dismissal. A deploy shows "Update ready" and does not reload while a field is focused.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `SJ-69`, `SJ-37`, `DET-72`, `IOS-89`, `MI-75`, `MI-20`, `UXH-84`, Apple `onboarding.md`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (every deploy, and every iPhone user who never learns to install / silent reload can drop typed text / recurs)
+- What the skills add:
+  - Two moments, one owner (SJ-69, SJ-37): the install prompt and the update prompt are touchpoints the browser or store normally owns; here nobody does. Give both one design: a one-line tip and a snackbar, same component as other snackbars (UX-0-07).
+  - Install tip rules: show only when not already standalone (`display-mode: standalone` or `navigator.standalone`; the app has no standalone check today, grep finds none) and only on iOS Safari; after the second session; once (MI-18, MI-74); "Not now" is neutral and equal weight (UXH-84, MI-20: never escalate). Keep a way back: a Settings row "Add to Home Screen" with the iOS steps (MI-75).
+  - Many users arrive through links opened inside Instagram or WhatsApp in-app browsers, where Add to Home Screen does not exist. Detect them and say "Open in Safari to install" instead of a tip that cannot work.
+  - Update: `sw.js` already calls `skipWaiting()` and `clients.claim()` (sw.js:76, 95), so every update reloads the page the moment the new worker takes over. Make that safe: apply immediately only when no sheet is open, no input is focused and no itinerary edit is queued; otherwise show "Update ready" with "Reload" and wait (DET-72). Persist the active tab and open trip across the reload (IOS-89).
+- Edge cases:
+  - Offline: the worker cannot update; no snackbar, no error.
+  - Two windows or tabs on desktop: the waiting worker affects both.
+  - Typing in the AI search box when the update lands: the reload must not discard the draft.
+  - Android Chrome: `beforeinstallprompt` is Chromium-only; Samsung Internet and Firefox have their own paths; feature-detect, do not UA-sniff alone.
+  - The tip shows after an uninstall and reinstall? Store the dismissal in localStorage; accept that clearing site data resets it.
+- Microinteraction: Trigger → system (second session; new worker active). Rules → one tip ever per device unless re-opened from Settings; update prompt at most once per version. Feedback → snackbar, 8 s, Reload as primary. Loops & modes → closed loop, no modes.
+- Copy: (none today) → tip "Add Save2Go to your Home Screen: tap Share, then Add to Home Screen." / "Not now"; update "Update ready." / "Reload".
+- Measure: We believe more iPhone users will install if the steps are shown once at the right moment. Signal: share of sessions in standalone mode, counted in a local counter and read from the "Copy support info" blob (UX-A-13), compared 2 weeks before and after; pass = standalone share rises by 10 percentage points among iOS sessions (proposal, no baseline yet).
+- Dev checklist: Invisible-trigger checklist does not apply; test the dismiss persistence, the in-app-browser case (open the link from Messages/Instagram), and a forced update with a focused input; MI Feedback Design Checklist "success brief and non-blocking".
+- Severity review: keep Low. Nielsen 2; the lost-input case can be raised to Medium if it reproduces.
 
 ### ☐ UX-A-13 · Keep Settings small, and remove the admin purge from the consumer sheet
 - Severity: Medium
@@ -321,6 +1836,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: A normal user's Settings has no admin-password row. After "Remove trips from this device" the confirm and result copy match the observed behaviour after the next sync.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `SJ-12`, `SJ-13`, `SJ-22`, `SJ-11`, `UXH-81`, `IOS-82`, `IOS-84`, `DET-43`, `DET-64`, Apple `settings.md › Best practices`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (every Settings visit; the purge row is a trap only for the curious / persistent)
+- What the skills add:
+  - Run the settings deletion pass (SJ-12, SJ-13): "Map tiles: Stadia | CARTO" (index.html:1690-1696) asks users to pick a vendor they cannot judge, and the map already has a style control for Dark, Light, Terrain and Satellite. Pick one provider as the default and remove the row; this is the add-requires-kill partner for the new rows below (SJ-22).
+  - Keep a Settings row only when it earns its place: "Sync now" duplicates the hub row; keep it only if it shows what the hub does not, "Last synced 14:32" (DET-64), and disables with a reason when offline ("Offline. Sync resumes when you're back online", DET-43).
+  - Add one honest Privacy and data group instead of the admin row (IOS-84, SJ-48, UXH-81, detailed in UX-A-37): "What's stored" (name, spots live in your Google Sheet, trips sync to the cloud), "Copy support info" (version, device id, sync state, counters), and "Remove data from this device" (the safe replacement for Log out's wipe, UX-A-06).
+  - Show permission status in Settings, as Apple does (IOS-82): a "Location: Allowed / Blocked / Not asked" row (see UX-A-27).
+  - Behaviour, not mechanism (DET-81): "Get the latest spots from the sheet" leaks the backend; "Specs: Detecting…" (index.html:1713) is a UA guess that helps nobody and goes (SJ-50 back of the fence).
+- Edge cases:
+  - Settings opened offline: every row that needs the network states so; the purge row is gone for normal users.
+  - Version string is `APP_VERSION = "v6.0.0"` (aap.js:1, 7735) while the service worker cache is `save2go-v5-r37` (sw.js:13): two version numbers that disagree confuse support. Show one build id in "Copy support info".
+  - Device id is long; show last 6 characters, copy the full value.
+  - Admin purge access must not simply move behind a hidden gesture if the server action still deletes every profile (A-20); fix the server meaning first.
+- Microinteraction: Trigger → tap a row. Rules → toggles act at once (aria-pressed already), destructive rows open a dialog (UX-A-08). Feedback → toggle thumb 150-200 ms (MI-81); "Copied" toast for support info. Loops & modes → none.
+- Copy: "Delete online history — Admin password required" → (removed from consumer UI); "Clear itinerary / Removes all saved itineraries on this device" → "Remove trips from this device / They'll come back next time you sync."
+- Measure: We believe fewer support questions and fewer risky taps occur if Settings has no admin row. Signal: 5-user test, "Find how to see which version you have" under 20 s and "What would 'Delete online history' do?" (expected: unsure). Pass = all 5 find the version in ≤20 s; 0 of 5 believe the row is for them.
+- Dev checklist: element census (SJ-08) of Settings before and after; each remaining row answers "which user job does this serve?" (SJ-25); keyboard and VoiceOver walk through.
+- Severity review: keep Medium. Nielsen 2.
+
 ### ☐ UX-A-14 · Align copy to the sentence-case house style and drop internal jargon
 - Severity: Low
 - Lens: Content & writing
@@ -331,6 +1867,26 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: Strings: "Up to date", "Offline", "Checking…", "Loading saved data…"; tab "Saved spots"; sync sub-text "Get the latest spots"; GPS buttons "OK" (blocked) and "Try again"/"Not now". Use a real ellipsis throughout.
 - Acceptance: A string scan over aap.js/ui_v6.js/index.html finds no Title Case status text and no "..." in visible strings.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `UXH-47`, `UXH-09`, `DET-81`, `SJ-49`, `SJ-51`, `TD-50`, `UXH-77`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (every session, cosmetic / small trust cost / persistent)
+- What the skills add:
+  - One word per concept (UXH-20). Today the same thing has several names: "Account" (avatar label), "Profile" (hub row and sheet), "Session switched" (result dialog); "Saved Spots" / "Saved spots"; "Itinerary" (tab) / "trip" (planner, sync line "changes waiting"); "Tasks" / "to do". Publish an 8-row glossary in the strings workbook (`Save2Go_UI_Strings.xlsx` already exists in the project) and lint against it.
+  - Hide the machinery (DET-81): "Checking cloud…", "Loading Cache…", "Synced Live Data" and "sheet" describe how, not what. User-facing states are Up to date, Syncing, Offline, Couldn't sync.
+  - Read every string aloud (SJ-51, SJ-50): "Session switched" fails ("session" is internal); say "Switched to Maya".
+  - Typographic polish costs nothing (TD-50): real ellipsis, curly quotes in “titles” and apostrophes, en dash in ranges.
+  - Reserve +30% width for translations in chips and buttons (UXH-77) even if only English ships; labels like "Saved Spots" and "Sync now" must not rely on exact widths.
+- Edge cases:
+  - Strings built in JS (aap.js:6961-6974, ui_v6.js:166-173) and strings in HTML both need the same pass; the workbook is the checklist.
+  - A user-chosen name inserted into a sentence ("Switch to Maya?") must keep its own capitalisation.
+  - Screen-reader labels (`aria-label`) are strings too; they must use the same vocabulary as visible text (IOS-66).
+- Microinteraction: not interactive.
+- Copy: "Synced Live Data" → "Up to date"; "Offline Mode" → "Offline"; "Loading Cache..." → "Loading saved spots…"; "Session switched" → "Switched to Maya"; "Saved Spots" → "Saved spots" (or "Saved", UX-A-10); "Get the latest spots from the sheet" → "Get the latest spots"; "Got It" / "OK" → one verb per dialog (MI-47).
+- Measure: Content standard, no experiment. Check: scripted string scan in CI (regex for Title Case runs, `...`, "session", "cache", "cloud").
+- Dev checklist: run the string scan on `aap.js`, `ui_v6.js`, `index.html`; compare against the workbook; read the 10 most common messages aloud.
+- Severity review: keep Low. Nielsen 1.
 
 ### ☐ UX-A-15 · Fix the toast tone, persistence and position
 - Severity: Medium
@@ -343,6 +1899,28 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: A warn toast with 55 characters stays at least 4 s and shows an icon distinguishable in greyscale. Two identical toasts in a row are both announced by VoiceOver.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-55`, `MI-85`, `MI-87`, `MI-84`, `MI-69`, `MI-71`, `DET-65`, `UXH-69`, Apple `feedback.md`, `accessibility.md`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 2 (many toasts per session / error text can vanish unread / each time)
+- What the skills add:
+  - Set durations by type, not one 2.4 s for everything (MI-85, DET-55 floor 4 s): success and info up to 30 characters 3 s (small result = small feedback, MI-13, MI-29), longer messages `max(4000, 60 ms × characters)`; warning 6 s; error stays until dismissed or the cause is fixed, with Retry (MI-84, DET-76).
+  - Fix the announcement path before the visuals. `#v6Toast` is created lazily and its text is set in the same task (ui_v6.js:180-190), which many screen readers miss (a live region must exist before the text changes; VoiceOver result unverified). Pre-render two empty regions at boot: `role="status"` (polite, success and info) and `role="alert"` (assertive, errors) (MI-87, DET-65). Clear text for one frame before setting the same message again.
+  - `pointer-events:none` (style.css:1941) makes a toast with an action impossible. Errors with Retry need `pointer-events:auto` and a 44 px action (UX-A-16).
+  - Pause the timer while the user touches or focuses the toast (MI-87); respect reduced motion with a pure fade (style.css:1946 already 0.2 s).
+  - Consolidate repeats: "3 spots saved" not three toasts (MI-69); cap visible toasts at 1 plus a queue.
+  - Tone icon plus colour (UXH-69, RUI-75): check for ok, triangle for warn, cross for error, not just the 1 px border colour (style.css:1949-1950).
+- Edge cases:
+  - The sticky "Syncing your spots…" (ms = 0, ui_v6.js:159-176) must clear in a `finally`; a thrown error must not leave it up forever.
+  - Toast position: `top:116px` sits where the chip row lives on the Map tab; anchor it to the header height token instead of a literal (TD-62).
+  - Landscape or 360 px: `max-width: calc(100vw - 32px)` leaves long text on 3+ lines; truncate at 2 lines with "Show more" only for errors (MI-88).
+  - Toast over an open sheet (z 2000 vs sheet 900-999): fine; over a dialog (z 100000): hidden, so errors raised under a dialog are lost; queue until the dialog closes.
+- Microinteraction: Trigger → any `v6Toast(msg, ms, tone)` call. Rules → type decides duration; errors persist; one visible at a time. Feedback → fade/slide in 200-300 ms ease-out, out 200 ms; icon plus colour; live-region announcement. Loops & modes → none.
+- Copy: "Couldn't sync. You're offline, showing saved data." → "Couldn't reach the server. Showing saved spots." / "Retry".
+- Measure: We believe users will recover from sync errors if the message stays until read. Signal: 5-user test, force a failure, ask "What happened and what can you do?"; pass = 5 of 5 answer correctly without the message having disappeared.
+- Dev checklist: Feedback Accessibility Checklist (aria-live, no colour alone); VoiceOver test with two identical toasts in a row; force an error while a dialog is open; MI Toast checklist rows "must not cover critical UI" and "pause on focus".
+- Severity review: keep Medium. Nielsen 2.
+
 ### ☐ UX-A-16 · Keep more than one Undo, and size the snackbar action
 - Severity: Low
 - Lens: Interaction
@@ -354,8 +1932,30 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Two quick deletes: both can be undone, or the first commits visibly before the second appears. Action target at least 44 px tall.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-46`, `DET-67`, `MI-85`, `MI-88`, `MI-69`, `IOS-43`, `IOS-06`, `UXH-19`, Apple `alerts.md › Best practices`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (each delete / a second action silently removes the first Undo / immediate)
+- What the skills add:
+  - This item is the snackbar part of the shared Undo model in UX-0-07; it supplies the queue rules. Do not queue messages, batch them: if a second delete arrives inside the window, merge into one snackbar "2 spots removed" with one Undo that restores both (MI-69, MI-88). The user's mental model of Undo is "take back what I just did", not a list.
+  - Soft-commit: defer the server write until the window ends or the app is hidden (`pagehide`), so Undo never races a request already sent (DET-75, DET-74 layer 4 undo).
+  - Lengthen to 8 s for Undo (MI-85) and pause while the user touches the snackbar (MI-87). The current 5 s (filter_v6.js:112, 5000) sits at the DET-55 floor; 8 s is the documented Undo number.
+  - Do not cover the sheet's own primary action: the snackbar sits at `bottom:96px` with z 2100 (style.css:2593), above sheets (900), so it can hide a sheet footer button such as "See 24 spots" (MI-84 "must not cover critical UI"). Inside a sheet, anchor above the footer.
+  - Action target 44 px tall (IOS-06): visible text stays 13.5 px, padding grows to `min-height:44px`.
+- Edge cases:
+  - Offline: Undo works locally and the reversal is queued (MI-88).
+  - The user navigates to another tab or closes the app inside the window: commit, do not lose the intended deletion; or restore, but decide and document.
+  - Undo pressed during the fade-out still works (MI-88).
+  - Screen-reader users get the same window: extend to 10 s when VoiceOver is active (heuristic, `aria` cannot detect it directly; use a longer default for everyone instead).
+  - Dark theme uses an inverted light snackbar (#e6e9ef); keep it, but check it does not flash against the dark map at night (RUI-71 caution).
+- Microinteraction: Trigger → a deletion or removal. Rules → merge within the window; Undo restores the whole batch; commit on expiry. Feedback → slide up 300 ms ease-out, 8 s, pause on touch. Loops & modes → none.
+- Copy: "Spot removed" → "Removed “Cafe Luna”" / "Undo"; batch "2 spots removed" / "Undo".
+- Measure: We believe users will delete more confidently if Undo is dependable. Signal: 5-user test, delete two spots quickly then press Undo; pass = both are restored in 5 of 5 runs.
+- Dev checklist: trigger two deletes within 1 s; press Undo while the snackbar fades; confirm no write happens before expiry; target size overlay.
+- Severity review: keep Low. Nielsen 2 at most; raise to Medium if the double-delete case reproduces on a real list.
+
 ### ☐ UX-A-17 · Make sheet targets and focus behave like real modals
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Accessibility
 - Principle: Craft
 - Flow: Part A › 3 Profile sheet, 6 Settings, 7 Tasks, 6.1 modals · Register: A-31, A-41
@@ -364,6 +1964,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: Create one `openSheet(el)` helper: `aria-modal="true"`, focus first control, trap Tab, Escape closes, return focus to the opener, push a history entry so Back closes the sheet. Make the close hit area 44×44 while keeping the 32 px visual circle (padding or `::after`). Add a 0.2 s close transition.
 - Acceptance: Open Settings on Android, press Back: the sheet closes and the app stays. Keyboard: Tab never leaves the sheet; Escape closes it and focus returns to the avatar.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-79`, `UXH-41`, `UXH-71`, `IOS-18`, `IOS-44`, `IOS-30`, `MI-61`, `RUI-58`, Apple `modality.md`
+- Heuristic: H3 User control and freedom · Nielsen severity 3 (every sheet on Android, every session / Back exits the app and loses context / persistent)
+- What the skills add:
+  - This is the Android side of UX-0-06 and UX-0-08; keep the item for the app-shell sheets and let the umbrella own the shared helper. No `pushState` or `popstate` exists anywhere in the code (grep), so Back always leaves the page. Honouring Back is the opposite of overriding the system gesture (IOS-44): push one history entry per open sheet, close the top sheet on `popstate`, and when the X is used call `history.back()` so the stack stays in sync (UXH-41). Dialogs on top of a sheet push their own entry.
+  - Prefer `inert` on the app root behind an open sheet over a hand-written focus trap (RUI-79): it removes the background from Tab order and from VoiceOver in one attribute (Safari 15.5+, unverified on the oldest supported iPhones; keep a manual trap as fallback).
+  - Close motion mirrors open but shorter, ease-in, interruptible (RUI-58, MI-61): 0.28 s open already exists (style.css:1959-1976), add ~0.2 s close and let a second tap cancel it.
+  - Escape and the hardware keyboard on iPad close the top-most layer only (IOS-30).
+  - Hit areas: keep the 32 px visual circle, enlarge the hit rectangle to 44×44 with padding or a pseudo-element (IOS-07), consistent with UX-0-05.
+- Edge cases:
+  - Sheet → dialog → Cancel returns to the sheet (already true for Settings); the history entry for the dialog must be popped without closing the sheet.
+  - User rotates or the keyboard opens: focus stays inside the sheet.
+  - Deep nesting: hub → Settings → purge modal; pressing Back three times unwinds one layer at a time.
+  - iOS standalone has no hardware Back but the edge swipe walks history: with `pushState` that swipe closes the sheet, as people expect from a modal (IOS-18); test it does not fight Leaflet panning near the left edge.
+  - Reload while a sheet is open: do not restore into a half-open state; start clean.
+- Microinteraction: Trigger → open a sheet (tap row), or press Back / Escape / X / backdrop. Rules → one history entry per layer; top layer closes first. Feedback → slide in 280 ms, out 200 ms; focus to first control, back to opener. Loops & modes → modal; escape always visible.
+- Measure: Convention fix, no hypothesis. Check on a real Android phone: Back from Settings, Profile, Tasks and a confirm closes only that layer in 5 of 5 tries.
+- Dev checklist: IOS Quick Diagnostic "native navigation patterns"; keyboard-only walk (Tab never leaves the sheet, Escape closes); open three layers and unwind with Back; focus returns to the avatar after closing a sheet opened from the hub.
+- Severity review: raise to High. Nielsen 3; Back-exit on Android hits every sheet use.
 
 ### ☐ UX-A-18 · Enlarge task row controls and fix nested interactive elements
 - Fix with: UX-0-05 (cross-cutting)
@@ -377,6 +1998,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Tap targets of check and bell at least 44×44 at 390 px; the DOM has no button inside an element with `role=button`.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `IOS-67`, `RUI-81`, `DET-70`, `DET-08`, `MI-49`, `SJ-10`, `DET-46`, Apple `accessibility.md › Controls`
+- Heuristic: H5 Error prevention · Nielsen severity 2 (every Tasks visit / a mis-tap marks booked or mutes a task / reversible)
+- What the skills add:
+  - Do not only enlarge both controls; remove one from the row (SJ-10 deletion pass, MI-49 discoverability tiers). "Mark booked" is the row's primary job and stays as a 44 px target. "Mute" is a secondary, rare action: move it into the opened task panel or a trailing "…" so the two never sit 12 px apart. Neighbouring constructive and destructive-ish actions must be separated by distance (DET-70).
+  - Marking booked is reversible, so no confirm; give an Undo snackbar "Marked booked · Undo" (DET-46, UX-0-07) and animate the row out over 150-200 ms (MI-12, MI-59) so the user sees where it went.
+  - Name the control for assistive tech: `aria-label="Mark Louvre ticket as booked"`, `aria-pressed` for state (IOS-66, MI-81 toggle pattern); the row name button describes "Open details for Louvre ticket" (IOS-67 group one element, not a button inside a button, RUI-81).
+  - Scope of the number (A-26): the avatar badge counts only Saved-tab tasks. Show both in the sheet header ("3 to do · 2 in trips") so the badge and the sheet agree (DET-79 single source of truth).
+- Edge cases:
+  - 0 tasks: see UX-A-33 for the empty state; 1 task; 50+ tasks (list height, scroll, fade masks at `tasks-scroll-fade`).
+  - Long task or spot names: clamp to 2 lines, never truncate the action phrase.
+  - Urgency colour dot plus text label is already correct (keep).
+  - Muted tasks reappear after a sync? Unverified; if yes, say so in the Muted view.
+  - Large text (UX-0-04): meta line at 12.5 px must still wrap, not clip.
+- Microinteraction: Trigger → tap the check. Rules → toggles booked, moves to bottom, updates counts everywhere (sheet, hub, avatar) in one step. Feedback → check fills in 100 ms, row fades, snackbar with Undo. Loops & modes → none.
+- Copy: aria "Mark booked"; snackbar "Marked booked · Undo".
+- Measure: We believe fewer wrong taps occur with a single 44 px check. Signal: 5-user test, "mark the third task booked" ten times each; pass = 0 mutes triggered by mistake.
+- Dev checklist: target overlay at 390 and 360 px; DOM check "no button inside role=button"; Trigger Audit "double-tap safe"; contrast of meta text ≥4.5:1.
+- Severity review: keep Medium. Nielsen 2.
+
 ### ☐ UX-A-19 · Use 16 px inputs so iPhone does not zoom on focus
 - Severity: Medium
 - Lens: Accessibility
@@ -387,6 +2029,26 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: Set text inputs to `font-size:16px` and remove `maximum-scale=1.0, user-scalable=no` (A-30). If the 15 px look is wanted, keep visual size with `transform` scale on a wrapper.
 - Acceptance: iPhone Safari/PWA: tap the "Your name" field; the viewport does not zoom or shift.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-28`, `IOS-24`, `IOS-27`, `UXH-53`, `WT-18`, `DET-21`, `RUI-43`, `MI-08`
+- Heuristic: H4 Consistency and standards (platform behaviour) · Nielsen severity 2 (every focus of a text field on iPhone / the page jumps and can stay zoomed / persistent until reload)
+- What the skills add:
+  - The worst offender is not on the original list: the main header search input is 14 px (style.css:1684-1685), used on every session, so it triggers the iOS focus-zoom more often than the profile name field. Fix all text inputs: `.v6-input` (15 px, style.css:2041), the purge field (2115), `.v6-fsearch input` (15 px, style.css:2544), `.v6-search input` (14 px). Keep the compact look with a 16 px font and tighter padding, not a smaller font (WT-18, UXH-53 body 16 px minimum on mobile).
+  - Remove `maximum-scale=1.0, user-scalable=no` (UX-0-03) together with this change; the two are one fix, otherwise users who rely on zoom lose it and users who do not still get the jump.
+  - Keyboard avoidance (IOS-28): the rename field sits low in the Profile sheet. Use `visualViewport` to lift the sheet by the keyboard height so the field and its Save button stay visible, 0.25 s ease-out (IOS-50).
+  - Placeholder is not a label (DET-21, RUI-43): the rename field has only the placeholder "At least 3 characters" (index.html:1542); give it a visible label "New name" and move the rule to helper text. The landing field already has an `aria-label` and `autocomplete="given-name"` (index.html:1848); add `autocorrect="off" spellcheck="false"` so names are not "corrected" (IOS-27).
+  - Right keyboard per field (IOS-24-26): names = text, search = `enterkeyhint="search"` (already), purge password = `type=password`.
+- Edge cases:
+  - iPhone SE 375×667 with the keyboard open: sheet height and the sticky Save button.
+  - Android Chrome does not zoom on focus; check no regression in padding.
+  - Password managers offering to save the admin password (autocomplete off).
+  - Dictation or emoji names: allowed, trimmed.
+- Microinteraction: Trigger → focus a field. Rules → no zoom, no scroll jump, field stays visible above the keyboard. Feedback → border accent at 2 px, helper text swaps to the error under the field (MI-16). Loops & modes → none.
+- Measure: Platform fix, check on a physical iPhone (unverified here): tap each text field, viewport unchanged.
+- Dev checklist: grep every `<input>` and `font-size` below 16 px; test in iOS standalone and Safari; keyboard avoidance with the rename panel open.
+- Severity review: keep Medium. Nielsen 2.
 
 ### ☐ UX-A-20 · Reduce motion: loop animations and the holiday shake
 - Severity: Low
@@ -399,6 +2061,26 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: With reduced motion on, no element animates continuously in Area A; the holiday button is static and its tap bubble includes the holiday name.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `TD-35`, `TD-36`, `RUI-65`, `RUI-66`, `TD-28`, `MI-60`, `MI-71`, `DET-65`
+- Heuristic: H8 Aesthetic and minimalist design (motion) · Nielsen severity 2 (every session while a holiday exists / distracting and a vestibular risk / persistent, since it never stops)
+- What the skills add:
+  - Ask "why does it move?" (TD-28, MI-60). The holiday button shakes forever to advertise a tap. That purpose is met after the first few seconds; the motion then only competes with the map. Run three cycles on first appearance each day, then stay still with a small static dot (it is a status, not a notification, MI-50: relevant, not frequent).
+  - Honour the setting at two levels. CSS: one global `@media (prefers-reduced-motion: reduce)` block that sets animation and transition durations to about 0.01 ms and iteration count to 1 (TD-35); the app has local blocks (style.css:2321, 2741, 3140, 3158) but not for the holiday shake (style.css:1263-1274), the sync pulse or the sheet slide. JS: check `matchMedia` before Leaflet `flyTo`, `setView` animation and the radial FAB (TD-36, RUI-65).
+  - Do not carry information in motion alone (RUI-65, DET-65): the sync ring is a state; keep a static ring with a text label when reduced.
+  - The bubble that appears on tap should say what the holiday is (a status the user asked for): "Bastille Day today in Paris", not "Public holiday reminder!" (aap.js:8181-8227).
+- Edge cases:
+  - No holiday data (offline, API down): the button must not appear at all, not appear and fail on tap.
+  - Several holidays in the viewed region: name the nearest, "+1 more".
+  - Battery saver on Android turns animations down without setting the media query; keep durations short anyway.
+  - Bubble must be readable and dismissible for VoiceOver (focus, `role=status`).
+- Microinteraction: Trigger → tap the holiday button. Rules → bubble with holiday name and place, auto-hide 4 s or tap away. Feedback → fade in 200 ms (no pop-in bounce under reduced motion). Loops & modes → daily tier: shake x3 on first show only, then static.
+- Copy: "Public holiday reminder! Check the calendar…" → "Bastille Day today in Paris."
+- Measure: Accessibility fix, no hypothesis (LUX-70). Check with iOS Reduce Motion on: nothing in Area A animates continuously.
+- Dev checklist: Animation checklist from refactoring-ui (purpose, duration, reduced motion, GPU-only); toggle Reduce Motion and walk Area A; confirm `transform`/`opacity` only (TD-37).
+- Severity review: keep Low. Nielsen 2.
+
 ### ☐ UX-A-21 · Explain "Profile" in the landing and remove the double-submit trap
 - Severity: Medium
 - Lens: Interaction
@@ -410,8 +2092,30 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Double tap on the button issues one POST. Offline first launch shows the inline message, not a bare form.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-59`, `MI-41`, `MI-45`, `MI-42`, `MI-83`, `UXH-57`, `UXH-48`, `DET-66`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every new user, once / a slow Apps Script response makes the button look dead and invites a second tap / persistent for the duration of the wait)
+- What the skills add:
+  - Anchor from the digest: "submit showing nothing so the user resubmits" is the worst case on the severity scale (UXH-57). Apps Script cold starts commonly take several seconds, so Create profile is exactly that case. Disable the button and the input on first tap, show "Creating…" with an inline spinner, and re-enable with the name preserved on failure (DET-59, MI-41, MI-45).
+  - Choose the loader by time (MI-63): the profile list is painted from cache immediately (aap.js:333-347), so skeleton rows only when there is no cache (MI-83: never skeleton cached content). If `get_users` fails, a one-line inline message under the list, near the problem (MI-16, DET-62).
+  - Say what offline does (MI-42, DET-66): "You're offline. Your profile will be saved on this device and added online later." and then actually queue the registration (A-11).
+  - Explain a profile in one line, plainly (UXH-01, DET-84): "Your name keeps your trips separate. No password needed." (also the honest disclosure from UX-A-07).
+  - Time to value (SJ-04): count the steps from launch to a saved spot; this screen should be the only gate and take 2 taps.
+- Edge cases:
+  - Name typed with leading or trailing spaces; 3-character minimum vs a 2-character name like "Al" (blocks legitimate users; consider 2).
+  - Very long name: cap at 30 characters with a counter near the limit (DET-23).
+  - Enter key pressed while busy: ignored.
+  - Request succeeds but the response is lost (A-11 reverse case): the name now exists on the server; the next attempt shows "taken". Offer "Sign in as <name>?" (UX-A-07 flow).
+  - 360×640 with the keyboard open: the Create button must stay visible (visualViewport, UX-A-19).
+- Microinteraction: Trigger → tap Create profile (or Enter). Rules → one in-flight request; validate on blur (UXH-88); on success go straight to the map. Feedback → spinner in button ≤100 ms, "Creating…" label. Loops & modes → none.
+- Copy: "Create profile" → "Create profile" (idle) / "Creating…" (busy); error "Couldn't create your profile. Check your connection and try again."; load failure "Couldn't load existing profiles. Create a new one or try again."
+- Measure: We believe new users will complete setup in one attempt if the button shows progress. Signal: local count of `register_new_user` calls per device (Apps Script log can see duplicates); pass = 0 duplicate registrations from one device within 10 s.
+- Dev checklist: throttle to Slow 3G, double-tap Create; offline create; Trigger Audit "double-tap safe"; Error message checklist (human language, how to fix, preserves input).
+- Severity review: keep Medium, raise to High if the duplicate registration produces visible duplicate profiles (the server dedupes silently, flows doc 2.B).
+
 ### ☐ UX-A-22 · Make the notification feature either real or absent
-- Severity: Medium
+- Severity: Medium → **Low** (skill review)
 - Lens: Conventions
 - Principle: Agency
 - Flow: Part A › 10 Notifications · Register: A-01
@@ -420,6 +2124,27 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: Either delete/stop precaching the file, or ship it behind an opt-in: a Settings switch "Trip reminders" that, when turned on, shows a one-line explainer ("Get a reminder before each stop. We'll ask your browser for permission.") then calls `requestPermission`. Offer separate switches for "Nearby spots" and "Running late" only if all three are kept. Remove emoji from titles.
 - Acceptance: A fresh install triggers no notification permission prompt. Turning the switch on prompts once, with explanatory copy.
 - Effort: M (opt-in) / S (removal)
+
+**Skill review (10 skills)**
+
+- Skills: `SJ-27`, `LUX-72`, `IOS-79`, `IOS-77`, `MI-20`, `MI-50`, `UXH-84`, `SJ-53`
+- Heuristic: H4 Consistency and standards (promise vs behaviour) · Nielsen severity 1 today (dead code, no user can hit it) · latent 3 if the script is ever re-enabled
+- What the skills add:
+  - Decide with the shipped-feature review (SJ-27: "would we build it today?") before designing an opt-in. The cheapest honest option is deletion plus a no-list entry (SJ-23): "No push or reminder notifications." LUX-72 says smallest intervention first; a calendar or "Add to calendar" per stop may deliver the user's job (do not be late) without any permission prompt.
+  - The promise cannot be kept as written (SJ-53, review against the promise). `notification.js` is a page script that polls every 60 s (flows doc, notification.js:356-362) and the service worker has no `push` or `notificationclick` handler (sw.js, flows doc 1.2). A closed or backgrounded PWA fires nothing, so "reminder before each stop" and "running late" would silently fail exactly when users need them. An opt-in must say "only while Save2Go is open", or push infrastructure must be built.
+  - If revived: ask after value is seen, never at first run (IOS-79): the right moment is the first time a trip has a timed stop, with an explainer sheet and a neutral "Not now" (IOS-77, UXH-84). Separate switches only if all three kinds survive (MI-50 relevance over frequency).
+  - Never escalate (MI-20): no re-prompting after "Not now", no more notifications after being ignored.
+  - Emoji in notification titles ("📍", "🚨") go (TD-52) and the voice matches the app (SJ-49).
+- Edge cases:
+  - iOS only supports web notifications for installed PWAs (iOS 16.4+, unverified here); on non-installed Safari the Notification API is absent: the Settings row must not appear.
+  - Permission already denied: show status "Blocked in browser settings" with steps (IOS-82), not a toggle that does nothing.
+  - Focus modes and silent switches: no override attempts (IOS-90).
+  - Time zones for scheduled reminders when the user travels.
+- Microinteraction: Trigger → Settings switch "Trip reminders". Rules → on = explainer, then browser prompt; off = stop and forget. Feedback → switch animates at once, status text under it. Loops & modes → open loop (poll) only while the app is open; stated.
+- Copy: (none) → "Trip reminders / Get a reminder before each stop while Save2Go is open."
+- Measure: No experiment on the permission itself (fake doors need disclosure, LUX-28). If kept: We believe reminders matter if users on a trip day open the app within 10 minutes of a reminder. Signal: 5 users on a real trip day, concierge reminders by message first (LUX-24), then decide.
+- Dev checklist: fresh install shows no prompt (permission matrix "never requested"); service-worker cache list no longer includes the unused file (sw.js:29-30) if deleted; read notification strings aloud.
+- Severity review: lower to Low. Nothing reaches users today; the risk is a surprise prompt if someone re-adds the script tag.
 
 ### ☐ UX-A-23 · Remove the two-tier mixed result flow after Switch profile
 - Severity: Low
@@ -432,6 +2157,26 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Switching takes 1 tap, no modal. Undo returns to the previous profile.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-45`, `DET-46`, `UXH-19`, `IOS-42`, `SJ-16`, `SJ-35`, `DET-69`, `RUI-37`
+- Heuristic: H3 User control and freedom · Nielsen severity 1-2 (a few times per device, mostly family-sharing cases / two extra taps / low)
+- What the skills add:
+  - Confirm-to-undo is the right trade (DET-46, SJ-16, IOS-42: switching is recoverable). Set the numeric budget (SJ-35): one tap, no modal, one result line.
+  - The Undo must really undo. "Reset per-user filters in the same step" (original proposal) throws away state, so keep the previous profile's filter, day and search state in memory for the Undo window and restore it on Undo (DET-74 layer 4).
+  - Make "who am I now" unmistakable (DET-69, mode visibility). The only cue is the avatar initials; two profiles "Maya" and "Mark" both show "M". Use two letters when initials clash, plus a stable colour derived from the name (RUI-37 fallback initials, consistent size), so a wrong-profile edit is noticed.
+  - Show progress on the data swap (MI-83): the Itinerary tab loads that profile's trips; show a skeleton, not the previous profile's trips for a moment.
+- Edge cases:
+  - Offline switch: the new profile's trips may not be cached; say "No saved trips for Maya on this device yet. Connect to load them." (DET-66).
+  - Pending itinerary edits of the previous profile stay under their own key (`v6_itin_pending_<user>`) and flush only when that profile is active (itin_tab_v6.js:110): tell the user "2 changes for Raj are waiting" (see UX-A-28).
+  - Switch to the same profile: no-op, no toast.
+  - A very long name in the toast: ellipsis in the middle, full name in `aria-label`.
+- Microinteraction: Trigger → tap a profile row. Rules → switch immediately; state swap in memory for 8 s. Feedback → avatar initials change at once, snackbar "Switched to Maya", Undo. Loops & modes → profile is a mode; persistent via the avatar.
+- Copy: "Session switched" → "Switched to Maya" / "Undo".
+- Measure: We believe switching feels trivial with one tap. Signal: tap count, 5 users switch back and forth; pass = 1 tap and no stray dialogs, 0 of 5 confused about which profile is active.
+- Dev checklist: switch with the Itinerary tab open, a sheet open and a filter active; Undo restores all three; check two names with the same initial.
+- Severity review: keep Low.
+
 ### ☐ UX-A-24 · Treat the hub as the single entry and keep it reachable in trip focus
 - Severity: Low
 - Lens: Interaction
@@ -442,6 +2187,24 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Proposal: In trip focus keep a compact 44 px avatar in the trip header, or add "Account" as a row in the trip's "..." menu. Add a visible 44 px submit/search button inside the search field.
 - Acceptance: Inside an open trip the user reaches Settings in two taps. On mobile the search can be submitted without the keyboard's Return key.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-50`, `TD-64`, `IOS-11`, `IOS-21`, `SJ-18`, `DET-31`, `MI-56`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (every trip-focus session / status and settings are out of reach; the tab bar stays) · persistent while in focus
+- What the skills add:
+  - Correct the premise before designing: in trip focus the global header is hidden but the bottom tab bar stays (style.css:3048-3052 hides `#masterGlobalControlHeaderDeck` and the FAB, not `#masterGlobalNavigationBarDeck`). What is lost is the avatar hub, sync state and search, not navigation. Permanent navigation matters less than permanent utilities (UXH-50).
+  - Cheapest fix that respects the focus layout (TD-64: never at the cost of navigation clarity): add one row, "Account and settings", to the existing trip "…" actions menu (it already holds Re-plan, Recalculate, Share). A 44 px avatar in the trip header is better only if the header has room at 360 px beside Back, title and "…" (check; a crowded header costs more than a menu row).
+  - Sync trust in trip focus: the trips header already shows "N changes waiting to sync" (itin_tab_v6.js:119-123). Extend it to the full state (UX-A-04 strings) so the one place the user is editing carries the state (DET-31 controls and state near what they affect).
+  - Search submit: a visible 44 px search button in the field removes dependence on the keyboard's Return key (MI-04/MI-48 search at the top, DET-17); on iOS the Return key already reads "Search" (`enterkeyhint="search"`, index.html:112), so this is mostly for users who dismiss the keyboard.
+- Edge cases:
+  - A trip with 40 stops on 360 px: the "…" menu must scroll or stay short (RUI-52: max-height 300, min-width 180).
+  - Deep link into a trip (shared link): the user may never have seen the header; account row still reachable.
+  - Offline in trip focus: the "waiting to sync" line appears even with 0 changes? It must hide at 0.
+- Microinteraction: Trigger → "…" then "Account and settings". Rules → opens the same hub or a direct Settings sheet. Feedback → sheet slides over the trip; closing returns to the same trip scroll position. Loops & modes → trip focus is a mode: tab bar visible, escape (Back chevron) visible.
+- Measure: We believe users will reach Settings from inside a trip if a row exists. Signal: 5-user task "Check whether your changes have synced, while viewing a trip"; pass = 5 of 5 within 10 s.
+- Dev checklist: Trunk test on the trip header (what app, what page, sections, options, where am I, search); open the "…" menu at 360 px; confirm focus returns to "…" after closing the sheet.
+- Severity review: keep Low.
 
 ### ☐ UX-A-25 · Cache map tiles around saved spots, or say the map needs a connection
 - Severity: Low
@@ -454,6 +2217,252 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Acceptance: Offline with warm cache, the map view shows the caption; saved pins and the list still work.
 - Effort: S (caption) / L (tile cache)
 
+**Skill review (10 skills)**
+
+- Skills: `DET-66`, `DET-75`, `DET-80`, `MI-42`, `SJ-31`, `LUX-72`, `TD-48`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every offline map visit / grey canvas, user assumes the app broke / persistent while offline)
+- What the skills add:
+  - Detect the cause, not only the offline flag. A grey map with the network up is also a failure (tile server down, blocked, quota). Leaflet raises `tileerror` events; count consecutive errors in view and show the caption after a threshold (silent failures must not exist, DET-66). Caption: "Map tiles unavailable. Showing your saved spots."
+  - Make missing tiles look intentional (TD-48, SJ-31 slowest moment): set the Leaflet container background to the V6 surface so an empty map is a quiet dark field with pins and the GPS dot, not a glaring light-grey block (verify the current container colour in a browser; unverified here).
+  - Do the smallest intervention first (LUX-72). The caption is the experiment; the tile cache is the build. Use the caption's counter as the leading indicator (LUX-52): how often is the map opened offline?
+  - Tile cache design constraints if built: runtime cache-as-you-browse with a size cap and LRU, not bulk prefetch. Free tile providers (Stadia, CARTO, OSM) restrict bulk download; check each provider's terms before writing any prefetch of "saved cities" (flag, not a verdict). Satellite (Esri) tiles are far larger; exclude from the cache budget.
+- Edge cases:
+  - Partial coverage: some tiles cached, others not; the caption should say "Some of the map is unavailable offline".
+  - Zoomed out: pins cluster over a blank field; clusters still work (cached data).
+  - GPS works offline, so the blue dot on a blank map is useful; do not hide it.
+  - Provider switch (UX-A-13 may remove it) while offline: no feedback today.
+  - iOS storage eviction of the cache for installed vs non-installed PWAs: unverified.
+- Microinteraction: Trigger → system (tile errors, offline). Rules → caption after 3 consecutive tile errors or offline; clears on first successful tile. Feedback → info-pill text change, no toast. Loops & modes → state caption only.
+- Copy: (none) → "Offline. Map tiles unavailable."
+- Measure: We believe users trust an offline map if it says why it is grey. Signal: 5-user airplane-mode test, "What do you see on the map and why?"; pass = 5 of 5 say it is offline and the pins are still theirs.
+- Dev checklist: block tile hosts in DevTools (not only airplane mode); check the caption clears when tiles return; confirm no extra requests are made when offline.
+- Severity review: keep Low; raise to Medium if the grey map is frequently seen (counter above).
+
+---
+
+**New items from the skill review (v2)**
+
+### ☐ UX-A-26 · Refresh spots on return to the app and when the network comes back · *new in v2*
+- Severity: High
+- Lens: Interaction
+- Principle: Responsibility
+- Flow: Part A › 1.4 Offline behaviour (step 5), 8 Sync · Register: new (related A-06, A-33)
+- Evidence: The `visibilitychange` handler only hides a stuck loader, re-fits the map and restarts GPS (aap.js:7767-7786). The `online` listeners only repaint status dots (aap.js:6957, 7016-7017) and flush the itinerary queue (itin_tab_v6.js:1337). USER_FLOWS 1.4 step 5 records "no automatic re-sync of spots on reconnect or on resume". An installed PWA is resumed from the background, not cold-started, so it can stay days behind the Google Sheet.
+- Why: `SJ-11` removing the need beats adding a Sync button; `SJ-14` auto-sync as an opinionated default; `MI-73` open loops need a sensible cycle and a visible status; `DET-82` reveal hidden state; `DET-64` timestamp.
+- Proposal: One `refreshIfStale()` called on `visibilitychange → visible` and on `online`. Run a silent sync (avatar ring only, UX-A-05) when the last success is older than 5 minutes or the connection just returned; throttle to once per 60 s; flush the trip queue first; skip while a drag, a sheet with unsaved input or the add flow is open (apply the result when it closes). After three failures in a row stop trying until the next foreground (MI-73). Write "Updated just now" into the hub row.
+- Acceptance: Save a spot on device A. Background the app on device B for 6 minutes, reopen: the spot appears within 3 s with no toast and no user action. Toggle airplane mode off: sync starts within 2 s. Switching away and back inside 5 minutes triggers nothing.
+- Effort: S-M
+- Skills: `SJ-11`, `SJ-14`, `MI-73`, `DET-82`, `DET-64`, `UXH-17`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every resume of an installed app / stale list looks authoritative / persistent until a manual sync)
+- Edge cases: a form open while the list re-renders under it; a slow 3G response arriving after the user already left; 500+ spots; server returns an error object (A-05); a refresh that finds spots removed on another device while one is open in the card tray; metered connection (do not poll in the background, only on foreground).
+- Microinteraction: Trigger → system (foreground or `online`). Rules → stale threshold 5 min, throttle 60 s, backoff after 3 failures, defer while editing. Feedback → avatar ring, hub text "Updated just now", toast only on error with Retry. Loops & modes → open loop driven by events, not a timer.
+- Measure: We believe users will stop pulling to refresh if the app updates itself on return. Signal: local counter of manual syncs per week per device before and after; pass = manual syncs drop by at least 50% (baseline to be measured first; proposal).
+- Dev checklist: MI Quick Diagnostic rows 3 (rules predictable) and 4 (immediate feedback); test background 30 s, 6 min, 2 h; kill the network mid-sync; confirm no list jump while typing.
+- Not covered by: UX-A-05 covers how entry points report results, not that a resume or reconnect is an entry point at all; UX-A-04 covers displaying state; UX-E-* covers per-list pull behaviour.
+
+### ☐ UX-A-27 · Show the real location state in the hub and give platform steps when it is blocked · *new in v2*
+- Severity: Medium
+- Lens: Conventions
+- Principle: Agency
+- Flow: Part A › 5.3 Account hub (Location row), 9.2 GPS error dialog · Register: related A-04, A-25 (flows doc 5.3 edge, 9 edge 2)
+- Evidence: The hub Location sub-text is the HUD label plus "· Tap to turn on" (ui_v6.js:118), so a blocked permission and a simple "off" read the same. `monitorNativeGpsPermissions` maps `denied` to the generic "GPS Off" (map.js:705-716). Tapping the row calls `handleGpsBadgeClickAction` and shows the toast "Turning on location…" (ui_v6.js:150-152) even when the call is ignored because a request is in flight (map.js:696) or when the browser answers "denied" instantly. The blocked dialog says only "Allow location for this site in your browser or phone settings" (map.js:665-669), with no steps for iOS home-screen apps versus Safari versus Android. Unknown state shows a bare "—" (ui_v6.js:111, 117).
+- Why: `IOS-82` show per-permission status in settings; `IOS-80` denied-permission recovery with a way forward; `IOS-85` test every permission state; `DET-62` what happened, why, how to fix; `UXH-04` say what to do next.
+- Proposal: Five labelled states in the hub row, Settings and the map pill: Not asked ("Tap to allow"), On ("On · Show me on the map"), Searching ("Searching…"), Blocked ("Blocked · Tap for steps"), Unavailable ("Location services are off on this device"). Use `permissions.query` (already imported at map.js:705) plus the last geolocation error to choose. A tap in Blocked opens the help sheet directly (no "Turning on location…" toast) with three numbered steps for the detected platform; steps to be verified on real devices before shipping (iOS home-screen app and Android installed app paths differ). Features that need position (distance badges, nearest ordering) show "Location off" instead of silently dropping.
+- Acceptance: In each of the five states the hub row text differs and matches reality. Blocked: one tap opens the steps, no toast. A second tap during a pending request does nothing and shows no toast.
+- Effort: M
+- Skills: `IOS-82`, `IOS-80`, `IOS-85`, `DET-62`, `DET-43`, `MI-38`, `UXH-04`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 2 (users with blocked location, a minority but unrecoverable without help / persistent)
+- Edge cases: permission granted in the browser but OS Location Services off (UNAVAILABLE, not DENIED); the user fixes it in system settings and returns (re-query on `visibilitychange` so the row updates without a tap); desktop browsers with no GPS hardware; Safari private mode; Firefox where `permissions.query` for geolocation behaves differently (feature-detect).
+- Microinteraction: Trigger → tap hub Location row (or the pill). Rules → state decides the action: allow, recentre, or open steps. Feedback → row text and pill update within 100 ms; steps sheet for Blocked. Loops & modes → status is persistent and re-read on foreground.
+- Measure: We believe blocked users will recover if steps are one tap away. Signal: 5-user test with permission pre-denied: "Turn location on"; pass = 4 of 5 reach "On" within 60 s (baseline: expect failures).
+- Dev checklist: IOS permission matrix (never requested, authorized, denied, restricted); test on iOS standalone, iOS Safari tab, Android Chrome tab, Android installed; verify the toast never shows when no request was made.
+- Not covered by: UX-A-01 covers when the modal appears; UX-A-02 covers when to ask; UX-A-14 covers capitalization only. None specify the five states, the Settings row or the platform steps.
+
+### ☐ UX-A-28 · Show queued trip changes outside the Itinerary tab, and say whose they are · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Responsibility
+- Flow: Part A › 1.4 Offline behaviour (step 4), 3.A Switch profile, 3.C Log out · Register: new (related A-06, A-17)
+- Evidence: Pending edits live in `v6_itin_pending_<user>` (itin_tab_v6.js:110). `paintSync` writes the count only into `#v6TripsSync`, which exists on the trips list (itin_tab_v6.js:119-123). The avatar, hub, Settings, switch-profile and log-out flows never read it. Flush runs on `online` and 4 s after boot (itin_tab_v6.js:1337, 1342). A user who edits a trip on a train and leaves the Itinerary tab has no cue the change exists only on the phone.
+- Why: `DET-66` no silent failures; `DET-80` make the system visible; `MI-42` offline: queue and say "will send when online"; `SJ-45` failure must never lose work; `DET-79` single source of truth.
+- Proposal: Add `pendingCount` (all profiles on this device) to the `syncState` of UX-A-04. Show it in the hub sync row ("Up to date · 2 trip changes waiting" or "Offline · 2 changes waiting"), in the avatar label, in the switch-profile snackbar and in the log-out dialog (UX-A-06). "Sync now" flushes the queue first. If a flush fails, keep the count and show "Couldn't send 2 changes. Try again."
+- Acceptance: Edit a trip offline, switch to the Map tab: hub row shows "2 changes waiting". Reconnect: count drops to zero within 10 s and the row says "Up to date". With two profiles each holding a queue, the counts are labelled per profile in the dialogs.
+- Effort: S
+- Skills: `DET-66`, `DET-80`, `MI-42`, `SJ-45`, `DET-79`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (any offline trip edit / the user believes the change is saved / persistent until reconnect)
+- Edge cases: queue entries for deleted trips; a conflict toast "changed on another device" (itin_tab_v6.js:176) clears the entry; profile rename (UX-A-30) strands the queue; storage full (`setPending` swallows errors, itin_tab_v6.js:112) so the queue silently fails: show "Couldn't save offline" instead.
+- Microinteraction: Trigger → system (edit while offline or request failure). Rules → count is derived, not stored separately. Feedback → hub text and avatar label update at once; no toast per queued edit. Loops & modes → open loop (flush on `online`, on foreground, on Sync now).
+- Measure: We believe users will not log out or uninstall with unsent edits if the count is visible. Signal: local counter of sessions ending with pending > 0 (checked on next launch); pass = under 2% of sessions end with unflushed edits older than 24 h.
+- Dev checklist: edit offline in two profiles; check the count in hub, avatar label and both dialogs; Feedback Accessibility Checklist (polite live region).
+- Not covered by: UX-A-04 shows connectivity only; UX-A-06 covers the logout warning but needs this count; UX-A-23 covers switching without a count; Area F covers the in-trip "Offline · will sync" label.
+
+### ☐ UX-A-29 · Write one feedback tier table and stop using four channels for the same kind of message · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Simplicity
+- Flow: Part A › 11 Global feedback components · Register: new (related A-27, A-29)
+- Evidence: Messages reach the user through at least six components: `v6Toast` (ui_v6.js:178-192), `v6Snack` (filter_v6.js:111-128), a speech bubble with its own 2.6 s timer (aap.js:742, used for "This spot has no map location yet", aap.js:6425), `v6Alert`/`v6Confirm` (`#v6Dialog`), the settings confirm and result modals (index.html:1749, 1807), and the GPS modal. Similar events use different channels depending on who wrote the line: "nothing to show" is a bubble in one place and a toast in another; "Session switched" is a result modal while "Synced" is a toast.
+- Why: `MI-70` assign every event to a feedback tier; `MI-58` scale by significance; `DET-57` feedback balance rule; `DET-63` dialog blindness; `SJ-19` one primary action, one intent per screen.
+- Proposal: Adopt a three-tier table in the style guide. Tier 3 (state only): pill text, avatar ring, button label, disabled-with-reason. Tier 2 (transient message): toast for status and errors; snackbar only when an Undo exists; inline text under the field for form errors. Tier 1 (modal): only when the action is irreversible, blocked or needs a decision. Map every existing call site to a tier, retire the speech bubble for new messages and convert reversible result modals ("Session switched", "Itineraries cleared") to toasts.
+- Acceptance: The table is in the strings workbook next to the glossary; a grep of `triggerCuteSpeechBubbleHUD`, `openSettingsResultModal` and `v6Toast` call sites shows each mapped to a tier; no result modal remains for a reversible action.
+- Effort: M
+- Skills: `MI-70`, `MI-58`, `DET-57`, `DET-63`, `SJ-19`, `LUX-43`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every session / users cannot predict where a message appears / persistent)
+- Edge cases: two tiers fire for one event (toast plus dialog): the higher tier wins; messages raised while a modal is open queue behind it (UX-A-34); screen-reader users get one announcement per event, not one per channel.
+- Microinteraction: Trigger → any `notify(event)` call. Rules → the event name decides the tier, not the author. Feedback → per tier as above. Loops & modes → none.
+- Measure: Governance item, no hypothesis. Check by audit: 100% of call sites mapped.
+- Dev checklist: MI Feedback tier table (Tier 1/2/3); search for any new `alert(` or `confirm(`; read each message aloud (SJ-51).
+- Not covered by: UX-A-15 fixes toast timing and tone, UX-A-16 the snackbar, UX-A-08 the dialog look. This item decides which channel an event should use.
+
+### ☐ UX-A-30 · Make Rename profile honest and safe · *new in v2*
+- Severity: High
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part A › 3.B Rename profile · Register: A-17 (functional); UX angle new
+- Evidence: The confirm says the old name "will become" the new one "on every device" (aap.js:7603-7606). The backend renames only the RegisteredUsers row, cloud itineraries stay under the old name, and the offline queue `v6_itin_pending_<old>` and per-user smart-search keys are not migrated (USER_FLOWS 3.B, A-17). The `catch` around the POST only logs (aap.js:7622-7624) and the local rename proceeds as if it succeeded.
+- Why: `DET-74` layered defence for a critical action; `DET-66` silent failures must not exist; `DET-88` say exactly what happened; `UXH-65` keep state and show a visible retry; `SJ-45` never lose user work.
+- Proposal: Until trips are keyed by an immutable profile id, treat rename as risky. (1) Block it when the queue is non-empty: "Sync your 2 changes first." (2) Only rename locally after the server confirms; on failure show "Couldn't rename. Your name is still Raj." with Retry. (3) Copy tells the truth: if trips will not follow, say it; the better fix is to migrate them server side. (4) Result toast with a count: "Renamed to Maya. 4 trips moved."
+- Acceptance: Rename offline: blocked with a clear line. Rename with a forced server error: name unchanged, error shown. After a successful rename, the second device lists the same trips under the new name.
+- Effort: M (backend change for trip migration)
+- Skills: `DET-74`, `DET-66`, `DET-88`, `UXH-65`, `SJ-45`, `MI-36`
+- Heuristic: H5 Error prevention · Nielsen severity 3 (rare action, but trips visibly vanish / permanent until manually fixed server side)
+- Edge cases: case-only rename is blocked today ("That's already your name", aap.js:7556-7561): allow it (fixing capitalisation is the most common rename); name already taken on the server but not in the cached list; two devices renaming at once; rename while a trip sync is in flight.
+- Microinteraction: Trigger → Save in the rename panel. Rules → validate on blur, check queue, confirm, call server, then update locally. Feedback → loading label with the name ("Renaming to Maya…"), X disabled only while in flight; result toast. Loops & modes → none.
+- Copy: `"Raj" will become "Maya" on every device.` → "Rename to Maya? Your trips will move with you." (only if true) / error "Couldn't rename. Your name is still Raj."
+- Measure: We believe no trips will go missing after a rename if the server migrates them. Signal: concierge check on 5 renames (compare trip counts before and after on two devices); pass = 5 of 5 match.
+- Dev checklist: error audit checklist (human-error.md) rows Prevention, Recovery; force POST failure with DevTools offline; verify the pending queue moves or blocks.
+- Not covered by: UX-A-21 covers landing create; UX-A-23 covers switching; UX-A-06 covers logout. No existing item touches rename copy or its failure path.
+
+### ☐ UX-A-31 · Design the launch moment: icon, splash and first frame of the installed app · *new in v2*
+- Severity: Low
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: Part A › 1.3 Manifest / install · Register: new (related A-33)
+- Evidence: `apple-touch-icon` points at the 192 px file (index.html:14) while iOS uses 180 px; there is no `apple-touch-startup-image` anywhere (grep), so iOS shows its own launch screen before any CSS loads (colour unverified). The manifest sets `background_color` and `theme_color` to #0b0f17 and uses the same 512 px file for the `any` and `maskable` purposes (manifest.json), so the maskable safe zone is unverified. The in-app loader (index.html:57-62) starts only after HTML and CSS arrive.
+- Why: `IOS-74`, `IOS-75` icon shape and sizes; `SJ-37` own the whole journey from install to use; `SJ-49` tone continuity; `TD-82` inline critical CSS so the first paint is dark.
+- Proposal: Ship a 180×180 opaque apple-touch-icon (iOS fills transparent areas with black), a separate maskable icon with the mark inside the central 80%, and iPhone startup images in the same dark colour with the same 64 px mark the loader uses, so launch looks like one continuous moment. Inline a three-line critical `<style>` setting the body background to the V6 colour so the pre-CSS frame is never white.
+- Acceptance: Screen-record a cold launch from the Home Screen on iPhone and Android: no white frame, the mark does not jump size between splash and loader, the icon is not cropped in an Android circle mask.
+- Effort: S
+- Skills: `IOS-74`, `IOS-75`, `SJ-37`, `SJ-49`, `TD-82`, `TD-48`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (every cold launch, cosmetic / brief / momentary)
+- Edge cases: iOS caches startup images aggressively (re-add to Home Screen to test); dark vs light system appearance (the app is dark only); status bar style `black-translucent` over the splash.
+- Microinteraction: not interactive (a signature-adjacent moment: functional, not decorative, MI-89).
+- Measure: Craft check; no hypothesis. Review frame by frame on two devices (SJ-61, a real device).
+- Dev checklist: IOS icon size table; Lighthouse PWA audit; compare screenshots before and after on iPhone SE and a Pro Max.
+- Not covered by: UX-A-03 designs the in-app loader after load; UX-A-09 covers safe areas. This item is the frame before JS runs.
+
+### ☐ UX-A-32 · Count the steps from install to the first saved spot and cut the first-run gate · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Simplicity
+- Flow: Part A › 1.1 Boot sequence, 2 Landing · Register: new (related A-10, A-11)
+- Evidence: A logged-out launch shows the landing (aap.js:7843-7845); the Map cannot be used until a name of at least 3 characters is typed and "Create profile" completes. After that the user lands on an unexplained Map. Steps to first value today (launch, loader up to 3 s, type name, tap Create and wait, find the "+" button, paste a link) are six or more, against a budget of three. Spots live in the shared sheet; the profile only scopes trips (USER_FLOWS 2, UX-A-21 evidence), so the name is not needed to save a spot.
+- Why: `SJ-04` three steps to value; `SJ-05` remove the step before reordering it; `SJ-15` defer questions a default can answer; `SJ-40` and `SJ-41` first run is the unboxing: one suggested action; `SJ-42` time-to-first-win as a vital sign; `UXH-52` what is this, what can I do, in 3-4 s.
+- Proposal: (a) Add a secondary "Try it first" link on the landing that starts a local Guest profile with no server call; ask for a name later, when the first trip is created or when the user wants the same data on a second device (claiming the name keeps all spots because they are shared). (b) After the first sign-in show exactly one dismissible prompt on the empty Map: "Save your first spot: paste a Google Maps link" opening the add flow (once, never again, MI-18). (c) Record `firstRunAt` and `firstSpotAt` locally to measure time-to-first-win.
+- Acceptance: Fresh install to first saved spot in 4 taps or fewer plus the paste, under 60 s on a warm network. A Guest can later claim a name and keep their spots. The prompt appears once and does not return after dismissal.
+- Effort: M
+- Skills: `SJ-04`, `SJ-05`, `SJ-15`, `SJ-40`, `SJ-41`, `SJ-42`, `UXH-52`, `MI-18`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (once per install, but it is the first impression / first-run drop-off is unmeasured / persistent for new users)
+- Edge cases: user pastes a link before the map exists; Guest on two devices cannot sync trips (say so at claim time); offline first run (the landing already works offline, A-11); a returning user must never see the first-run prompt; no analytics exists, so the counters are local.
+- Microinteraction: Trigger → first launch with no profile. Rules → Guest skips the form; the prompt shows once after the first map render. Feedback → one-line card, spring-free fade in 200 ms. Loops & modes → one-time hint with progressive removal (MI-74).
+- Copy: (none today) → "Try it first" · "Save your first spot. Paste a Google Maps link." / "Add a spot" · "Not now".
+- Measure: We believe more new users will save a spot in their first session if the name form is optional and one action is suggested. Signal: 5-user cold test (SJ-54): time from icon tap to first saved spot; pass = median under 60 s and 4 of 5 succeed without help; today expected over 2 minutes with at least one stall at the "+" menu.
+- Dev checklist: Steps-to-value count recorded in the review artifact (SJ-04); cold walkthrough on a real phone with no guidance (SJ-54); Guest to named profile path with a queued trip edit.
+- Not covered by: UX-E-17 covers the empty Saved Spots list copy; UX-A-21 covers the Create button busy state; UX-A-07 covers list privacy. None change the gate or define the first action.
+
+### ☐ UX-A-33 · Explain where Tasks come from and give each empty state its own message · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Familiarity
+- Flow: Part A › 7 Tasks sheet · Register: A-24 (functional); UX angle new
+- Evidence: The user never creates a task. `_tasksComputeAction` infers one from the spot's booking field, notes and category using phrase lists ("no booking", "walk-in", "optional", aap.js:8260-8290), and the sheet does not say why a row exists. The hub row says "Open tasks for your spots" (index.html:1251). Empty states reuse a check-circle icon at 50% opacity with the message ("No itineraries yet", aap.js:8513-8518, 8588), so a no-data state looks like a completed state. The summary and badge are not reset on empty (A-24).
+- Why: `DET-84` teach the model through empty states and inline hints shown once; `DET-83` when the metaphor breaks, show the literal state; `UXH-11` empty states are action-oriented; `RUI-38` empty states give icon, explanation, action; `MI-40` zero reads as a sentence.
+- Proposal: (1) Each row carries its reason in one short line ("Booking needed · from your note"). (2) A one-time caption under the sheet title: "Suggested from your spots' notes and booking info." (MI-18, then gone). (3) Three distinct empty states: no spots ("Save a spot to get booking reminders"), no trips ("Plan a trip to see tasks by day" with a button), all done ("All caught up", the check icon belongs only here). (4) Wrong guesses are dismissible for good: rename Mute to "Not needed" in the row's detail.
+- Acceptance: A task row always shows a reason. Each of the three empty cases shows a different message and only "all done" uses the check icon. The badge hides at zero.
+- Effort: S-M
+- Skills: `DET-84`, `DET-83`, `UXH-11`, `RUI-38`, `MI-40`, `SJ-50`
+- Heuristic: H2 Match between system and the real world · Nielsen severity 2 (anyone opening Tasks / unexplained system suggestions erode trust / persistent)
+- Edge cases: a phrase list misreads a note ("not required for children" vs "required"): the reason line lets the user spot it; muted tasks and the "Muted" view; very long reasons clamp to one line; trips with no future days; non-English notes (the heuristic is English only, say so in dev notes).
+- Microinteraction: Trigger → open Tasks. Rules → compute, group, count. Feedback → count animates 150 ms when it changes. Loops & modes → one-time caption, then silent (MI-74).
+- Copy: hub sub "Open tasks for your spots" → "3 to do"; empty "No itineraries yet" → "Plan a trip to see tasks by day".
+- Measure: We believe users will trust Tasks more if each row says why. Signal: 5-user test, "Why is this on your list?"; pass = 5 of 5 answer from the row text without opening the spot.
+- Dev checklist: Empty-state checklist (RUI-38 template: icon, explanation, action); test each empty case; read the reasons aloud.
+- Not covered by: UX-A-18 (targets and nested controls), UX-A-14 (casing and glossary), UX-A-11 (hub semantics). None address provenance or the empty states.
+
+### ☐ UX-A-34 · Define one overlay stack: a z-index scale and a one-layer-at-a-time rule · *new in v2*
+- Severity: Low
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: Part A › 11 Global feedback components, 6.1 Settings confirm/result modals · Register: new (related A-27)
+- Evidence: Layers are set with unrelated raw numbers: tab bar 490 (index.html:1110), sheet overlay 900 (style.css:1849), hub backdrop 990 (style.css:1810), profile, tasks and settings drawers 999 (index.html:1527, 1576, 1669), toast 2000 (style.css:1940), snackbar 2100 (style.css:2593), GPS modal and landing 9999 (index.html:95, 1828), launch loader 99999 (index.html:57-62), dialog 100000 (style.css:2348). A toast raised while a dialog is open sits under the dialog (2000 < 100000) and cannot be seen; the snackbar (2100) can cover a sheet's footer button (UX-A-16).
+- Why: `TD-62` build from tokens; `TD-64` layout work must never hurt navigation clarity; `DET-63` avoid stacked alerts; `LUX-43` the style guide is the source of truth.
+- Proposal: Define tokens (`--z-nav`, `--z-sheet`, `--z-hub`, `--z-toast`, `--z-dialog`, `--z-launch`) in order and replace the raw numbers. Add a tiny `layers` registry: opening a sheet closes the hub; opening a dialog queues toasts until it closes; only one dialog at a time. Document the order in the style guide.
+- Acceptance: No raw z-index above 1000 outside the token block. A script that opens every layer in every order never leaves two modal layers visible, and a toast raised under a dialog appears after it closes.
+- Effort: S-M
+- Skills: `TD-62`, `TD-64`, `DET-63`, `LUX-43`, `MI-86`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (rare collisions / a lost message / momentary)
+- Edge cases: Leaflet's own panes (400-1000) inside the map container; iOS stacking contexts created by `transform` or `backdrop-filter` on ancestors (the tab bar uses `backdrop-blur`); the landing over the loader (both 9999+).
+- Microinteraction: not interactive; layer ordering only.
+- Measure: Engineering hygiene, no hypothesis.
+- Dev checklist: Dialog QA with the GPS modal, a confirm and a toast in all orders; DevTools layer view; test on iOS Safari where stacking contexts differ.
+- Not covered by: UX-0-06 (shared sheet behaviour) and UX-0-08 (dialog semantics) cover behaviour and ARIA; UX-A-08 covers the look of dialogs. This is only the layering and queue.
+
+### ☐ UX-A-35 · Catch unexpected errors in one place and give people a way to report a problem · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part A › 11 Global feedback components, 6 Settings sheet · Register: new (related A-03, A-05)
+- Evidence: Application scripts register no `error` or `unhandledrejection` listener (grep; the only `onerror` is on an image in notification.js:160). A thrown error in a handler leaves the UI half-updated: the sticky "Syncing your spots…" toast, an endless loader (A-03), a hub row stuck on "Checking…". Settings has no Help, feedback or "Copy support info" row (index.html:1669-1728; rows are Map, Data, About, Danger zone).
+- Why: `SJ-44` say what happened, what it means for the user's stuff, what to do next; `SJ-68` open the circuit board (logs) in every review; `DET-66` no silent failures; `UXH-26` contextual help; `MI-68` layer errors: summary, explanation, resolution, detail on demand.
+- Proposal: One global handler stores the last 20 errors (time, message, file:line) in localStorage and shows at most one non-blocking toast per minute: "Something went wrong. Reload if the app stops responding." with a Reload action. Add Settings › "Copy support info" (version and build, device id tail, sync state, pending count, last errors, local counters) and "Report a problem" that opens a pre-filled message to a contact address the owner chooses. Nothing is sent automatically.
+- Acceptance: Throw an error inside a tap handler: one toast, one log entry, UI still usable. "Copy support info" returns a block of text containing it. Ten identical errors in a row produce one toast.
+- Effort: S
+- Skills: `SJ-44`, `SJ-45`, `SJ-68`, `DET-66`, `DET-62`, `UXH-26`, `MI-68`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 2 (rare, but each hit is a dead end / no path to help / persistent until reload)
+- Edge cases: errors from third-party CDN scripts (cross-origin "Script error." with no detail); errors inside the service worker (separate scope); privacy of the support block (no spot names or coordinates); storage full (the logger must not throw); the loader not hiding because of an error (hook the 8 s "Continue anyway" from UX-A-03).
+- Microinteraction: Trigger → system (uncaught error). Rules → dedupe, rate-limit, log, then one toast. Feedback → toast with Reload action, error tone, role=alert. Loops & modes → none.
+- Copy: (none) → "Something went wrong. Reload if the app stops responding." / "Reload"; Settings "Copy support info" → "Copied. Paste it into your message."
+- Measure: We believe problems get reported and fixed faster with a support block. Signal: number of support blocks received per month and share containing at least one logged error; pass = at least one actionable bug found per 10 blocks (proposal).
+- Dev checklist: Error message checklist (DET); throw in a click handler, a timer and a promise; confirm the toast is not duplicated by `v6Toast` rate limits (UX-A-15).
+- Not covered by: UX-A-15 covers toast timing for known messages; UX-A-03 covers the loader failure; UX-A-13 mentions "Copy support info" only as a replacement row. No item installs a global handler.
+
+### ☐ UX-A-36 · Return people to where they left off after a reload, update or eviction · *new in v2*
+- Severity: Low
+- Lens: Interaction
+- Principle: Flexibility
+- Flow: Part A › 1.1 Boot sequence, 1.2 Service worker · Register: new (related A-02, A-33)
+- Evidence: The active tab is initialised as `'map'` (aap.js:114) and nothing persists the tab, the open trip or the selected day. Service-worker updates reload the page (index.html:43-47) and iOS may discard a backgrounded home-screen app, so each cold start returns to Map. A user planning a trip day goes Itinerary → trip → day, leaves for a few minutes, and starts over.
+- Why: `IOS-89` continue where the user left off; `IOS-10` each tab remembers its state; `DET-72` persist state across interruption; `SJ-43` daily use: remove repeated paper cuts; `MI-34` choose persistence deliberately (session).
+- Proposal: Save `{tab, tripId, dayIndex, ts}` to localStorage on tab or trip change. On launch, if `ts` is within 30 minutes restore tab and trip; otherwise start on Map. Never restore an open sheet or dialog. Optional later: on a date that falls inside a saved trip, show a one-line "Today: Day 2 · Paris" chip on Map instead of auto-navigating.
+- Acceptance: Open a trip day, kill the app, reopen within 30 minutes: same trip and day. After an hour: Map. After an update-triggered reload the same state returns.
+- Effort: S
+- Skills: `IOS-89`, `IOS-10`, `DET-72`, `SJ-43`, `MI-34`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 1-2 (trip days, several times a day / minor annoyance / recurring)
+- Edge cases: the trip was deleted on another device meanwhile (fall back to the trips list); a different profile signed in; restoring the Itinerary tab before data has loaded (show skeleton); deep links override the restore.
+- Microinteraction: Trigger → launch or reload. Rules → 30-minute window, same profile only. Feedback → no animation, state simply present. Loops & modes → long loop: the window can adapt (MI-76) but stays simple.
+- Measure: We believe trip-day users reach the plan faster if the app reopens on it. Signal: 5 users on a simulated trip day: taps from icon to today's plan; pass = 1 tap or fewer (baseline: 3).
+- Dev checklist: kill and relaunch with a trip open; delete the trip on a second device; sign in as another profile; run after a forced service-worker update.
+- Not covered by: UX-A-12 mentions persisting state across the update reload only; UX-A-03 covers the loader. This item covers all cold starts.
+
+### ☐ UX-A-37 · Add a plain "Privacy and data" screen that says what leaves the device · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part A › 6 Settings sheet, 9 GPS · Register: new (related C-21)
+- Evidence: The app contacts many hosts: the Apps Script backend, the Gemini API, Open-Meteo (forecast, air quality, geocoding), Nominatim reverse geocoding, OSRM routing, 7timer and two currency-rate hosts (sw.js:46-60), LanguageTool for AI search text (smart_search.js:671-675), and the map tile providers (map.js:514). A grep for "privacy" in `index.html` and `aap.js` finds nothing, so no screen tells the user which of their data (location, search text, spot names) goes where.
+- Why: `IOS-84` data transparency; `UXH-82` privacy-respecting defaults and plain explanations; `UXH-05` plain language must not hide unfavourable terms; `SJ-20` simplify by solving complexity for the user, never by burying privacy; `DET-81` explain behaviour, not mechanism.
+- Proposal: Settings › "Privacy and data": six short rows, each "what it does · what is sent · to whom": Your spots and trips (your Google Sheet), Location (used on the device and for local weather), Search and AI (the text you type), Weather and sky, Maps and routes, Currency rates. Link it from the location pre-prompt (UX-A-02) and from "Remove data from this device" (UX-A-13). Every in-app claim must be true: the copy in UX-A-02 says location is used "to show you on the map and to fetch local weather" and not "stays on this device", because weather lookups send coordinates.
+- Acceptance: The screen exists, lists every host group in the code, and each row is under 20 words. A review of in-app copy finds no claim that data stays on the device where a request is made.
+- Effort: S
+- Skills: `IOS-84`, `UXH-82`, `UXH-05`, `SJ-20`, `DET-81`, `LUX-70`
+- Heuristic: H10 Help and documentation · Nielsen severity 2 (every user, never visible / low-probability harm, but it is a trust gap / persistent)
+- Edge cases: AI search sends text to two services; the user should see that before the first query (UX-C owns the in-flow notice); host list changes with each release (keep one source: the service worker host list); coordinates are rounded when sent? Unverified, check before writing "approximate".
+- Microinteraction: Trigger → tap the Settings row. Rules → static content, collapsible rows. Feedback → standard sheet. Loops & modes → none.
+- Copy: (none) → "Search and AI · The text you type is sent to our language services to find matches."
+- Measure: Non-negotiable disclosure (LUX-70), no hypothesis. Check: legal and accuracy review of each row against the network log (DevTools › Network over a full session).
+- Dev checklist: capture the network log for a full session and diff against the screen; read each row aloud; ensure the screen works offline (static text).
+- Not covered by: UX-A-13 adds the row name in Settings but not the content; UX-A-02 asks for permission; UX-C items cover search-flow notices. No item lists the hosts.
+
 ### What works in Part A (keep)
 - Account hub (`#v6Hub`): five rows with icon, 14 px title and state sub-text; closes on backdrop, avatar, Escape and tab switch (ui_v6.js:668-670). A clean consolidation of the old header clutter.
 - Landing: sentence case, 44 px input and button (style.css:2038-2043, 2341), inline validation messages with icon plus text (index.html:1850-1851), "Continue as" rows with initials and chevron, Enter submits only when valid.
@@ -465,6 +2474,39 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - GPS copy is blame-free and gives a next step ("Move near a window or outside, then try again.", map.js:669-675); "Not now" gives a safe exit.
 - Snackbar Undo with legible colours (about 5.7:1) and a 5 s window; toasts use `aria-live="polite"`.
 - Tasks urgency is conveyed by a dot plus a text label, not colour alone (aap.js:8493-8495).
+
+### Part A scorecard (10 skills)
+
+Scores use each skill's own method from its digest. Code-only review: anything that needs a phone is counted as not passed until verified (SJ-61).
+
+| Skill | Score /10 | Failing diagnostic rows (short) | Top fix (item IDs) |
+|---|---|---|---|
+| Apple design (rating word) | Needs work | No Critical finding, but several High: GPS modal interrupts (A-01), false-green sync state (A-04), logout wipes unsynced work (A-06), all profiles listed (A-07), tab labels and targets (A-10), Back exits from every sheet (A-17), no resume refresh (A-26), rename orphans trips (A-30). | UX-A-04, UX-A-06, UX-A-07, UX-A-10, UX-A-17 |
+| design-everyday-things | 4/10 | Pass: discoverability, mapping. Fail: gulf of evaluation (sync, GPS, offline state unclear), error recovery (logout, rename, silent failures), constraints (admin purge shown to everyone, double-submit possible). | UX-A-04 + UX-A-28 (evaluation), UX-A-06 + UX-A-30 (recovery), UX-A-13 + UX-A-21 (constraints) |
+| ios-hig-design | 3/10 | Rows: safe areas (unverified, counted fail), 44 pt targets fail, Dark Mode pass, Dynamic Type fail (px type, zoom disabled), VoiceOver fail (avatar, dialogs, hub), native navigation pass (tab bar, sheets). Idiom points: +1 semantic tokens; 0 system controls, 0 standard gestures (decorative grabber), 0 SF-style icons. | UX-A-09, UX-A-10, UX-A-11, UX-A-17, UX-A-19 (with UX-0-03/04/05) |
+| lean-ux | 2.5/10 | Rows 1-2 satisfied by this backlog (assumptions and hypotheses now written per item). Fail: lowest-fidelity experiment, research each sprint, outcome metrics, invalidated hypothesis. N/A (solo or small team): whole-team design, dual-track agile. | Start the hypothesis log (LUX-16) with UX-A-26, A-32, A-10; add local counters (UX-A-35 support block) |
+| microinteractions | 5/10 | 4 of 8 rows pass (trigger found, rules mostly simple, immediate feedback on taps, first-time learnable). Fail: trigger states (avatar dot, inactive tabs), feedback not matched to significance (GPS modal, 2.4 s errors), no evolution over time (no hints, no progressive reduction), sync rules inconsistent across entry points. | UX-A-01, UX-A-05, UX-A-15, UX-A-29 |
+| refactoring-ui | 6/10 | 5 of 8 rows pass. Fail: grayscale (selected tab, sync dot colour-only), spacing scale (6, 10, 12, 14 px values in sheets and snackbar), contrast (inactive tabs about 1.9:1 by blend, hub sub-text 3.85, danger 4.2, badge 3.93). | UX-A-10, UX-A-08, UX-A-11 |
+| steve-jobs-design-review | 3/10, NOT DONE | 1 of 7 rows passes (the One Thing is statable). Fail: steps-to-value (six or more vs three), cold run and real-device demo not done in this review, nothing removed yet, error/empty/edge states are plywood (grey map offline, empty-state icons, "Session switched"), not yet signable. Cut list: admin purge row, tile-provider row, dead `notification.js`, speech-bubble channel, result modals for reversible actions, the name gate. | UX-A-32, UX-A-13, UX-A-22, UX-A-29, UX-A-04 |
+| top-design (utility-adjusted) | 3/10 | Rows 1, 5, 7, 8 N/A (marketing hero, asymmetry, load choreography, custom scroll). Of the 8 applicable rows only 2 pass (blur test, colour owned): fail easing (default `ease`), micro-details (4 `:focus-visible` rules, no designed selection), CLS/LCP (render-blocking CDN scripts, unverified), motion purpose (holiday shake), focus (see UX-0-09); signature moment is not in Area A. | UX-A-20, UX-A-31, UX-A-03 (with UX-0-09) |
+| web-typography | 5/10 | 5 of 10 rows pass (line length, line height not at risk on phone, payload and fallbacks set because there is no text web font, level contrast, links). Fail: body 16 px (UI text 11-15 px, many 7-10 px rules in the source per ux_measurements), 200% zoom (zoom disabled, px units), tested at real sizes on devices, orphans (no `text-wrap: balance`), tabular figures not set. | UX-A-19, UX-A-14 (with UX-0-03/04) |
+| ux-heuristics | 3/10 | Failed diagnostic rows: system status (-2), helpful errors (-2), undo or back (-2), "huh?" moments such as Profile / Account / Session / Tasks (-1). Highest severity issues: A-04 (3), A-06 (3), A-07 (3), A-17 (3), A-10 (3), A-26 (3), A-30 (3). Trunk test: where am I? yes; what are my options? partly (hub hides state); search? yes. | UX-A-04, UX-A-06, UX-A-17, UX-A-26 |
+
+### Part A merge and duplicate notes
+
+- UX-A-08 ↔ UX-0-02: the colour fix is the cross-cutting one; keep UX-A-08 for the dialog unification and queue. Note that `#dc2626` (about 4.8:1) is enough for the danger fill, and that the colour lives in two places (style.css:2114, 2382).
+- UX-A-10, UX-A-11, UX-A-18 ↔ UX-0-05: target sizes are the umbrella. Keep UX-A-10 separate because it also carries the inactive-tab contrast problem (opacity-50) and the re-tap behaviour; both are tab-specific.
+- UX-A-17 ↔ UX-0-06 and UX-0-08: the shared sheet helper and dialog semantics live in the umbrellas; UX-A-17 contributes the Android Back history stack and `inert`. Implement once.
+- UX-A-19 ↔ UX-0-03: removing `user-scalable=no` is a single change; ship together with the 16 px inputs.
+- UX-A-16 ↔ UX-0-07 (one Undo model): UX-A-16 supplies batching and soft-commit rules; do not implement a second queue.
+- UX-A-04, UX-A-05, UX-A-26, UX-A-28 form one sync cluster: build a single `syncState` and `runSync({source})` first (UX-A-04/05), then add resume/reconnect (UX-A-26) and the pending count (UX-A-28). Keep them as four items because they ship and test separately.
+- UX-A-01 ↔ UX-A-27 ↔ UX-A-02: one GPS cluster. UX-A-01 decides when the modal appears, UX-A-02 when to ask, UX-A-27 what the states and steps say. UX-A-14 and UX-A-27 both touch GPS copy; UX-A-27 owns copy for blocked states.
+- UX-A-06, UX-A-23, UX-A-30 (logout, switch, rename) share the profile model; UX-A-07 and UX-A-32 change how a profile is entered. Decide the profile model first (immutable id, device list, Guest), then these items fall out. If a profile id is introduced, UX-A-30 shrinks to copy.
+- UX-A-13 ↔ UX-A-37 ↔ UX-A-35: Settings gains Privacy and data, Copy support info and loses the admin and tile rows. One Settings redesign pass.
+- UX-A-15, UX-A-16, UX-A-08, UX-A-29, UX-A-34 all concern feedback components. UX-A-29 is the policy (which channel), the others are the components; do UX-A-29 first.
+- UX-A-22 (notifications) is dead code today; the A-01 register item and this entry should be closed together by deletion unless push is funded.
+- Severity changes proposed for this area: UX-A-07 Medium to High; UX-A-10 Medium to High; UX-A-17 Medium to High; UX-A-22 Medium to Low; UX-A-09 stays Medium until a device screenshot exists, then High if the bar or header is covered; UX-A-21 and UX-A-25 conditional raises noted in the items. All others keep their severity.
+
 
 ---
 
@@ -482,6 +2524,25 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Tap a pin at 80 % screen height on a 390×780 viewport: after the card settles the pin is fully visible above the card and visibly different from other pins; closing returns the original view.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-87`, `MI-11`, `RUI-57`, `MI-61`, `UXH-56`, Apple `maps.md › Best practices` (selection must be distinct), `maps.md › Place cards`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every spot open / the user loses the "which pin is this" link / persistent while the card is up)
+- What the skills add:
+  - Selection must be identifiable, not only the pin kept visible: give the selected pin a ring and 1.25 scale within 100 ms of the tap, and keep it until the card closes (DET-87 "draw attention to what changed"; MI-11; Apple: clearly identify selected elements).
+  - Open the card immediately and pan in parallel. A pan of 50–100 px takes 150–250 ms ease-out (RUI-57, MI-62); the card must never wait for the pan (MI-61 interruptible, TD-34 never block).
+  - Measure the real card height with `getBoundingClientRect()` after the first paint instead of a constant, because the card grows with notes (up to 30 vh, `style.css:2483`) and when "Details" swaps the face. Re-run the visibility check when the face changes.
+  - Tapping another pin while the card is open should swap the card content and move the ring, not close and reopen (UXH-46 muddle-through; the 45 % scrim at `style.css:2434` currently swallows that tap and only dismisses).
+- Edge cases:
+  - Pin within 24 px of the top edge under the chip row; pin inside a fanned cluster; done pin (40 % opacity + grayscale, `map.js:1639-1641`) is the hardest to spot even with a ring.
+  - 360×640 phone: a 300 px card covers 47 % of the screen; keyboard-less but landscape is worse (UX-B-36).
+  - Second tap during the pan; VoiceOver user opens the card from the spots sheet (pin may not be in view at all).
+  - Day mode stop pins (`itin_map_v6.js:206`) need the same ring, using the existing "now/next" halo styles.
+- Microinteraction: Trigger → tap on pin. Rules → card opens at once; if the pin is hidden, pan the minimum delta; ring persists until close; second pin tap swaps. Feedback → ring + scale ≤100 ms, pan 200 ms ease-out, no scrim on the map. Loops & modes → one selected pin at a time; close restores view (already exists, `map.js:1988-1995`).
+- Measure: We believe users keep their place on the map if the selected pin stays visible and ringed. Signal: 5-user task "open the card for the pin near the bottom, then tell me where it is on the map"; pass = 5/5 point to the pin without hesitation (baseline: expect misses). Lightest instrumentation: none needed.
+- Dev checklist: run microinteractions Trigger Audit rows (state communication, double tap); test pin at 10 %, 50 %, 80 % screen height at 390×780 and 360×640; check the card never covers the selected pin after "Details" flip.
+- Severity review: keep High. Every card open is affected and the failure is silent.
+
 ### ☐ UX-B-02 · Make the "grabber" on the spot card and sheets real, or remove it
 - Severity: Medium
 - Lens: Conventions
@@ -492,6 +2553,25 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Add swipe-down dismissal (≥ 80 px or velocity > 0.5 px/ms, with rubber-band) on the grabber + header area of `#mapDetailTrayHUD` and the shared `.v6-sheet`; make the grabber a ≥ 44 px tall hit strip. Keep the X as the visible fallback (gestures must not be the only route).
 - Acceptance: On a touch device, dragging the grabber of the spot card down 100 px closes it with the 0.2 s `v6SheetDown`; dragging < 40 px springs back.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-13`, `DET-11`, `MI-04`, `MI-06`, `IOS-44`, `UXH-72`, Apple `sheets.md › iOS, iPadOS`, `gestures.md › Best practices`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every sheet, every session / a false promise rather than a blocker / persistent)
+- What the skills add:
+  - A false affordance is worse than a missing one (DET-03). Either wire it or hide it; do not leave the 36×4 pill as decoration (DET-13).
+  - Never make the gesture the only route (DET-11, MI-06); keep the X. Add a rubber-band at 0.5 of finger travel and snap-back under 40 px (MI-04, MI-61 interruptible).
+  - Do not override system gestures (IOS-44): on an installed iOS PWA there is no edge-swipe back conflict, but vertical drag inside the card's scrolling notes (`max-height:30vh`) must not start a dismiss. Start the dismiss only from the grabber strip and header, or when `scrollTop === 0` and the drag is downward.
+  - Animate `transform` only while dragging (RUI-67, TD-37), then use the existing `v6SheetDown` 0.2 s for the release.
+  - Fold into UX-0-06 (the shared behaviour); this item only supplies the card-specific rules above.
+- Edge cases:
+  - Drag begins on the notes scroll area; drag during the 0.28 s open animation; drag while a snackbar overlaps the card footer; VoiceOver users cannot swipe-dismiss (rely on the X and the Escape key; the card has no Escape handler, B-26).
+  - Day-context block and weather badge load after open and change the card height mid-drag.
+  - Stale close handler (`tray._closeHandler`, `map.js:1694`): a drag-dismiss must reuse the same cancel path.
+- Microinteraction: Trigger → drag grabber/header (visible 44 px strip). Rules → ≥80 px or velocity 0.5 px/ms closes; less springs back. Feedback → card follows the finger, scrim fades with it, haptic tick on Android only (MI-65). Loops & modes → none; X and scrim tap stay.
+- Measure: Non-negotiable convention fix, no hypothesis; post-launch check Day 1: watch the first-launch 5-user session for any drag attempt on the grabber (if 0/5 try, lower priority of the gesture and just remove the pill).
+- Dev checklist: Invisible Trigger Checklist (visible alternative, reliable, undoable); test with notes scrolled mid-way; confirm no accidental dismiss while scrolling hours.
+- Severity review: keep Medium (Apple: false affordance is Medium; Nielsen 2).
 
 ### ☐ UX-B-03 · Give the main "+" button a name, state and a visible purpose
 - Severity: High
@@ -504,6 +2584,24 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: VoiceOver reads "Add or plan, button, collapsed"; swiping past it while closed does not land on hidden satellites; with it open, Escape collapses it.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-28`, `IOS-66`, `RUI-81`, `MI-02`, `MI-52`, `DET-17`, Apple `accessibility.md › Vision`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 3 (every session / blocks a whole group of users / persistent)
+- What the skills add:
+  - A trigger must say it exists, what it does and its state (MI-02): label + `aria-expanded` + `aria-controls`; the label names the menu, each satellite its action (IOS-66: label, value, hint).
+  - Hide closed satellites properly. `inert` on the satellite group while closed (not only `pointer-events:none`); `hidden` after the 0.42 s transition ends, so VoiceOver does not announce three unreachable buttons (UXH-75).
+  - Focus management: on open move focus to the first satellite; on close return to the FAB (RUI-79); Escape closes (IOS-30).
+  - Sighted state cue: the 45° rotation is the only "open" signal; add `aria-expanded` styling hook and a 3:1 outline on the open state (MI-52 selected/on state).
+- Edge cases:
+  - FAB hidden while a card or sheet is open (`fab-drawer-suppressed`): the button must also leave the accessibility tree then, or VoiceOver lands on an invisible control.
+  - Tap outside closes via a capture-phase listener (`aap.js:1254-1261`) but still lets the tap through: tapping a pin while the menu is open both closes the menu and opens the card. Decide and document: swallow the first tap (safer) or accept it.
+  - Landscape and small phones: satellites on a 75 px arc near the bottom-left must stay inside the safe area.
+- Microinteraction: Trigger → FAB tap. Rules → toggles menu; closes on outside tap, Escape, or choosing an action. Feedback → rotate to ×, satellites fade in; `aria-expanded` flips at once. Loops & modes → open is a mode; entry is deliberate (tap), escape always visible (the ×).
+- Measure: Accessibility is non-negotiable (LUX-70); no hypothesis. Check: VoiceOver pass reads "Add or plan, button, collapsed".
+- Dev checklist: IOS Quick Diagnostic row "VoiceOver completes every task"; RUI accessibility checklist (keyboard-only, screen reader); verify satellites absent from the tab order when closed.
+- Severity review: keep High. Entry point to three tasks with no accessible name.
+
 ### ☐ UX-B-04 · Replace the unlabeled radial menu with labeled actions that match the "+" promise
 - Severity: Medium
 - Lens: Conventions
@@ -515,6 +2613,24 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Every action reachable from "+" shows a text label at ≥ 15 px without long-press; each target ≥ 44×44; a first-time user can name each action without opening it (5-second test).
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-28`, `DET-18`, `DET-38`, `SJ-18`, `SJ-07`, `IOS-13`, `MI-47`, `MI-56`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 2 (daily use, first-use confusion / moderate / persistent)
+- What the skills add:
+  - "Mystery meat" test (UXH-28): remove the glyphs and ask what each does. Three verbs behind a "+" fails DET-38 (unlabeled arbitrary mapping).
+  - Subtraction first (SJ-57, SJ-22): the menu holds one constructive pair (add spot, ask AI) and one map tool (route). Moving route out means the "+" has a single meaning, "add"; this is a real cut, not a relabel.
+  - Verb labels (MI-47): "Add a spot", "Ask AI", "Plan a route", not noun phrases.
+  - Thumb zone (MI-56): the FAB is bottom-left; a vertical stack of 44 px rows rising above it stays in the bottom third; an arc crowds the left edge on a 360 px phone.
+  - Flagged foreign pattern: HIG discourages FABs (IOS-13). The caution in the digest says weigh, not mandate. Keep it, but make it a labelled action sheet.
+- Edge cases:
+  - First use (no tooltips on touch, so labels must be visible); VoiceOver order top-to-bottom; label expansion +30 % for translations (UXH-77); keep the sheet from covering the day bar and sky legend (both sit at `bottom:92px`, `style.css:2689,2247`).
+  - Show the menu only on Map tab? The FAB appears on every tab (flow 6.1), so "Plan a route" would switch tabs (flow 10); make that visible in the label ("Plan a route on the map").
+- Microinteraction: Trigger → FAB. Rules → three labelled rows; choose one closes the menu. Feedback → rows slide up 200 ms (RUI-55), pressed state 0.97 scale (MI-51). Loops & modes → one level only.
+- Measure: We believe first-time users find "add a spot" faster if the three actions carry text. 5-second test (DET-29): show the open menu for 5 s, ask them to name each action; pass 5/5 name all three; first-click test on "I want to add a spot I just found", pass ≥70 % first click (DET-29).
+- Dev checklist: Trigger Audit "found in 5 s, verb label, size 44 pt"; label-removal test (DET mapping checklist); check at 360×640.
+- Severity review: keep Medium.
+
 ### ☐ UX-B-05 · Rename one of the two "Directions"
 - Severity: Medium
 - Lens: Content & writing
@@ -525,6 +2641,26 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Tray: "Open in Maps" (external icon). FAB sheet: "Route on map". In the sheet add "Use a saved spot" and "My location" pickers so the common case needs 2 taps instead of copying a link.
 - Acceptance: No two controls share the label "Directions"; routing from "My location" to a saved spot is possible without typing.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `UXH-18`, `DET-17`, `SJ-49`, `MI-47`, `IOS-17`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (each route use / user detours into an external app by surprise / persistent)
+- What the skills add:
+  - One term per concept (UXH-20, "same action, same result"). Three surfaces say "Directions" with three results: tray (external app), FAB sheet (in-app drawing), Tasks panel button (opens the map card, see UX-B-26). Rename all three in one pass.
+  - Say where it goes: external actions need a leaving cue (UXH-60 "avoid unexpected new-tab behaviour"): "Open in Maps" plus the external-link glyph.
+  - The sheet title should describe the task (IOS-17): "Route on map".
+  - "Use a saved spot" / "My location" pickers cut effort per step (UXH-06): the common journey is "from here to this saved spot", which today needs a copied link.
+- Edge cases:
+  - Spot with no destination: label already switches to "No location" (`map.js:1771-1775`); disabled control must say why (DET-43): "No map location saved".
+  - GPS off or denied: "My location" picker must fall back to typing coordinates, with the reason; do not trigger the permission prompt until tapped (IOS-76).
+  - The Tasks panel and itinerary stop card also say "Directions"; check `index.html:962,1631`.
+  - Offline: external Maps handoff works only with signal; the in-app route needs OSRM.
+- Microinteraction: Trigger → tray "Open in Maps". Rules → opens `maps_url` or `?q=` in new tab; no destination = disabled with reason. Feedback → external-link icon, no toast. Loops & modes → none.
+- Copy: "Directions" → "Open in Maps" (tray); "Directions" → "Route on map" (FAB sheet); "Directions" (Tasks) → "Show on map".
+- Measure: We believe fewer people paste links if they can pick a saved spot as the destination. Signal: local counter of route sheet opens vs routes drawn via "saved spot" picker vs pasted link (Apps Script log or localStorage). Pass: ≥60 % of routes use a picker within 2 weeks of use.
+- Dev checklist: grep for the string "Directions" (0 duplicates); Label audit (UXH-20); check disabled-with-reason (DET-43).
+- Severity review: keep Medium.
 
 ### ☐ UX-B-06 · Route errors are 9 px, unannounced, and the sheet mixes Title Case with sentence case
 - Fix with: UX-0-04 (cross-cutting)
@@ -538,6 +2674,27 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Trigger an invalid link: message renders ≥ 13 px, is read by VoiceOver without moving focus, includes a non-colour icon; no Title Case labels in the sheet.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-62`, `DET-42`, `MI-16`, `MI-71`, `UXH-25`, `UXH-04`, `RUI-75`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 3 (every failed route / the user cannot tell what to change / persistent)
+- What the skills add:
+  - Write every route error with the DET-62 template (what happened, how to fix, alternative). Today: "Couldn't read coordinates from that link — try the Coordinates tab" is almost right; "OSRM error 400: …" and "Please use the full Maps link, not a short URL" (`aap.js:6892`) are not (the second never says how).
+  - Place the error next to the field that caused it (MI-16, DET-32): link problems under the link field, coordinate problems under the start/end field; keep the status line for network state only.
+  - Role and urgency: `role="alert"` for errors, `role="status"` for "Finding route…" (MI-71, RUI-82); never rely on red alone (RUI-75): ⚠ icon + text.
+  - Constrain before punishing (DET-41, MI-35): detect `maps.app.goo.gl` on paste and show the fix immediately instead of waiting for Show route.
+  - Preserve input on error (MI-36, UXH-65): the link and coordinates stay.
+- Edge cases:
+  - Offline: OSRM `fetch` rejects with a raw "Failed to fetch" (unverified text); say "No connection. Route needs internet" (links to B-31).
+  - Slow network: "Fetching routes…" shows no cancel; allow tapping the button again to cancel (previous request is already aborted, `map.js:3761-3767`).
+  - Repeated taps: button disabled during the request (exists); the sheet closes on success (`ui_v6.js:694-702`), so errors must live in the sheet.
+  - VoiceOver: focus stays on the button; message is announced by live region.
+- Microinteraction: Trigger → Show route. Rules → validate inputs on blur (UXH-31), disable until both inputs present. Feedback → button shows inline spinner within 100 ms (MI-64), error inline with icon. Loops & modes → error clears when the field changes.
+- Copy: "Please use the full Maps link, not a short URL" → "That's a short link. Open it in Maps, then copy the address from the browser bar."; "OSRM error 400: …" → "We couldn't plan that route. Check both places are on a road and try again."; "Maps Link" → "Maps link"; "On Foot" → "On foot"; "Show Route" → "Show route"; "Clear Route" → "Clear route".
+- Measure: We believe more route attempts succeed on the second try if errors say what to change. Signal: local counter of attempts per session and the success rate of the next attempt after an error. Pass: ≥70 % success within one retry (5-user test acceptable).
+- Dev checklist: DET Error message checklist (human language, how to fix, preserves work, alternative); trigger invalid link, short link, offline, no-route; confirm 13 px minimum and 4.5:1 for helper text.
+- Severity review: keep High (Nielsen 3; error path of a core map tool). Merge with UX-0-04.
+
 ### ☐ UX-B-07 · Alternative routes are drawn identically and cannot be chosen
 - Severity: Medium
 - Lens: Interaction
@@ -548,6 +2705,26 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Draw alternatives at 60 % opacity, 4 px, dashed; make each tappable to promote it to primary, and show its own "18 min · 6.2 km" label on the line. Add a mode icon (car/walk) in the HUD.
 - Acceptance: With 3 routes, tapping an alternative makes it the thick pink line and updates the HUD distance/time.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-89`, `RUI-86`, `DET-34`, `DET-16`, `MI-12`, `UXH-69`, Apple `color.md › Inclusive color`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (requested every route / user cannot use the alternatives the app fetched / persistent)
+- What the skills add:
+  - Direct manipulation is the best mapping (DET-34): tap the line to promote it, not a separate list.
+  - Encode secondary routes with more than hue (RUI-89, UXH-69): dashed, thinner, 60 % opacity, plus an on-line label "18 min · 6.2 km" so the choice is made on the map, in context (RUI-88 label directly).
+  - Tap targets: the polylines are `interactive:false` (`map.js:3722`); a 4 px line is not tappable. Add an invisible 20 px-wide stroke per route for hit testing (IOS-06 spirit).
+  - The HUD shows only the best route and "+N alt" (`index.html:1010-1013`); reflect the promoted route (DET-78 show current state and target).
+  - Mode distinguishing: replace pink-500/pink-400 with a mode icon in the HUD plus label ("Driving" / "On foot") (DET-16).
+- Edge cases:
+  - Public OSRM demo may ignore the foot profile (B-11): the mode label would then lie (see UX-B-30).
+  - Two alternatives overlapping for most of their length: label collision; offset labels along the divergence.
+  - Restored route from storage (flow 6.2) has no alternatives metadata UI at all; persist the selected index.
+  - Reduced motion: promote with an instant restyle, not an animated line draw.
+- Microinteraction: Trigger → tap on an alternative line. Rules → promotes it, demotes previous primary, HUD updates, persisted. Feedback → thickness swap ≤100 ms; label highlight. Loops & modes → none; reversible by tapping the previous.
+- Measure: We believe users pick a route that fits (shorter or scenic) if alternatives are selectable. Signal: local counter "alternative promoted" per route shown. Pass: ≥20 % of multi-route requests promote an alternative; if ~0 %, remove the "+N alt" feature (SJ-27).
+- Dev checklist: greyscale screenshot test (RUI-01); tap-target test on a 4 px line; reduced-motion pass.
+- Severity review: keep Medium (could be lowered to Low if usage is ~0, per SJ-27).
 
 ### ☐ UX-B-08 · Secondary map controls are 24–32 px
 - Fix with: UX-0-05 (cross-cutting)
@@ -561,6 +2738,23 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Each listed control reports a ≥ 44×44 hit rectangle; HUD × has an accessible name.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `IOS-07`, `DET-08`, `MI-46`, `UXH-36`, `DET-86`
+- Heuristic: H7 Flexibility and efficiency of use (and accessibility) · Nielsen severity 3 for the route HUD × (24 px, near other controls); 2 for the rest
+- What the skills add:
+  - Fix the hit area, not the glyph (IOS-07): pseudo-element hit box 44×44, visual stays 32 px. For the route HUD × (24×24) enlarge to a real 44×44 button: it is the only way to clear a route that persists between launches (UX-B-29).
+  - Spacing matters as much as size (DET-86): stop ‹ › at 30×30 with a 6 px gap cannot both be 44 px; make the pair one 44×88 segmented control or move them to the card header, so adjacent hit areas do not overlap.
+  - Tool row from 40 to 44 px: gap 6 px is fine once height is 44.
+  - Destructive-adjacent: the route × clears the route with no undo; the larger target increases accidental clears, so pair with Undo (DET-46, see UX-B-29).
+- Edge cases:
+  - Hit area extends over map pins or the neighbour control (negative inset must not cross the other button).
+  - Keyboard focus ring must follow the 44 px box.
+  - 360 px wide: five tool-row buttons at 44 px each plus gaps exceed 360; use two lines or an overflow only if necessary (check `Add to trip` is injected at `itin_tab_v6.js:1327`).
+- Microinteraction: Trigger → tap close/clear. Rules → fire on up, cancelable by drag-off (UXH-72). Feedback → pressed scale 0.97 (MI-51).
+- Dev checklist: report bounding boxes via script for each control (as in `ux_measurements.md`); Trigger Audit "size 44 pt"; test with the thumb on a real phone.
+- Severity review: raise the route HUD × to High? Keep Medium overall; split only if the HUD × is treated as an item (see UX-B-29 where it is covered).
+
 ### ☐ UX-B-09 · Compass button: following vs GPS-off look identical and silent
 - Severity: Medium
 - Lens: Interaction
@@ -571,6 +2765,26 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Three distinct icon states (filled `location-arrow` = following, outline = free, slashed = off) plus `aria-pressed` for following; `aria-live` text "Centered on you" / "Finding your location…" / "Location off"; show a 1.2 s spinner ring when waiting for the first fix.
 - Acceptance: A screenshot of each state is distinguishable by shape alone; VoiceOver announces a state on every press.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-02`, `MI-05`, `MI-52`, `DET-68`, `DET-87`, `IOS-66`, `RUI-65`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every recenter use / user cannot tell whether the map follows them / persistent; blocks navigation in new places)
+- What the skills add:
+  - Trigger states must be distinct (MI-05) and mode must be visible (DET-69, MI-78): three states, three shapes (filled arrow = following, outline = free, slashed = no location). Pair each with `aria-pressed` for following and a live message.
+  - A press must always answer (MI-25, UXH-56): when no fix is cached the button only spins and starts GPS (B-3); show "Finding you…" immediately and lock the camera so the fix centres the map (fix at source).
+  - The compass spin plays on every press including when already centred (`style.css:297-303`); that plays against the "You're here" confirmation. Spin only when moving, or drop it (MI-60: every animation must communicate).
+  - Status sentence for VoiceOver on every press (IOS-66, MI-71): "Centered on you", "Finding your location", "Location is off. Open settings".
+- Edge cases:
+  - Permission denied: the press opens the "Location is blocked" dialog (OK only); the button should show the slashed state permanently and the dialog should lead to a recovery path (see UX-A-01/02).
+  - Poor accuracy (5 km Wi-Fi circle): state "approximate" not "following".
+  - Free-explore pink pulse is infinite (UX-B-22).
+  - First use vs 100th: first-time hint "Tap to find you" once (MI-18), never again after use.
+- Microinteraction: Trigger → compass tap. Rules → snap to fix, lock camera, show pulse if already there. Feedback → icon fill change ≤100 ms, live text. Loops & modes → three modes shown by icon; drag breaks follow (existing).
+- Copy: (live region) "Centered on you" / "Finding your location…" / "Location is off".
+- Measure: We believe fewer repeated recenter taps happen if the button shows following vs not. Signal: local counter of presses per session where the map was already centred (target −50 %).
+- Dev checklist: Trigger Audit (state communication row); verify `aria-pressed` toggles on drag; screenshot each state in greyscale.
+- Severity review: raise to High? Keep Medium: failure mode is confusion, not a blocked task, except the no-fix case which UX-B-38 covers.
 
 ### ☐ UX-B-10 · Normal pins are 30 px, only 36 px hit, unlabeled, and the fan-out can't separate them
 - Severity: Medium
@@ -583,8 +2797,28 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: At zoom 15 with 5 coincident spots, each fanned pin has ≥ 44 px centre spacing; Tab reaches pins and Enter opens the card.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `DET-08`, `RUI-75`, `RUI-81`, `MI-46`, `UXH-67`, Apple `maps.md › Best practices` (cluster), `accessibility.md › Mobility`
+- Heuristic: H7 / accessibility · Nielsen severity 3 (every map use / small pins mis-tapped, no name to screen readers / persistent)
+- What the skills add:
+  - 44 px hit box with a 32 px visual (IOS-07): the Leaflet icon box is 36×36; enlarge `iconSize` to 44 and keep the cube 30–32 px.
+  - Fan-out in screen pixels (≥ 44 px between centres) using `latLngToContainerPoint`, as `itin_map_v6.js:155-158` does; add leader lines so fanned pins read as one group (maps.md cluster).
+  - Accessible pins (RUI-81): `title` = spot name, `keyboard:true`, `role="button"`, `aria-label` "Spot name, category, starred" (IOS-67 group related info). Cluster cube: label "5 spots. Tap to zoom".
+  - Cluster contrast (UXH-67): the cube text at 12 px bold on the gradient measures 3.5:1 and 4.2:1 (see item); fix with a darker gradient and 14 px text.
+  - Give a list route to the same content when the sky overlay is on (spots pill hidden, `style.css:2267`), so keyboard and VoiceOver users can reach spots without hunting pins.
+- Edge cases:
+  - 50+ spots at zoom 12: DOM nodes; marker rebuild on every `moveend` (B-22) drops keyboard focus on the pin after any pan, so keyboard users lose place; keep markers stable or restore focus.
+  - Starred pin with the amber ring: 3:1 against light tiles in Light/Terrain style.
+  - Two exact-same coordinates: cluster at every zoom; "5 spots" is the only way in.
+  - Done pin at 40 % opacity (UX-B-14).
+- Microinteraction: Trigger → tap pin / cluster. Rules → pin opens card; cluster zooms to its members (UX-B-27). Feedback → pressed scale 0.97 on the pin (MI-51; none today). Loops & modes → none.
+- Measure: We believe taps land on the intended pin more often with 44 px boxes. Signal: 5-user task "open the pin for X in a dense area"; count mis-taps; pass ≤1 mis-tap per 10 attempts at zoom 15.
+- Dev checklist: bounding-box script on pins; Tab through pins (order = spots sheet order); test with 5 coincident spots; contrast tool on cluster text.
+- Severity review: keep Medium; raise to High if the VoiceOver pass shows the map is unusable (B-13 register).
+
 ### ☐ UX-B-11 · Approximate (city-centre) pins look exact
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Visual & craft
 - Principle: Responsibility
 - Flow: Part B › 1.4, 5.7  · Register: B-9
@@ -593,6 +2827,26 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Hollow dashed ring pin + "~" badge; card chip "Approximate: city centre"; Directions row disabled with reason (already "No location").
 - Acceptance: A spot without coordinates is visibly different at 1 m view distance and the card names it "Approximate".
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-28`, `DET-16`, `UXH-69`, `SJ-46`, `MI-27`, Apple `maps.md › Custom information`, `RUI-75`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every spot without coordinates / user may travel to the wrong place / persistent)
+- What the skills add:
+  - Status honesty (SJ-46): when location is guessed, say so in-product. A "~" badge on the pin and "Approximate · city centre" chip on the card, with the Directions action labelled "Search in Maps" (it searches by name, not coordinates).
+  - Shape plus text, not colour (DET-16, UXH-69): hollow dashed ring + "~".
+  - The day view refuses the guess (`itin_map_v6.js:91`); the list says "No location". Make all three agree (UXH-20): one term, "Approximate" for guessed, "No location" for unknown city.
+  - Cluster rule: approximate pins should not cluster with exact ones; otherwise a hollow pin inside a "5" cube is invisible. Cluster approximate pins separately at the city centre with count "12 near centre" (maps.md cluster).
+- Edge cases:
+  - Piled at one point → cluster cube is the only representation; tap must list them (UX-B-27).
+  - City-centre cache still loading (Nominatim 1.1 s rate limit): pin jumps after resolve; show nothing until resolved (MI-09).
+  - Spot whose coordinates are 0,0 or whitespace: treated as missing (`map.js:1740` logic).
+  - Offline: cache only holds 90 hard-coded cities plus whatever was geocoded.
+- Microinteraction: not interactive beyond the existing tap; card chip is passive.
+- Copy: "Missing Location" → "Approximate: city centre"; Directions label "Search in Maps".
+- Measure: We believe fewer wasted trips happen if guessed pins look different. Qualitative: 5-user test "which of these pins is exact?" (pass 5/5).
+- Dev checklist: greyscale screenshot; check `distStr` branches `Missing Location` / `No location` collapse into one constant; Feedback accessibility checklist (non-colour).
+- Severity review: raise to High? The failure sends someone to the wrong place; Nielsen 3 for impact. Propose raise to High (Apple: wrong information shown as exact).
 
 ### ☐ UX-B-12 · "Closed today" bubble names a button that does not exist
 - Severity: Medium
@@ -605,6 +2859,26 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Open a spot closed today: text says "Details"; bubble gone after 4 s; chip remains.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-02`, `DET-55`, `MI-85`, `UXH-12`, `DET-57`, `SJ-51`
+- Heuristic: H2 Match between system and real world · Nielsen severity 2 (every closed-today spot / bubble references a button that does not exist / persistent until tap)
+- What the skills add:
+  - Copy must match the control (UXH-47): "Details ›" is the V6 label; legacy "Extra Info" survives in three places (`map.js:1916, 2058, 2070`).
+  - Persistent facts belong on the card, transient hints on a timer (DET-57 feedback prominence): amber "Closed today" chip next to hours is the durable signal; the bubble is a nudge for 4–5 s (DET-55; MI-85 info 5 s).
+  - Cancel the 480 ms timer when the card closes (B-15), or the bubble points at a hidden button.
+  - Read the string aloud (SJ-51): "Closed today. See hours under Details." is 7 words.
+- Edge cases:
+  - Spot with no hours; "Closed" substring in an unrelated field (e.g. "Closed Mondays, open Tuesday-Sunday"): the regex checks today's line only (confirm); half-day closures.
+  - Open today but closed now (past closing time): do not label "Closed today".
+  - Reduced motion: bubble fades, no bounce.
+  - Time zone: "today" for a place abroad vs device date (UX-D-12 related).
+- Microinteraction: Trigger → card open on a closed spot. Rules → chip persistent; bubble once per card open, auto-dismiss 4 s or on any tap. Feedback → bubble fade 200 ms. Loops & modes → show the bubble only the first 3 times per user (MI-18), the chip stays.
+- Copy: "Closed today — tap Extra Info for the full schedule." → "Closed today. See hours under Details."
+- Measure: no hypothesis needed; copy correction. Check: grep "Extra Info" = 0.
+- Dev checklist: Trigger Audit (disabled/loading states); grep legacy labels; test open-close-open inside 480 ms.
+- Severity review: keep Medium. Nielsen 2.
+
 ### ☐ UX-B-13 · Card copy: mixed capitalization and developer wording
 - Severity: Low
 - Lens: Content & writing
@@ -616,6 +2890,23 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Grep finds one "no location" string; a spot with empty city shows no "Global".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `UXH-09`, `SJ-50`, `SJ-51`, `MI-40`, `DET-28`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (every card with missing data / cosmetic / persistent)
+- What the skills add:
+  - One string, one state (UXH-20): "No location saved" everywhere; amber check must cover both strings (B-16) or the constant.
+  - Absent data should be absent, not invented (MI-40): hide the city badge when empty rather than "Global"; omit "General" category badge similarly; "Unnamed spot" is fine as a fallback but visually muted.
+  - Status needs text, not a glyph (DET-28): crossed-out cloud → "No weather" in `--v6-text-2`, or hide the weather fact.
+  - Back of the fence (SJ-50): these are the strings seen on the weakest spots (legacy imports), so they deserve hero-card quality.
+- Edge cases:
+  - Long names (60+ chars): title wraps, 2-line clamp; city badge truncation rule (RUI-49: truncate card titles only).
+  - Right-to-left or non-Latin place names (WT-10).
+  - Row from the Saved list (passes "No location", pink) vs pin (passes "Missing Location", amber).
+- Copy: "Missing Location" → "No location saved"; "Global" → (hidden); weather cloud-slash → "No weather".
+- Dev checklist: grep one constant; read each card state aloud (SJ-51); amber/pink class branch covers both inputs.
+- Severity review: keep Low.
+
 ### ☐ UX-B-14 · Done spots: controls are dimmed with no reason
 - Severity: Low
 - Lens: Interaction
@@ -626,6 +2917,24 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Keep Details/Directions active (dim only the visual weight); done pin stays at 70 % with a ✓ badge instead of grayscale.
 - Acceptance: On a done spot every action except "Mark done" still works and meets 4.5:1.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-43`, `MI-51`, `UXH-67`, `UXH-38`, `RUI-71`, `IOS-61`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (visited spots are common on a trip / the user cannot read hours or navigate back / persistent)
+- What the skills add:
+  - Disabled controls must explain themselves (DET-43, MI-51 disabled = 40 % opacity only for truly unavailable). Details, Directions, Open link and Star are all still valid on a done spot; disabling them is a constraint with no reason.
+  - Dim visual weight, not function: reduce saturation of the badges; keep text ≥4.5:1 (UXH-67; 40 % opacity on `#121826` fails).
+  - Done pin: lowered emphasis but findable: 70 % opacity plus a ✓ badge instead of grayscale (RUI-75 non-colour cue); in a cluster, done pins sort last.
+  - "Mark done" and "Not done" are symmetric (MI-10): keep the "Not done" action prominent (exists).
+- Edge cases:
+  - Done spot also starred; done spot in day mode (✓ pin exists, `style.css:2626`).
+  - Mark done closes the card (`map.js:1799-1803`) while the Undo snackbar takes 5 s; tapping the snackbar over a card that is closing.
+  - Filter "hide done" interplay (other area).
+- Microinteraction: Trigger → Mark done. Rules → status write, card closes, snackbar with Undo. Feedback → pin changes to ✓ at 70 % within 100 ms.
+- Measure: Fix and observe: no hypothesis; Day 1 check that Directions is tappable on a done spot.
+- Dev checklist: contrast tool on every dimmed element; Trigger Audit (disabled explains why); keyboard focus on done card.
+- Severity review: keep Low.
 
 ### ☐ UX-B-15 · Map-layer style labels are 8 px
 - Fix with: UX-0-04 (cross-cutting)
@@ -639,6 +2948,24 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Labels ≥ 13 px; popover appears adjacent to the rail button; selected state announced.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-52`, `WT-55`, `UXH-39`, `DET-06`, `IOS-35`, `RUI-48`, `DET-29`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 2 (occasional use / labels unreadable at 8 px / persistent)
+- What the skills add:
+  - Test at real sizes (WT-55): UI text 13–15 px; "Satellite" in full (UXH-02).
+  - Selected state: accent border plus a check or filled thumb, `aria-pressed` (RUI-75; DET-16). The pink active border conflicts with the violet accent (see UX-B-24).
+  - Anchor near its trigger (DET-31 proximity): popover under or beside the Layers button; tapping outside closes (today only map gestures close it, flow 2.1) and Escape closes (RUI-79).
+  - Use the shared popover/menu pattern (RUI-52 min width 180, radius 8) so Layers matches other V6 popovers.
+- Edge cases:
+  - Terrain/Satellite offline: tile layer swaps to a style that cannot load (blank map) with no message; show "Needs internet" on those two styles when offline (MI-42).
+  - The style change re-plots markers (marker chrome depends on style): visible flicker; keep markers during tile swap.
+  - First tap vs the saved style on relaunch (`compass_map_style`).
+- Microinteraction: Trigger → Layers button. Rules → choose style, popover closes. Feedback → tile layer crossfade 200 ms, selected chip fill. Loops & modes → remembered.
+- Copy: "Sat" → "Satellite".
+- Dev checklist: font-size scan for 8 px; outside-tap and Escape close; selected state in greyscale.
+- Severity review: keep Medium. Merge with UX-0-04.
+
 ### ☐ UX-B-16 · Info pill: temperature is not in the label, targets are 36 px
 - Fix with: UX-0-05 (cross-cutting)
 - Severity: Medium
@@ -651,6 +2978,26 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: VoiceOver reads the temperature and conditions; hit area ≥ 44 px high.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-66`, `IOS-06`, `DET-77`, `DET-28`, `MI-27`, `TD-16`, `WT-46`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (each session / screen reader never hears the temperature; "—°" is ambiguous / persistent)
+- What the skills add:
+  - State as value (IOS-66): `aria-label` rebuilt on every refresh from the visible text: "Weather, 18 degrees, partly cloudy. Opens forecast"; currency: "Currency, 1 euro is 90 rupees. Opens converter".
+  - Map every state of the pill (MI-27): loading, fresh, stale, no data, offline. "—°" is not a state, it is a missing one; use a skeleton dash with `aria-busy`, then "No weather" after the 5/15/45 s retries fail (`ui_v6.js:804-811`).
+  - Data freshness (DET-77): when the cache is older than 3 h, show a small dot or "3 h ago" in the sheet; do not present stale numbers as live.
+  - Numerals: tabular figures so the pill width does not shift between "9°" and "18°" (TD-16, WT-46).
+  - 44 px hit area by padding, not by growing the pill (IOS-07).
+- Edge cases:
+  - Mirrored from a hidden widget by regex (`ui_v6.js:296-303`): a format change (e.g. "°F", negative temp "-3°") breaks the label; read the numeric from data, not from text.
+  - Fahrenheit users (UXH-79); currency pill shows "Currency" with no rate when API down (A-04/D-16).
+  - Both pills hidden by Settings toggles: no empty pill container left.
+  - Pill sits under the header chip row on a 360 px phone: wrap or truncate rule.
+- Microinteraction: Trigger → tap half-pill. Rules → opens sheet. Feedback → pressed state; value change animates opacity only. Loops & modes → refresh loop (10 min throttle, retries) with visible age (MI-73).
+- Measure: Accessibility and state labelling are non-negotiable; no hypothesis.
+- Dev checklist: VoiceOver read-out of both halves; kill the network and check "No weather"; tabular-nums applied.
+- Severity review: keep Medium. Merge with UX-0-05.
+
 ### ☐ UX-B-17 · Sky overlay: score text and legend are small, red-to-green, and canvas-only
 - Severity: Medium
 - Lens: Accessibility
@@ -661,6 +3008,26 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Add a sequential colour ramp (violet→teal→yellow) or label the legend stops "Poor / Fair / Good / Best" with numbers; raise hourly labels to 11 px `#a3abbb`; make labels focusable via a visually hidden list "Best sky spots" in the sky controls sheet; replace the "Colour layer" toggle with a clear "Labels only" mode or remove it.
 - Acceptance: Legend shows numeric stops; a sky-spot list is reachable by keyboard; toggling Colour layer off leaves labels visible and the toggle off.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-89`, `RUI-86`, `RUI-88`, `UXH-69`, `IOS-52`, `MI-71`, `MI-81`, `DET-16`
+- Heuristic: H1 Visibility of system status / accessibility · Nielsen severity 3 (every sky-overlay user / content on canvas unreachable for screen readers, toggle behaves wrongly / persistent)
+- What the skills add:
+  - Sequential colour (RUI-89): a single-hue or violet-teal-yellow ramp that survives greyscale and colour blindness; avoid red-to-green. Label the legend stops with numbers ("0 poor · 50 fair · 80 best") so the colour is not the only channel (DET-16).
+  - Hourly strip labels 9 px `#64748b` (`map.js:3399`) → 11 px minimum at `--v6-text-2` (IOS-52, UXH-67).
+  - A text route to the same data (UXH-69, IOS-69): a visually hidden "Best sky spots" list in the controls sheet; focusable (RUI-81).
+  - Toggle semantics (MI-81): "Colour layer" must stay where it was set. The code treats colour-off as full turn-off and flips the toggle back (`aap.js:9131-9140`): replace with a segmented "Colours · Labels only" or delete the toggle (SJ-10 deletion pass).
+  - Charts: score labels are single values on a map, so keep them large (≥12 px bold) with a text halo for 4.5:1 on any tile.
+- Edge cases:
+  - Daylight mode: canvas at 28 % opacity makes colours near invisible; labels then need an outline (`style.css:2268`).
+  - 49 labels at radius 150 km at zoom 9: label overlap; thin by priority at low zoom.
+  - Light/Terrain/Satellite base styles change label contrast (canvas text colour is fixed).
+  - Offline: no data → no blobs, no message (UX-D-11).
+- Microinteraction: Trigger → toggle/legend tap. Rules → toggle state persists. Feedback → state change within 100 ms; announce "Labels only". Loops & modes → overlay on is a mode with the bar always visible (exists, good).
+- Measure: We believe users find a good sky spot faster with numeric legend stops and labels. 5-user task "find the best place within 30 km tonight"; time on task drops vs baseline.
+- Dev checklist: greyscale and protanopia screenshot; contrast on legend text; keyboard path to the sky-spot list.
+- Severity review: keep Medium; fold the toggle bug into UX-D-07/08 if they land first (Merge note).
 
 ### ☐ UX-B-18 · Day pins: white on accent is 3.3:1, skipped pins 4.2:1
 - Fix with: UX-0-02 (cross-cutting)
@@ -674,6 +3041,23 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: All pin/label text/background pairs ≥ 4.5:1.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-67`, `IOS-62`, `RUI-23`, `DET-16`, `RUI-66`
+- Heuristic: H8 Aesthetic and minimalist design (legibility) · Nielsen severity 2 (the most-watched pin of the day / contrast 3.3:1 / persistent)
+- What the skills add:
+  - The most important pin has the weakest contrast (white on `#8b7cf6` 3.33:1): darken the fill (`#6d5fd6` measures 4.9:1) rather than lighten the text (RUI-23).
+  - Treat "next" and "now" as hierarchy, not hue (RUI-03): size, halo and label carry priority; colour stays one value.
+  - Skipped and missed text `#8b93a7` on `#2a3142` (4.2:1): raise to `#b4bccd`.
+  - 44 px hit box by padding while the visual stays 26–32 px (IOS-07).
+  - Halo animation on "now" must stay non-looping (RUI-66); the app already freezes under reduced motion (`style.css:2741`).
+- Edge cases:
+  - Range pills ("1–3", "1, 4") have their own colours; check them too.
+  - Light/Satellite tiles behind white-on-violet pins.
+  - Pin numbers ≥10: two-digit width at 26 px.
+- Dev checklist: contrast table for each state × background; Trigger Audit size; test on satellite tiles.
+- Severity review: keep Medium. Merge with UX-0-02.
+
 ### ☐ UX-B-19 · Day bar: the essential line is the lowest-contrast one
 - Fix with: UX-0-01 (cross-cutting)
 - Severity: Medium
@@ -686,6 +3070,23 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: All three lines ≥ 4.5:1; sub line 13 px.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-67`, `RUI-05`, `RUI-06`, `WT-22`, `WT-05`, `IOS-52`, `DET-31`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (every day-mode glance / key info is the faintest / persistent)
+- What the skills add:
+  - Invert the emphasis (RUI-05, RUI-06): the actionable value is "leave by" and walk time; make it the second line at 14 px `--v6-text`, and demote the time range to the third line. Labels de-emphasised, values emphasised.
+  - Vary two levers, not three (WT-22): top line colour + word already encode state; keep the weight constant.
+  - Text size floors: sub line 13 px, side count 12.5 px at `--v6-text-2` (3.85:1 → 7.4:1 per `ux_measurements.md`).
+  - A 56 px bar that is one button needs a visible affordance for what it opens (chevron exists; add "Day plan" label for first use, MI-18).
+- Edge cases:
+  - Walk time from you vs from previous stop: say which ("from you", "from stop 3"); today the same line changes meaning (flow 8.6).
+  - Long stop names (two lines) and 360 px width; 12 h vs 24 h formats (UXH-79).
+  - Day bar replaces the spots pill: no pill means no list route in day mode; the sheet is the list (OK).
+  - Past day: "This day is over" with progress count.
+- Dev checklist: contrast on all three lines; Squint test (WT-23) on the bar; truncation test with 60-char names.
+- Severity review: keep Medium. Merge with UX-0-01.
+
 ### ☐ UX-B-20 · Day legs: "up next" vs "overdue" differ only by hue
 - Severity: Low
 - Lens: Accessibility
@@ -696,6 +3097,21 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: Overdue legs: dash-dot (`8 4 2 4`) and 3 px; add an arrowhead of the leg colour at the destination.
 - Acceptance: In greyscale the overdue leg is distinguishable from "up" legs.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-16`, `UXH-69`, `RUI-75`, `RUI-89`, Apple `color.md › Inclusive color`
+- Heuristic: H1 Visibility of system status · Nielsen severity 1–2 (late-day users / hue-only distinction on legs / persistent)
+- What the skills add:
+  - Pattern plus hue: overdue = dash-dot, 3 px; up = dotted; next = solid; done = grey solid (four distinct shapes, DET-16).
+  - Direction cue: arrowheads exist only on legs longer than 70 px and every third "up" leg; add an arrowhead on every next/overdue leg (RUI-31 depth via shape).
+  - The overdue meaning is already in the pin text ("Was due HH:MM"), so keep the leg change minimal; do not add a legend (SJ-09 explanation is an apology).
+  - Same palette review as UX-B-24: if route and legs both use similar violet/pink, use a neutral for legs.
+- Edge cases:
+  - Greyscale and deuteranopia screenshots; legs under 70 px get no arrow; >50 km curved arcs with labels (kept).
+  - Dashed lines at high zoom look different (dash scale).
+- Dev checklist: greyscale test; low-zoom/high-zoom comparison; legend-free comprehension in a 5-user test.
+- Severity review: keep Low. Nielsen 1–2.
 
 ### ☐ UX-B-21 · Off-screen chips: small, float over the map, and overlap in two sectors
 - Severity: Low
@@ -708,6 +3124,21 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Two groups in the west sector produce two non-overlapping chips; chips don't cover pins away from the edge.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `DET-12`, `TD-64`, `RUI-48`, `DET-31`, `MI-56`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (multi-day trips with far stops / chips overlap the map and each other / persistent)
+- What the skills add:
+  - Edge indicators belong at the edge (DET-12 hint for off-screen content): pin chips to a band 8 px inside the viewport edge, never 85 px inside over pins.
+  - Resolve collisions by stacking along the edge with 8 px gaps; treat sectors −4 and +4 as the same direction (B-20); cap at 3 visible chips + "+2" overflow that opens the day sheet (SJ-10).
+  - 44 px high, 12→13 px text; shortest text "→ 5–7 · 900 km" (UXH-09).
+  - Keep clear of the day bar (bottom 92 px), header chips and rail (top-right at `top:124px`).
+- Edge cases:
+  - 8 sectors; one-handed reach (bottom thumb zone, MI-56); near the north pole or antimeridian bearings; tap target size vs map gestures (a chip near the edge competes with edge pans); fan-out when the FAB is open fades chips (`style.css:2684`).
+- Microinteraction: Trigger → tap chip. Rules → 1 stop: setView z15; group: fitBounds. Feedback → map animates 200–300 ms, chip fades as stops enter view. Loops & modes → chips recompute on `moveend`.
+- Dev checklist: two groups west at 390 px; groups south-east; reduced-motion fly; label contrast.
+- Severity review: keep Low.
+
 ### ☐ UX-B-22 · Motion in the map area ignores Reduce Motion
 - Severity: Medium
 - Lens: Accessibility
@@ -718,6 +3149,25 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: One `@media (prefers-reduced-motion: reduce)` block that disables the listed animations, and a `const REDUCE = matchMedia(...)` that sets `animate:false` / `duration:0` on camera moves; FAB satellites fade only.
 - Acceptance: With Reduce Motion on, compass press does not rotate, no pulses loop, camera moves jump.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-65`, `RUI-66`, `TD-35`, `TD-36`, `MI-60`, `MI-71`, `DET-65`, `IOS-49`
+- Heuristic: H8 / accessibility (motion) · Nielsen severity 3 for users with vestibular sensitivity (infinite loops on the main screen) · 2 overall
+- What the skills add:
+  - Remove infinite loops (RUI-66): compass explore pulse (2.4 s), user-dot offline pulse, proximity ripple (10 s), crosshair pulse. If a state needs an indicator, use a static ring.
+  - Two layers (TD-35, TD-36): one CSS `prefers-reduced-motion` block, plus a `REDUCE` constant in JS for Leaflet (`animate:false`, `duration:0`) so camera moves jump (flyTo `map.js:919` etc.).
+  - Every animation answers "why does it move?" (MI-60, TD-28): the compass spin on every press and the 0.42 s FAB overshoot carry no information; the first can go, the second becomes a fade.
+  - In-app override: Settings "Reduce motion" for phones where the OS setting is off but users still want less (RUI-65).
+  - Easing review: cubic-bezier(0.34,1.56,0.64,1) overshoot (tray-spring-in, FAB) is the only bounce; keep for infrequent only (MI-26).
+- Edge cases:
+  - Under reduced motion, state must still be visible (RUI-65 "do not convey information by animation alone"): "You're here" has a text label already (good).
+  - Sky canvas redraw on every move is not an animation; keep.
+  - `animationend` handlers (tray close uses it, `map.js:2000-2020`): with `animation: none` the event never fires and the card never hides; use a timeout fallback. This is a real functional risk of the fix.
+- Microinteraction: system trigger (OS setting). Rules → disable loops, shorten others to ≤0.01 ms. Feedback → state remains by static styling. Loops & modes → closed loops only.
+- Measure: Accessibility, no experiment. Verify with iOS Settings › Reduce Motion on.
+- Dev checklist: RUI Animation checklist (purpose, reduced motion, GPU-only); test tray open/close under `reduce`; confirm nothing loops.
+- Severity review: keep Medium; merge with UX-0-10 (shared block) but keep the Leaflet JS part here.
 
 ### ☐ UX-B-23 · Haptics only on one map event, via an API iOS does not provide
 - Severity: Low
@@ -730,6 +3180,21 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Android: Star/Done/Recenter each vibrate once; no errors on iOS.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-47`, `MI-65`, `MI-14`, `DET-10`, `DET-61`, `MI-12`
+- Heuristic: H1 Visibility of system status · Nielsen severity 1 (Android only / feedback missing but visual cues exist / not persistent)
+- What the skills add:
+  - Haptics supplement, never carry (MI-14): every haptic event already has a visual one (star flash, pulse). Keep the helper tiny and silent when unsupported.
+  - Vocabulary (DET-61, MI-65): light tick = star/recenter, medium = mark done, double = error (route failed). Do not vibrate on every pin tap (constant haptics are noise).
+  - Respect the system setting: skip when reduced motion is on (MI-65).
+  - iOS gets nothing: do not design around it; a visual "pop" on the star icon is the cross-platform channel (MI-12).
+- Edge cases:
+  - `navigator.vibrate` exists in some browsers but needs a user gesture; autoplay-block errors in console.
+  - Rapid taps: debounce so a double-tap on Star does not buzz four times.
+- Dev checklist: no console error on iOS; Feedback checklist "haptics match system settings".
+- Severity review: lower to Low (already Low; Nielsen 1). Consider deferring behind visual items (SJ-21 force-rank).
+
 ### ☐ UX-B-24 · Pink and violet compete as the brand accent on the map
 - Severity: Low
 - Lens: Visual & craft
@@ -740,6 +3205,21 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Proposal: One accent (violet) for UI; reserve a separate hue (blue/cyan) for routes and a neutral for clusters.
 - Acceptance: Route line and itinerary leg are distinguishable in greyscale and by hue.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-26`, `TD-56`, `TD-59`, `TD-60`, `RUI-01`, `DET-16`, `IOS-59`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (always visible / two accents compete / persistent)
+- What the skills add:
+  - One accent, used sparingly (TD-56, RUI-26): violet for UI; route gets its own non-brand hue (blue/cyan; the route HUD already uses blue, `index.html:1001`, while the line is pink: a third inconsistency); clusters neutral; compass explore state uses violet outline.
+  - Greyscale-first test (RUI-01): the route (4–6 px solid) and the next-leg (4 px solid violet) must differ by width/pattern, not hue alone.
+  - Avoid the purple-to-pink gradient look (TD-59): cluster cube `#ec4899→#8b5cf6` is exactly that; use a flat dark fill with a light ring.
+  - Dark-mode accent (IOS-59 vs RUI-70 conflict): decide by measurement, not by rule; violet `#8b7cf6` already passes 5.3:1 for text on the sheet.
+- Edge cases:
+  - Colour-blind simulation of pink/violet pair; satellite tiles (green/blue) vs cyan route; Light style tiles.
+  - Routes and day legs on at once (route restored on launch + day mode).
+- Dev checklist: palette inventory (grep `#ec4899`, `pink-`); greyscale screenshot; one-accent rule documented in the token file.
+- Severity review: keep Low.
 
 ### ☐ UX-B-25 · Day mode: stepping stops snaps the camera back (UX angle of B-6)
 - Severity: Low
@@ -752,6 +3232,288 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Acceptance: Step to stop 5, close: map centred on stop 5.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-19`, `DET-34`, `MI-61`, `UXH-46`, `IOS-10`, `MI-34`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (each stepping session / the map ends on the wrong place / persistent until corrected)
+- What the skills add:
+  - Persistence rule (MI-34, IOS-10): the "where I last looked" view is session state; stepping updates it. Snapshot after the pan settles (`moveend` once), not at card open.
+  - Interruptible (MI-61): stepping 3→4→5 quickly must not queue three pans; cancel the previous and go to the latest.
+  - Make the pair a segmented control with position text ("4 of 10") as one 44×88 target (see UX-B-08).
+  - B-18 sibling: if all earlier or later stops have no location, disable the button and say why (DET-43): "No earlier stops on the map".
+- Edge cases:
+  - Stepping across a stop >50 km away (fitDay off-screen chip logic) ; stepping while day sheet is open; reduced motion (jump); closing mid-pan.
+- Dev checklist: test 3→4→5→close; rapid 5 taps; compare with the `fitDay` camera.
+- Severity review: keep Low; raise to Medium if usability tests show users step often (day mode is a headline feature).
+
+# Area B — new items, scorecard and merge notes (part 2)
+
+Companion to `out_B.md` (Item enrichments, not repeated here). New items continue at UX-B-26, as announced in its intro. Register IDs written "B-nn" are USER_FLOWS issue-register IDs, not backlog IDs. Code references were checked against `/sessions/laughing-relaxed-tesla/mnt/untitled folder/`; anything that needs a real phone is marked "unverified". The app has no analytics, so Measure lines propose a 5-user test or a local counter.
+
+---
+
+**New items from the skill review (v2)**
+
+### ☐ UX-B-26 · Rename the Tasks "Directions" button to what it does (opens the map card) · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Simplicity
+- Flow: Part B › 5.1 Open (entry from Tasks)  · Register: B-1 (crash, functional), naming is new
+- Evidence: The Tasks spot panel's primary button is labelled "Directions" (`index.html:1631`) but calls `tasksSpotPanelViewOnMap()` (`aap.js:8982-8998`): it closes the panel and the Tasks drawer, switches to the Map tab and opens the spot card after a 300 ms timeout. No route or external map opens. The tray's own "Directions" (`index.html:957`) opens Google Maps, and the FAB sheet "Directions" (`index.html:1165-1168`) draws a route. Three controls, three results, one word. There is also no way back to the Tasks list after the jump.
+- Why: UXH-20 (one term per concept), UXH-83 (a button does what it says), DET-81 (same action, same result), IOS-16 (back text names the previous screen).
+- Proposal: Label "Show on map" with a map-pin icon. After the jump, show a one-time snackbar "Showing on map · Back to tasks" (text action reopens the Tasks drawer on the same row). Keep the word "Directions" only for the route sheet (UX-B-05 renames the other two).
+- Acceptance: grep finds "Directions" on exactly one control; tapping "Show on map" lands on the Map tab with the card open and a "Back to tasks" action for 8 s.
+- Effort: S
+- Skills: `UXH-20`, `UXH-83`, `DET-81`, `IOS-16`, `MI-47`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (each Tasks use / wrong expectation, no data loss / persistent)
+- Edge cases: spot with no coordinates (card opens with "Missing Location", nothing is shown on the map: say "No location saved" on the Tasks button and disable it, DET-43); done spot (card opens with disabled actions, UX-B-14); the 300 ms timeout racing a slow tab switch; VoiceOver focus after the jump (move to the card title).
+- Microinteraction: Trigger → "Show on map" button. Rules → close panel and drawer, switch tab, open card, offer way back. Feedback → tab change plus snackbar. Loops & modes → none.
+- Copy: "Directions" → "Show on map"; snackbar "Showing on map" with action "Back to tasks".
+- Measure: We believe fewer users will expect turn-by-turn directions if the label says "Show on map". Signal: 5-user test, "get to this spot from your hotel using the Tasks list"; pass = 4/5 choose the right button first time (baseline: expect 2/5 to expect a route).
+- Dev checklist: run the Trunk Test on the Tasks panel (UXH-14); error message checklist for the no-location case (DET-62); check focus lands on the card title after the jump.
+- Not covered by: UX-B-05 renames the tray and FAB buttons only and mentions the Tasks button in passing; UX-B-01 is about pin visibility; B-1 is the crash, a functional fix.
+
+### ☐ UX-B-27 · Cluster tap: zoom to the members, or list them when they cannot separate · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part B › 1.4 Markers (cluster)  · Register: B-8 (fan-out overlap), new for the tap result
+- Evidence: A cluster cube tap does `setView(lead, min(zoom + 2, maxZoom))` (`map.js:1573-1578`). It zooms to the cluster's lead point, not to the bounds of its members, and always by two levels. Spots with identical coordinates (e.g. several restaurants in one building, or the city-centre fallback pile, B-9) never separate at any zoom, so repeated taps end at max zoom on the same cube with no result. After the fan-out threshold the pins overlap (UX-B-10). There is no member count in the label beyond the number on the cube.
+- Why: DET-34 (direct manipulation: the map should do the obvious thing), MI-09 (handle repeated triggers and max edge cases), UXH-46 (muddle through), Apple `maps.md › Best practices`: "Cluster overlapping points of interest to improve map legibility."
+- Proposal: On tap, if the members' bounding box is larger than a few metres, `fitBounds(members, {padding:[64,64], maxZoom:17})`. If the box is near zero (coincident) or the map is already at max zoom, open the existing Spots sheet pre-filtered to those members with title "4 spots here" and a "Clear" chip. Give the cube `aria-label="4 spots, double tap to zoom"`.
+- Acceptance: With 5 spots in 2 streets, one tap shows all 5 pins separated; with 3 spots at one coordinate, one tap opens a 3-row list; no tap sequence leaves the user with no response.
+- Effort: M
+- Skills: `DET-34`, `MI-09`, `UXH-46`, `DET-87`, `RUI-81`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (every cluster tap in dense cities / dead end for coincident spots / persistent)
+- Edge cases: cluster across the date line or very large bounds (cap at current zoom + 3); city-centre fallback pile of 20 spots (the list must scroll and show "Approximate" per UX-B-11); filters active (list respects them); cluster inside day mode; rapid double tap (cancel the first animation, MI-61).
+- Microinteraction: Trigger → tap cube. Rules → separable members: fit bounds; not separable: list. Feedback → pressed scale 0.97 within 100 ms (MI-51), camera 250 ms ease-out. Loops & modes → none.
+- Measure: We believe users reach a specific pin faster if a cluster tap fits its members. Signal: 5-user task "find the third café in the dense area", count taps; pass = ≤ 2 taps median (baseline estimate: 3–4).
+- Dev checklist: Trigger Audit rows (state, repeat); test 1 / 2 / 5 coincident spots and 30 spread spots; confirm the list reuses `openSpotsSheet` rather than a second list component.
+- Not covered by: UX-B-10 (pin size, fan-out spacing, colour, labels), which only cross-references this behaviour; B-8 is the fan-out geometry bug.
+
+### ☐ UX-B-28 · The spots-in-view sheet says "N spots" but lists only 150 · *new in v2*
+- Severity: Low
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part B › 4.2 Spots sheet  · Register: B-28
+- Evidence: The title uses `items.length` (`ui_v6.js:351`) while rows come from `items.slice(0, 150)` (`ui_v6.js:356`). A user with 212 spots in view sees "212 spots in view" and 150 rows, with no footer. Rows beyond 150 cannot be picked. The same sheet also hides the pill when the count is 0 (`ui_v6.js:336`), so the empty copy "No spots in this area. Zoom out or change filters." (`ui_v6.js:354`) is only reachable by panning with the sheet open.
+- Why: DET-66 (no silent failures), DET-88 (complete status "150 of 212"), UXH-11 (empty states point to action), MI-40 (zero value wording).
+- Proposal: Title "Showing 150 of 212 spots". Footer row "Zoom in or filter to see the rest" as a non-button hint. Better: render rows in chunks of 50 on scroll (`IntersectionObserver` sentinel) so nothing is capped. Sort nearest-first so the cap, if kept, drops the farthest.
+- Acceptance: With 212 spots in view the title and the list agree, and every spot can be reached either by scrolling or by an explicit hint.
+- Effort: S
+- Skills: `DET-66`, `DET-88`, `UXH-11`, `MI-40`, `MI-44`
+- Heuristic: H1 Visibility of system status · Nielsen severity 1 (rare, only large collections / mild / persistent)
+- Edge cases: exactly 150 and 151 rows (boundary, MI-44); filters active (count text says "match"); a screen-reader user hears the count first, so it must be true; sort order after cap.
+- Microinteraction: Trigger → open sheet. Rules → count equals rows or says "of". Feedback → title text. Loops & modes → none.
+- Copy: "212 spots in view" → "Showing 150 of 212 spots".
+- Measure: Not worth an experiment; fix and check with a 220-spot test profile.
+- Dev checklist: MI-44 boundary tests (0, 1, 149, 150, 151); confirm `pickSpot(i)` indexes the same array after chunked rendering.
+- Not covered by: UX-B-10 mentions the list route only as an alternative to pins; B-28 in the register is functional.
+
+### ☐ UX-B-29 · A route restored at launch has no names, no age, and Clear cannot be undone · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part B › 6.2 Directions sheet, route HUD  · Register: new (B-23 is the camera side)
+- Evidence: `_rteRestoreFromStorage()` redraws the saved geometry on every launch and shows the HUD (`map.js:3824-3846`) with only distance and time (`index.html:1009-1014`); the saved JSON (`map.js:3788`) has no start/end names or timestamp. The × (`sgClearRoute()`, `index.html:1017`) is 24×24 and clears with no undo and no confirmation (UX-B-08 covers the size). A week later the user sees an unexplained pink line across the city.
+- Why: DET-46 (undo over confirmation), DET-77 (date stale information), MI-34 (persistence is a deliberate choice), UXH-17 (acknowledge actions).
+- Proposal: Store `{from, to, savedAt}` names. HUD line 1 "Hotel to Ramen Ichiran", line 2 "6.2 km · 18 min · saved 3 days ago". Auto-expire after 24 h, or ask once: "Keep this route?" as an inline HUD row. Clear shows the Undo snackbar for 8 s (`UX-0-07` model) that restores from the kept JSON.
+- Acceptance: Launch with a 3-day-old route: HUD names both ends and the age; × then Undo returns the line within 8 s; a route older than 24 h is not drawn without a "Restore route" chip.
+- Effort: M
+- Skills: `DET-46`, `DET-77`, `MI-34`, `UXH-38`, `MI-85`, `SJ-45`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (daily if routes are used / confusion plus accidental loss / persistent)
+- Edge cases: saved route whose endpoint spot was deleted (show coordinates name "Dropped pin"); two profiles on one device (store per profile); stale route plus day mode legs on the same map (UX-B-24, UX-B-39); storage quota exceeded for long geometry (the write is already in try/catch, say nothing but keep the route in memory).
+- Microinteraction: Trigger → × on HUD. Rules → clear route, keep JSON for undo until snackbar expires. Feedback → line fades 150 ms, snackbar "Route cleared · Undo". Loops & modes → restored route shows "saved N days ago" and a Keep/Clear choice once.
+- Copy: HUD "--" placeholders → real names; snackbar "Route cleared" with action "Undo".
+- Measure: We believe fewer accidental route losses and fewer "what is this line" moments if the HUD names the route. Signal: local counter of × taps followed by a new route within 10 s (accidental clears); pass = < 10 % of clears (baseline unknown, collect for 2 weeks).
+- Dev checklist: DET-74 layers (undo exists); check clear with the 44 px × from UX-B-08; run the restore path with a corrupt JSON (already guarded at `map.js:3843-3846`).
+- Not covered by: UX-B-08 (size and label of ×), UX-B-06 (status text), UX-B-07 (alternatives), UX-B-30 (mode honesty).
+
+### ☐ UX-B-30 · Do not label a route "on foot" when the server may have returned a car route · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part B › 6.2.1 Route request  · Register: B-11 (functional), the label and mode display are new
+- Evidence: The profile name goes straight into the URL `router.project-osrm.org/route/v1/${profile}/…` (`map.js:3654-3657`). The public demo server is known to serve car data regardless of profile (flows doc B-11; unverified here, needs a live request). The HUD shows distance and duration only (`index.html:1009-1010`), so a walking user is shown driving minutes with no mode text. Foot and car colours differ only by pink shade (UX-B-07).
+- Why: UXH-05 (clarity must serve the user), DET-77 (information that may be outdated or wrong must be qualified), DET-81 (explain behaviour, not mechanism), SJ-46 (status honesty).
+- Proposal: HUD shows a mode icon plus the word: "Walking · about 1 h 20 min". For foot, compute `duration = distance / 1.34 m/s` locally and print it with "about"; keep OSRM geometry only if its duration is within 25 % of that estimate, otherwise say "Route may follow roads for cars" in the HUD sub line. Longer term: a foot-capable router.
+- Acceptance: A 6 km "On foot" request never shows a duration under 60 minutes without "about"; the HUD always names the mode.
+- Effort: S
+- Skills: `UXH-05`, `DET-77`, `DET-81`, `SJ-46`, `UXH-13`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every on-foot route / wrong plan timing / persistent)
+- Edge cases: user switches mode after drawing (redraw and relabel); the restored route (UX-B-29) must remember its mode; three alternatives with different modes of error; duration over 24 h ("1 d 3 h"); distance units (see UX-B-37 for km/mi).
+- Microinteraction: Trigger → "Show route". Rules → request, validate duration, label. Feedback → HUD with mode icon and word. Loops & modes → mode chosen in the sheet and echoed in the HUD.
+- Copy: "18 min" → "Walking · about 1 h 20 min".
+- Measure: We believe walkers plan better if the HUD names the mode and uses a walking estimate. Signal: 5-user test with a known 3 km walk; pass = 5/5 read the right duration range.
+- Dev checklist: compare 10 routes foot vs car against a reference app; error message checklist for the fallback line (DET-62); greyscale screenshot of mode icons.
+- Not covered by: UX-B-07 (drawing and choosing alternatives), UX-B-24 (accent colours), UX-B-05 (names).
+
+### ☐ UX-B-31 · Say so when the map is offline: tiles, weather pill and routes fail silently · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Responsibility
+- Flow: Part B › 1.1 Canvas, 3 Info pill, 6.2 Directions  · Register: B-31 (documented, no UX fix proposed); UX-B-16 covers only the pill label
+- Evidence: The base layer is created without any `tileerror` handler (`map.js:570`; grep for `tileerror` finds none). The loading curtain lifts on `load` or after a 3 s safety timer (`map.js:453`), so offline the user sees grey tiles with pins floating on them. The pill keeps "—°" (`ui_v6.js:296-303`). A route request fails with the raw OSRM/network text (`aap.js:6929-6930`). The only offline cue elsewhere is a coloured dot (UX-A-04).
+- Why: DET-80 (persistent connected/offline badge), MI-42 (offline: say what will happen), MI-39 (graceful degradation), UXH-55 (show every wait and failure), SJ-46 (status honesty).
+- Proposal: Listen for `online/offline` events plus `tileerror` bursts (e.g. 6 failures in 5 s). Show one small amber chip under the chip row: "Offline. Saved spots still work. Map tiles may be missing." (`role=status`, dismissible, returns when state changes). Route sheet button disabled offline with helper text "Routes need a connection". Keep already-viewed tiles via the service worker (cache-first for visited tiles, `sw.js`, subject to the tile providers' terms).
+- Acceptance: Airplane mode on a cold map shows the chip within 4 s; the Show route button is disabled with a reason; going online removes the chip without a reload.
+- Effort: M
+- Skills: `DET-80`, `MI-42`, `MI-39`, `UXH-55`, `SJ-46`, `MI-87`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (travellers are often offline abroad / the whole map looks broken / persistent)
+- Edge cases: captive Wi-Fi (online event true, tiles failing: the burst rule catches it); tiles ok but Open-Meteo failing (pill only); data saver; first launch ever offline (no tiles at all: show the chip plus a plain dark background rather than the curtain); chip overlapping the route HUD at `top:116px` (stack, see UX-B-39).
+- Microinteraction: Trigger → system event. Rules → debounce 2 s, show once per state change. Feedback → chip with icon and text, polite live region. Loops & modes → offline mode ends itself on `online`.
+- Copy: (none) → "Offline. Saved spots still work. Map tiles may be missing."; route error "OSRM error 400…" → "Can't plan a route offline. Try again when you're connected."
+- Measure: We believe fewer "app is broken" reports if the offline chip exists. Signal: 5-user test in airplane mode, "what is wrong with the map?"; pass = 5/5 say "no internet" within 10 s.
+- Dev checklist: MI-44 delay tests (instant, 3 s, 30 s); airplane mode and throttled 2G run; check the chip does not cover the compass or pill (360 px).
+- Not covered by: UX-A-04 (sync dot), UX-B-16 (pill aria-label and missing-data text), UX-F-14 (trip start offline).
+
+### ☐ UX-B-32 · Give the empty map a first-run state with one action · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Purpose
+- Flow: Part B › 1 Canvas, 3 Pills, 4.2 Spots sheet  · Register: new
+- Evidence: With zero saved spots the Spots pill is hidden (`ui_v6.js:336`), nothing is drawn, and the only text is a transient speech bubble when the user presses Fit ("No spots on the map for this city", `map.js:1265`). A new account therefore sees a bare map and a "+" with unlabeled satellites (UX-B-04). The V6 empty copy exists only inside the Spots sheet (`ui_v6.js:354`) which a new user cannot open. grep finds no map-level empty or onboarding message.
+- Why: SJ-40 (first run is the unboxing; empty state is the opening scene), SJ-41 (start inside value), UXH-11 (empty states have an action), RUI-38 (icon, explanation, primary action), MI-18 and MI-30 (first sessions show hints, then stop), DET-84.
+- Proposal: When `travelSpots.length === 0` for the active profile show a compact V6 card above the FAB: "Nothing saved yet" / "Add your first spot, or paste a Google Maps link." with primary "Add a spot". It disappears for good after the first spot (flag in `localStorage`). When spots exist but none are in view, show the pill as "0 spots here · Fit" instead of hiding it.
+- Acceptance: A fresh profile shows the card on the Map tab with one primary button; saving a spot removes it permanently; a profile with spots but an empty viewport shows a recovery action rather than nothing.
+- Effort: S
+- Skills: `SJ-40`, `SJ-41`, `UXH-11`, `RUI-38`, `MI-30`, `DET-84`
+- Heuristic: H10 Help and documentation · Nielsen severity 2 (once per new user / first impression, no help / disappears after first spot)
+- Edge cases: sign-in succeeded but sync not finished (show skeleton instead, never "Nothing saved" while loading: DET-51); city filter chosen with no spots in that city; shared/other profile with no spots; card overlapping the "You're here" pulse and FAB satellites; day 100 user who deletes every spot (card returns, acceptable).
+- Microinteraction: Trigger → first Map render with zero spots. Rules → one card, one action, never repeats after first save. Feedback → card fades in 200 ms. Loops & modes → first-run mode ends at first spot (progressive reduction, MI-74).
+- Copy: (none) → "Nothing saved yet. Add your first spot, or paste a Google Maps link."
+- Measure: We believe more new users save a first spot in session 1 if the empty map offers it. Signal: local counter `firstSpotSaved` plus session start time; pass = 4/5 of 5 testers save a spot within 60 s without help.
+- Dev checklist: State Design Checklist (empty, loading, partial); run the cold walkthrough as a new user (SJ-54); verify no layout shift when spots load.
+- Not covered by: UX-A-02 (permission at launch), UX-E-08 (link intent inside the add flow), UX-B-04 (FAB labels).
+
+### ☐ UX-B-33 · Long spot names are cut off on the card with no way to read them · *new in v2*
+- Severity: Low
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: Part B › 5.2 Front face  · Register: new
+- Evidence: The title element is built with `truncate` (single line, ellipsis) (`map.js:1722-1723`), the saved rows do the same (`style.css:1879`), and the badge shows category and city in uppercase with tracking (`map.js:1715-1719`) with no wrap rule. Spot names from Maps routinely run 40–80 characters ("Restaurante O Velho Eurico - Cozinha Tradicional Portuguesa"). At 360 px the card shows roughly 25 characters. The card has no full-name view and no copy.
+- Why: UXH-47 (puzzling labels), WT-41 (survive overflow at zoom), RUI-49 (truncate with a reveal), DET-84 (progressive disclosure). WT-20 (line height 1.3 for UI text).
+- Proposal: Title wraps to two lines (`-webkit-line-clamp:2`, `overflow-wrap:anywhere`), and a tap on the title toggles the full text. Badge: sentence case, category and city each `max-width:45%` with ellipsis; full strings in `title`/`aria-label`. Add the long name to the card's `aria-label` (it is a dialog, UX-0-08).
+- Acceptance: A 70-character name shows two lines at 360 px and can be expanded; the category/city badge never wraps below the title or overflows the card.
+- Effort: S
+- Skills: `RUI-49`, `UXH-47`, `WT-41`, `WT-20`, `MI-44`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 1 (a minority of spots / cosmetic / persistent)
+- Edge cases: names with no spaces or in CJK/Arabic scripts (`overflow-wrap:anywhere`, RTL title alignment, WT-10); emoji in names; empty name falls back to "Unnamed spot" (`map.js:1708`); 200 % text zoom (UX-0-04); done spots with strikethrough (`map.js:1723` class).
+- Microinteraction: Trigger → tap title. Rules → toggle clamp. Feedback → height change 150 ms, no card jump over the pin (UX-B-01 re-measures height). Loops & modes → none.
+- Measure: Fix and check with five real long names; no experiment.
+- Dev checklist: MI-44 boundary (1, 40, 80, 200 characters); check the card height recalculation for UX-B-01; Il1/O0 check on the title font (WT-54).
+- Not covered by: UX-B-13 (capitalisation and defaults), UX-B-12 (bubble copy).
+
+### ☐ UX-B-34 · Show names on pins when zoomed in, so the map can be read without opening every card · *new in v2*
+- Severity: Medium
+- Lens: Visual & craft
+- Principle: Purpose
+- Flow: Part B › 1.4 Markers  · Register: new
+- Evidence: A normal pin is an icon cube only (`map.js:1656`): category icon, no name; the only way to learn which spot a pin is, is to tap it and open the 300 px card (UX-B-01). A day pin has a text label ("Now · until…", `itin_map_v6.js`) but normal pins never do. At zoom 16–18 in a city with 20 pins the user cannot tell the museum from the café without 20 taps.
+- Why: Apple `maps.md › Best practices` on clear annotations (judgment: labels are what makes a map readable); DET-17 (signifier shows what and where), UXH-22 (recognition over recall), RUI-05 (de-emphasised metadata), DET-87.
+- Proposal: At zoom ≥ 16 draw a 12 px label to the right of each pin (name only, one line, max 18 characters + ellipsis), `--v6-text` with a 2 px dark halo (same technique as the sky score labels, `map.js:3252-3260`). Collision rule: draw labels in priority order (selected, starred, then nearest to the centre) and skip any that overlap an already drawn label or pin. Off below zoom 16. Respect the density: at most 12 labels.
+- Acceptance: At zoom 17 over 8 spread pins, 8 names are readable at ≥ 12 px and none overlap a pin; at zoom 14 there are no labels; panning stays at 60 fps in a 200-spot profile (unverified, needs a mid-range phone).
+- Effort: M
+- Skills: `DET-17`, `UXH-22`, `RUI-05`, `TD-37`, `WT-05`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 2 (every map session in dense areas / slows decisions / persistent)
+- Edge cases: marker rebuild on every `moveend` (B-22) makes label layout expensive: compute labels in the same pass; done pins labelled at 60 % opacity; long names (UX-B-33); satellite style needs a darker halo; sky overlay on (labels hidden, canvas is the content); day mode has its own labels.
+- Microinteraction: Trigger → zoom change. Rules → priority and collision, off at low zoom. Feedback → labels fade in 150 ms after the zoom ends (not during animation). Loops & modes → a "Names" toggle is not added; the zoom threshold is the rule.
+- Measure: We believe users open fewer wrong cards if pins carry names. Signal: 5-user task "tap the pin for the café", count wrong card opens; pass = ≤ 0.5 wrong opens per task (baseline estimate 2).
+- Dev checklist: Performance row (TD-02: 60 fps); contrast of label over each tile style (≥ 4.5:1 with halo); verify no `title` duplication with UX-B-10's accessibility name.
+- Not covered by: UX-B-10 (pin size, hit area, accessible name), UX-B-01 (selection ring), UX-B-17 (sky labels).
+
+### ☐ UX-B-35 · Check the header, rail and FAB against the notch and home indicator in the installed app · *new in v2*
+- Severity: High
+- Lens: Accessibility
+- Principle: Craft
+- Flow: Part B › 1 Canvas layout (header deck, rail, FAB, bottom strip)  · Register: new
+- Evidence: The installed app asks for a translucent status bar (`apple-mobile-web-app-status-bar-style` = `black-translucent`, `index.html:18`) but the viewport meta has no `viewport-fit=cover` (`index.html:5`). The fixed header deck is `top-0 … h-[108px] … pt-4` (`index.html:106`) with no `env(safe-area-inset-top)`; the only top inset in the stylesheet is in trip focus (`style.css:3050`). The rail and legacy HUD column are placed at fixed `top:124px` (`style.css:1752`), the FAB and day bar at fixed bottoms (`bottom:92px`, `style.css:2247`, `2689`). Bottom insets are handled only inside sheets (`style.css:1858`, `1966`, `2454`). Whether the status bar overlaps the search field depends on the device and iOS version: unverified, needs a Dynamic Island iPhone in standalone mode.
+- Why: IOS-02 and IOS-03 (nothing interactive under the notch, Dynamic Island or home indicator), IOS-04 (34 pt bottom inset), IOS-01 (smallest screen first), TD-69 (use `svh`, safe-area margins).
+- Proposal: Add `viewport-fit=cover`; define `--safe-top/--safe-bottom` from `env()` once and add them to the header deck height and padding, the rail and HUD `top`, and the FAB/day bar/legend `bottom` values. Test on a notched iPhone in standalone and in Safari, plus an Android with a gesture bar.
+- Acceptance: On a Dynamic Island iPhone in standalone mode the search field starts below the status bar, no control sits within 34 px of the bottom edge unless it is inside the home-indicator inset, and the FAB is not partly covered by the indicator.
+- Effort: M
+- Skills: `IOS-02`, `IOS-03`, `IOS-04`, `IOS-01`, `TD-69`
+- Heuristic: H4 Consistency and standards · Nielsen severity 3 if confirmed (every launch for notched-iPhone users / controls unreachable or unreadable / persistent); 0 if the device already pads correctly
+- Edge cases: landscape (insets on the sides: UX-B-36); iPad windowed; Android display cutouts; keyboard open (search); the 108 px deck is a fixed height, so adding the inset must push the chips and map controls down by the same amount (the rail at `top:124px` otherwise collides with chips).
+- Microinteraction: not interactive.
+- Measure: Not an experiment: take screenshots on three devices (small iPhone, Dynamic Island iPhone, Android) before and after.
+- Dev checklist: iOS quick diagnostic row 1 (safe areas on every size); verify `env()` values are non-zero via a debug overlay; check that sheets keep their existing inset (no double padding).
+- Not covered by: UX-0-05 and UX-B-08 (target sizes); no existing item inventories safe-area use.
+
+### ☐ UX-B-36 · Landscape: the map UI is built for portrait only · *new in v2*
+- Severity: Medium
+- Lens: Accessibility
+- Principle: Responsibility
+- Flow: Part B › every surface  · Register: new
+- Evidence: `manifest.json` has no `orientation`, so the installed app rotates. The stylesheet has no `orientation` media query and no height-based query (grep `orientation` in `style.css` finds nothing). In a 390 px-high landscape viewport the fixed header deck takes 108 px, the chip row and rail start at `top:124px`, and the spot card is up to `max-height:82vh` (320 px) with a 46 px primary row (`style.css:2446`, `2487`), which leaves a strip of about 70 px of map; sheets use `max-height:88vh` (`style.css:3135`). Rail buttons (5 × 44 + gaps) are taller than the remaining height. Unverified visually; arithmetic from the CSS values.
+- Why: UXH-70 (support portrait and landscape; WCAG 1.3.4), IOS-01 (test all sizes), IOS-02 (side insets), UXH-68 (no loss at 320 px / zoom).
+- Proposal: Decide one of two: (a) lock to portrait in the manifest (`"orientation":"portrait"`), accepting the WCAG 1.3.4 caveat for assistive-device mounts; or (b) add `@media (orientation:landscape) and (max-height:500px)`: header deck collapses to the 44 px search row, chips scroll under it, rail becomes two columns, the spot card becomes a right-side panel 340 px wide (full height, same content), sheets limited to 70 vw and anchored to the right. Prefer (b) for the spot card and sheets only if usage data supports it; start with (a) for the PWA and keep browser rotation.
+- Acceptance: Rotate a 390×844 phone: either the app stays portrait, or every control remains reachable and the spot card leaves ≥ 50 % of the map visible.
+- Effort: M
+- Skills: `UXH-70`, `IOS-01`, `IOS-02`, `UXH-68`, `SJ-61`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (occasional, car-dash or desk-stand use / UI covers the map / persistent in landscape)
+- Edge cases: rotation while a sheet or card is open (reflow, keep scroll position); rotation during a route (re-fit bounds); keyboard open in landscape (search field only); foldables.
+- Microinteraction: Trigger → rotation. Rules → relayout without losing state (MI-34 session persistence). Feedback → none beyond the reflow. Loops & modes → none.
+- Measure: Fix-or-lock decision; a 5-minute rotation test across the six surfaces replaces an experiment.
+- Dev checklist: iPhone SE size landscape (568×320), Pro Max landscape; test every sheet and the card; verify `visualViewport` height is used where `vh` is.
+- Not covered by: UX-B-01 mentions landscape only as a worse case of card height; UX-0 items do not cover orientation.
+
+### ☐ UX-B-37 · One distance formatter, with a space and a unit the user expects · *new in v2*
+- Severity: Low
+- Lens: Conventions
+- Principle: Familiarity
+- Flow: Part B › 5.2 distance chip, 6.2 HUD, 8 day bar  · Register: new
+- Evidence: Distances are formatted in at least six places with three different results: `3.2km` with no space (`aap.js:6319`, `8714`), `3.2 km` (`map.js:3629`, `ui_v6.js:328`, `spots_v6.js:32`), and values over 10 km rounded in some but not others (`itin_map_v6.js:48` uses `toLocaleString`, the others do not). Everything is metric only: no mi/ft option exists (grep for `imperial` in `aap.js/map.js/ui_v6.js` finds none). The same chip can read "3.2km" on the card and "3.2 km" in the Spots sheet for one spot. Temperature is hard-coded °C on the map's weather strip (`map.js:2231`); the weather unit question is handled in UX-D-27.
+- Why: UXH-79 (respect unit conventions: metric vs imperial), UXH-78 (format via locale), UXH-20 (internal consistency), DET-39 (unambiguous formats), WT-46 (tabular figures for aligned numbers).
+- Proposal: A single `fmtDistance(meters, locale)` helper (in `ui_v6.js`, used by map, spots, itinerary and route): default metric; use miles for `en-US`, `en-GB` (road distances) and `my`/`lr`, feet below 0.1 mi; always a thin space; `Intl.NumberFormat` for the digits; add a Settings row "Distance units: Auto / Kilometres / Miles". Keep `font-variant-numeric: tabular-nums` on chips and the HUD.
+- Acceptance: grep finds one distance formatter; the same spot shows the same string in the card, the sheet and the day bar; with unit = miles every distance on the Map tab changes.
+- Effort: S
+- Skills: `UXH-79`, `UXH-78`, `UXH-20`, `DET-39`, `WT-46`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every distance shown, for US/UK users / mild misreading / persistent)
+- Edge cases: rounding boundaries (0.95 km vs 950 m); distance 0 ("here"); Arabic and Hindi digits via `Intl` (decide: keep Latin digits for consistency with the sheet, UXH-78); very long routes (1,240 km thousands separator); route HUD distance and day-bar "~8 min walk" must use the same helper.
+- Microinteraction: not interactive.
+- Copy: "3.2km" → "3.2 km"; "Distance: Auto / Kilometres / Miles" in Settings.
+- Measure: No experiment: a US-locale test profile and a unit test on the helper.
+- Dev checklist: cultural-ux checklist (units, number formats); grep for `' km'` and `km\`` before shipping; check chip widths with "10.5 mi".
+- Not covered by: UX-D-27 (weather temperature units, 12/24 h) and UX-B-30 (route mode); this item owns distances only.
+
+### ☐ UX-B-38 · Recenter with no fix or with location blocked should still move the map and say why · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part B › 2.3 Compass / recenter  · Register: B-3, B-4 (functional); the state design is new
+- Evidence: With no cached fix, the press only starts GPS: no camera move, no lock, no text (`map.js:1090-1102`, success handler does not lock, B-3). If permission is blocked the press raises a modal "Location is blocked" whose only button is "OK" (`map.js:662-668`) and the next press raises it again. The compass keeps its normal look in both cases (UX-B-09 covers the look of following vs off). The user is left on whatever the map showed with nothing to do.
+- Why: DET-76 (error message offers a clear action), IOS-78 and IOS-80 (value without location; manual fallback and "open settings" path), MI-36 (offer a path forward), MI-41 (disable the trigger while processing), DET-43 (disabled controls explain why).
+- Proposal: Blocked state: compass shows a slashed icon (UX-B-09) and the press opens a small sheet instead of an alert: "Location is off for Save2Go" with primary "How to turn it on" (two-line instructions for iOS and Android) and secondary "Use my trip city" (recentres on the trip or last city and keeps it as the centre). No-fix state: after the press show "Finding you…" for up to 15 s, then "Can't find you yet. Showing {city}" while still pending. Stop re-raising the modal on each press after the first (UX-A-01 owns the interruption rule).
+- Acceptance: With permission blocked, pressing the compass never leaves the user without a map move or a next step; with no fix, a status line appears within 100 ms and the map moves to the trip city if nothing arrives in 15 s.
+- Effort: M
+- Skills: `DET-76`, `IOS-78`, `IOS-80`, `MI-36`, `MI-41`, `DET-43`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 3 (every first use and every blocked user / dead end on the signature control / persistent)
+- Edge cases: permission "ask every time" on iOS Safari (prompt appears on press; do not show the sheet behind it); permission revoked while the stream runs; no trip city selected (fall back to last viewed centre, say "your last view"); indoor timeout (B-4) after a fix existed; VoiceOver reads the status line (`aria-live`).
+- Microinteraction: Trigger → compass press. Rules → fix present: snap; no fix: show finding state, timeout 15 s, fallback; blocked: sheet. Feedback → ring spinner, status line, no repeated modal. Loops & modes → three states (following, free, off/blocked), visible by shape (UX-B-09).
+- Copy: "Location is blocked" / "OK" → "Location is off for Save2Go" / "How to turn it on" and "Use my trip city".
+- Measure: We believe users with blocked location keep using the map if recenter offers a city fallback. Signal: local counter of compass presses in blocked state per session and whether a spot is opened afterwards; pass = ≥ 60 % open a spot after the fallback (baseline unknown).
+- Dev checklist: IOS-85 permission test matrix (never asked, allowed, denied, restricted); state design checklist (idle, active, success, error, partial, disabled); no focus theft.
+- Not covered by: UX-A-01 (stop the error dialog interrupting tasks and killing tracking), UX-A-02 (when to ask), UX-B-09 (icon states), UX-B-22 (spin motion).
+
+### ☐ UX-B-39 · Map overlays collide: day bar, sky legend, sky spot HUD, route HUD and legacy column share the same strips · *new in v2*
+- Severity: Medium
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: Part B › 6, 7, 8 (overlay stacking)  · Register: B-25 (visibility on other tabs); stacking is new
+- Evidence: The sky legend pill and the day bar both use `left:76px; right:12px; bottom:92px` (`style.css:2247` and `2689`); the only separation is a rule that lifts the legend to 160 px while day mode is on (`style.css:2688`), and it hides the Spots pill. The sky spot HUD is full width at `bottom:76px; z-index:480` (`index.html:1030`), above both (legend z 460, day bar z 400), and covers them when open. The route HUD sits at `left:12px; top:116px` (`index.html:1000`) while the legacy HUD column is `top:124px; right:64px; max-width:260px` (`style.css:1752`): on a 360 px phone 12 + HUD width (about 200 px, estimate) overlaps the column's 36 px left edge only if the column is wider than 148 px (unverified on a device). Three map modes (route, sky, day) can be active at once with no rule for which one wins and no mode indicator (MI-79: 3 modes means reconsider).
+- Why: MI-78 (make the current mode unmistakable), MI-79 (mode count), MI-77 (mode error), RUI-12 (group spacing), SJ-07 (one primary per screen), DET-69 (avoid modes without indicators).
+- Proposal: Define a single overlay stack in CSS: bottom lane (legend, day bar, sky spot HUD) with `order` and `gap:8px`, only the highest-priority element expanded (sky spot HUD > day bar > legend collapsed to a 28 px strip); top lane (route HUD above the legacy column, or merged into one chip row). Add a compact "active layers" chip row under the search chips: "Day 2 · Sky · Route" each tappable to turn off, so the mode state is visible and reversible in one place.
+- Acceptance: With route + sky + day on at 360×640 no two overlays overlap; every active layer can be turned off from the chip row; opening the sky spot HUD pushes (does not cover) the day bar.
+- Effort: L
+- Skills: `MI-78`, `MI-79`, `MI-77`, `DET-69`, `RUI-12`, `SJ-07`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (users who combine layers, a minority at first / clutter and hidden controls / persistent)
+- Edge cases: FAB open hides the day bar (`style.css:2696`) but not the legend; trip focus hides the header (`style.css:3048`); landscape (UX-B-36); VoiceOver order of overlays; snackbar position over the stack (UX-0-07).
+- Microinteraction: Trigger → turn a layer on. Rules → place it in its lane, collapse lower-priority ones. Feedback → 200 ms slide, chip appears. Loops & modes → three independent layers, shown together, each with its own off control.
+- Measure: We believe users understand what is on their map if active layers are listed. Signal: 5-user test with route + sky + day active: "turn off everything except the route"; pass = 5/5 in under 15 s (baseline: expect 2/5).
+- Dev checklist: Loop and Mode checklist (current mode visible, escape always available); screenshot every combination of the three layers at 360×640; check z-index list is documented in one place.
+- Not covered by: UX-B-17 (sky legend text), UX-B-19 (day bar text), UX-B-24 (colour), UX-B-21 (off-screen chips); the register's B-25 is about tab visibility only.
+
 ### What works in Part B (keep)
 - Single-primary action layout on the card: 46 px "Directions", 46 px secondary, tool row below; sentence-case labels (`style.css:2487-2500`).
 - Star/Done with Undo snackbar rather than confirmation dialogs (`filter_v6.js:107-128`; B doc 5.4): Agency done right.
@@ -761,6 +3523,38 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Off-screen chips with distance and aria-labels; smart fit with capped 50 km group; day mode refuses guessed positions.
 - Rail with 44 px targets and 8 px gaps; Fit button gives reasons when it can't move ("Pick a city first").
 - Sky legend as a bottom bar with Poor→Best, "Daylight now" note.
+
+### Part B scorecard (10 skills)
+
+Scores are estimates from code and docs, not from device testing. Each skill's own scoring method from its digest is used.
+
+| Skill | Score /10 | Failing diagnostic rows (short) | Top fix (item IDs) |
+|---|---|---|---|
+| Apple design (HIG) | Fair (needs work; 2 High, 11 Medium findings) | Unnamed FAB and 24–32 px controls; selected pin hidden behind the card; sky text 8–10 px; reduced motion partly handled; safe areas unverified | UX-B-01, UX-B-03, UX-B-35 |
+| design-everyday-things | 4 | Discoverability (unlabeled radial menu, dead grabber); evaluation (compass states, silent offline); constraints (approximate pins look exact, done spots dimmed without reason). Pass: recovery (undo snackbars), mapping (rail, compass) | UX-B-04, UX-B-09, UX-B-31 |
+| ios-hig-design | 4 | Pass: Dark Mode. Fail: 44 pt targets, Dynamic Type, VoiceOver, native patterns (FAB, no sheet drag); safe areas unverified. Idioms: some credit for sheets and undo | UX-B-35, UX-B-08, UX-B-03 |
+| lean-ux | 3 | No assumptions or hypotheses recorded for map features, no baseline or analytics (rows on hypotheses, metrics, research cadence); a few 5-user tests proposed in this document | New Measure lines (UX-B-27, 32, 34, 39) |
+| microinteractions | 4 | Triggers not discoverable (FAB) and state not shown (compass); no progressive reduction; modes not visible (route, sky, day stack). Pass: simple rules, immediate feedback, "You're here" pulse proportionate | UX-B-03, UX-B-09, UX-B-39 |
+| refactoring-ui | 8 | Fail: grayscale hierarchy (pink vs violet), contrast (white on accent 3.33:1, sub lines 3.85:1). Pass: blur test, white space, labels vs values, spacing, width, shadows | UX-B-18, UX-B-19, UX-B-24 |
+| steve-jobs-design-review | 6 | Slowest moments unreviewed: cold start offline, empty first-run map, no-fix recenter; plywood in 8–9 px text and the dead grabber; no deletion pass on the three "Directions". Pass: one-primary card, undo over confirmation | UX-B-32, UX-B-38, UX-B-05 |
+| top-design | 5.6 (Competent; marketing-weighted, [MKT] rules not applied) | Typography 5 (sub-11 px sizes), Composition 6 (overlay collisions), Motion 6 (no reduced-motion on camera, custom easing partial), Color 6 (two accents), Details 5 (unlabeled controls, no loading/empty states) | UX-B-22, UX-B-39, UX-B-32 |
+| ux-heuristics | 5 | Start 10: minus 2 for unnamed FAB and sub-44 targets (severity 3), minus 2 for contrast and 9 px errors, minus 1 for mixed copy and "Directions" naming, minus 1 for offline and empty states, minus 1 for landscape/pinch | UX-B-03, UX-B-06, UX-B-31 |
+| web-typography | 5 | Body-level map text 12–13 px (min 16 not met in UI chips), sub-11 px labels (8–10 px), no 200 % zoom (pinch disabled, UX-0-03), line length n/a. Pass: single family with weights, system fallback | UX-B-15, UX-B-17, UX-B-06 |
+
+### Part B merge and duplicate notes
+
+- UX-B-05 and UX-B-26: one rename pass for all three "Directions" controls (tray, FAB sheet, Tasks panel). Keep separate in the backlog because the code owners differ (`map.js`, `aap.js`/`index.html`, tasks drawer), but ship together.
+- UX-B-10 and UX-B-27: both touch clusters. Keep separate: B-10 is the visual and accessibility treatment of pins and fan-out, B-27 is the tap result and the list fallback. Do B-27 before B-10 so the fan-out spacing change does not hide the coincident-spots case.
+- UX-B-10 and UX-B-34: pin names add to B-10's accessible name; the visible label (B-34) and the `title`/`aria-label` (B-10) should use the same string helper.
+- UX-B-08 and UX-B-29: B-08 enlarges the route HUD ×; B-29 adds Undo to it. Ship together, otherwise the larger target increases accidental clears.
+- UX-B-07, UX-B-24, UX-B-30: all concern route drawing and colour. Merge B-30's HUD mode label into B-07's HUD redesign (one HUD change), keep B-24 (palette) separate.
+- UX-B-09 and UX-B-38: B-09 owns the compass icon states and live region, B-38 the no-fix and blocked behaviour and the fallback sheet. B-38 depends on B-09's "off" icon.
+- UX-B-16 and UX-B-31: the pill label (B-16) and the global offline chip (B-31) must agree: when offline the pill says "Offline", not "—°".
+- UX-B-35, UX-B-36 and UX-B-08: layout work on the same fixed offsets (`top:124px`, `bottom:92px`); do the inset variables (B-35) first, then landscape (B-36), then enlarge hit areas (B-08).
+- UX-B-37 belongs with UX-D-27 (units and 12/24 h) and UX-0-12 (copy pass); implement one shared formatter module.
+- UX-B-39 absorbs the register's B-25 (HUD visibility on other tabs): fix the visibility bug inside the stack work.
+- UX-B-02 (grabber) and UX-0-06 (shared sheet behaviour): unchanged from `out_B.md`; B-26 here is not the register's B-26 (Escape on the card), which stays under UX-0-06.
+
 
 ---
 
@@ -778,6 +3572,27 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: type "zzzz", Enter: text stays in the field with the message visible. Type "a", Enter: a visible message and the text remains. Successful search still clears the field.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `MI-36`, `DET-59`, `UXH-65`, `DET-42`, `MI-16`, `IOS-26`, Apple `entering-data.md › Best practices`
+- Heuristic: H9 Help users recognize, diagnose, recover from errors · Nielsen severity 3 (every failed header search / the user retypes a sentence on a phone keyboard / persistent: it happens at every miss)
+- What the skills add:
+  - Never erase input on error is a named rule in three skills (DET-59, UXH-65, MI-36). The header field is the only place where a typed 6-word AI query is lost with no draft; treat the field as the draft and clear it only when the result is visible (chip or open sheet).
+  - Show the error next to the source, inline and persistent, not as a 5 s snack (MI-16, MI-38: format errors inline below the field; DET-62: persistent, near the source). The inline line should follow the DET-62 template: what happened + how to fix + alternative ("No spots match “rooftop bar”. Try AI search").
+  - Keep the 2-letter rule as a constraint that prevents, not punishes (DET-41, MI-35): disable the Enter/submit enter-key state until 2 letters are typed (or show the hint as soon as the 1st letter is typed, DET-52 inline feedback <300 ms) instead of failing after Enter.
+  - Return a four-state status (`ok / none / short / busy`) and make `submitSearch()` the single place that decides whether to clear, so C-06, C-07 and C-17 can plug into the same status.
+- Edge cases:
+  - `busy` early return (`filter_v6.js:297`): the user presses Enter a second time while the first AI call runs; today the second Enter clears the header field and the sheet shows the first query (looks like the second was accepted).
+  - Query with only punctuation ("?!") or a single emoji: `_kwRunSearch` filters words under 2 chars, so it returns 0 and shows "No spots match “?!”" — treat as `short`.
+  - IME composition (Japanese/Chinese keyboards): Enter that confirms a composition fires `keydown` with `e.isComposing`; `ui_v6.js:664` does not check it, so confirming a candidate would submit half a query.
+  - Query that exactly matches an existing saved search: should reuse it (it does for keyword, `filter_v6.js:277`) and say "Already saved, turned on".
+  - 360 px phone with the keyboard open: the inline message must sit above the keyboard, not under it.
+- Microinteraction: Trigger → Enter / "search" key in the header field. Rules → status decides: ok clears; none/short keep and select the text; busy ignores the second Enter. Feedback → inline `role=status` line under the field within 100 ms (MI-11), field border to a warning tone. Loops & modes → editing the text clears the message; no mode.
+- Copy: "No spots match “Rooftop Bar”" (snack) → "No spots match “rooftop bar”. Try AI search" (inline, action "Try AI search"); (silent) → "Type at least 2 letters".
+- Measure: We believe fewer abandoned searches happen if users can edit a failed query in place. Signal: local counter of "header search with 0 results" followed within 20 s by another search (reformulation) vs nothing; or 5-user test with 3 scripted failing queries. Pass: 5/5 correct the query without retyping the whole phrase; reformulation rate above 50 % of misses.
+- Dev checklist: Microinteractions State Design Checklist rows "input preserved" and "human-readable errors"; DET error checklist (what, how to fix, no blame, preserves work, alternative); test with the iOS keyboard open at 360×640 and with an IME.
+- Severity review: keep High. Nielsen 3; data-loss class bug on a frequent path.
+
 ### ☐ UX-C-02 · Make the Filters entry point reachable when the chip row overflows
 - Severity: High
 - Lens: Interaction
@@ -789,6 +3604,25 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: with a day, 2 searches and 2 categories on, a 390 px screen still shows Filters + badge without scrolling; the row has a visible fade on the overflow side.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-12`, `TD-70`, `TD-71`, `UXH-29`, `MI-56`, `RUI-53`, Apple `search-fields.md › Scope bars and tokens`
+- Heuristic: H6 Recognition rather than recall (plus H1 for the hidden state) · Nielsen severity 3 (every session with 2+ active filters / blocks the main entry to filters / persistent)
+- What the skills add:
+  - Horizontal scrollers need two signals: an edge fade (TD-70/71) and a partially clipped last chip (DET-12). One of them must always be visible; today there is neither (`style.css:1720-1725`).
+  - Split the row into two zones (UXH-42 discoverability vs minimalism: visible primary, scrolling secondary): pinned zone = Filters + count; scrolling zone = Starred, City, day, saved searches, categories.
+  - Apply the 7±2 limit as grouping, not removal (UXH-29, and the digest caution): the row can hold unbounded saved searches; cap the visible chips at ~5 and collapse the rest into a "+3" chip that opens the sheet.
+  - When a new chip is added off-screen, scroll it into view (`scrollIntoView({inline:'nearest'})`) so the cause of the change is visible (DET-87).
+- Edge cases:
+  - Day chip label "Day 2 · Tue 14 Jul" is about 140 px wide alone; a saved-search chip name up to 22 chars is about 170 px; two of these push Filters off-screen at 360 px.
+  - RTL or larger system text: the pinned button must not overlap the first chip.
+  - A restored session starts with the row scrolled to 0 while the active chip is off to the right.
+  - Landscape: the row is wide enough; the fade must disappear when nothing overflows.
+- Microinteraction: Trigger → Filters chip (always visible), horizontal swipe on the row. Rules → pinned button opens the sheet; swiping the row never moves the pinned one. Feedback → fade mask only on the overflowing side, count badge on the pinned button. Loops & modes → none.
+- Measure: We believe more people will open the full sheet to clear stacked filters if the Filters button is always visible. Signal: first-click test (LUX-30) on a screenshot with 5 active chips, "how would you remove all filters?"; pass: 4/5 first tap on Filters (baseline expected below 2/5).
+- Dev checklist: Trigger Audit "reachable one-handed, found in 5 s"; test with day + 2 searches + 2 categories at 360 and 390 px; confirm 200% text zoom keeps the pinned button.
+- Severity review: keep High. It hides the one control that fixes a stacked-filter state.
+
 ### ☐ UX-C-03 · Chip accessible names drop the visible label and conflict with their state
 - Severity: Medium
 - Lens: Accessibility
@@ -799,6 +3633,25 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: City: name "City: Paris" (or "All cities"), `aria-haspopup="dialog"`, no `aria-pressed`. Filters: "Filters, 3 active". Removable chips: no `aria-pressed`; name "Paris museums, remove filter". Keep visible text inside the accessible name so Voice Control "tap Paris" works.
 - Acceptance: VoiceOver reads "City: Paris, button"; reads "Filters, 3 active"; reads each removable chip once with its action; "Tap Paris" works under Voice Control.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-66`, `UXH-72`, `UXH-75`, `RUI-81`, `MI-52`, `DET-17`, Apple `accessibility.md › Vision`
+- Heuristic: H4 Consistency and standards (accessible name must contain the visible label) · Nielsen severity 3 (daily for VoiceOver / Voice Control users / persistent)
+- What the skills add:
+  - The "label in name" rule is a WCAG 2.5.3 item (UXH-72): an `aria-label` that omits the visible text breaks "Tap Paris". Fix the name, not just the role.
+  - IOS-66 asks for label + value + hint: for the City chip, label "City", value "Paris", hint "opens filters". Today the name is a constant "Choose city" and the state is `aria-pressed` — a toggle role for an action that opens a dialog.
+  - Roles must match behaviour (UXH-75): toggles (Starred, categories) keep `aria-pressed`; openers (City, Filters) get `aria-haspopup="dialog"`; removable chips become plain buttons with the action in the name.
+  - The row is declared `role="toolbar"` (`index.html:122`) but has no arrow-key roving tabindex (RUI-83): either implement it or drop the role so VoiceOver does not announce a toolbar it does not honour.
+- Edge cases:
+  - Count badge: name must be "Filters, 3 active" and update when the count changes (live announce is not needed, the name is read on focus).
+  - Chip with a long saved-search name truncated visually: the full name must be in the accessible name (RUI-49).
+  - When the day chip label contains "·" characters, VoiceOver reads "dot"; use a comma in `aria-label`.
+  - City chip in "All cities" state: name "City: all cities".
+- Microinteraction: Trigger → focus/tap on a chip. Rules → name = visible label + state; role by behaviour. Feedback → VoiceOver speaks the same words the screen shows. Loops & modes → none.
+- Copy: "Choose city" → "City: Paris" / "City: all cities"; "All filters" → "Filters, 3 active"; "Remove Paris museums filter" → "Paris museums, remove filter".
+- Dev checklist: IOS Quick Diagnostic row "VoiceOver completes every task"; Voice Control pass ("tap Starred", "tap Paris", "tap Filters"); axe 0 issues (UXH-76).
+- Severity review: keep Medium. Raise to High only if the team commits to VoiceOver support as a launch gate (Apple severity: label missing = Medium).
 
 ### ☐ UX-C-04 · Chip row targets are 32 px tall and the remove "×" is not its own target
 - Fix with: UX-0-05 (cross-cutting)
@@ -812,6 +3665,23 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: DevTools shows 44 px hit areas for all chips and sheet links with no overlap; no visual change in chip height.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `IOS-07`, `DET-08`, `DET-86`, `MI-46`, `UXH-36`, `IOS-52`
+- Heuristic: H5 Error prevention (slips need large targets) · Nielsen severity 2 (every chip tap / mis-tap is recoverable, small cost / persistent)
+- What the skills add:
+  - The digest rule is "fix small hit areas with min-width/min-height 44 rather than enlarging the glyph" (IOS-07): keep the 32 px pill, add a transparent 44 px target. Overlap is the risk: adjacent pills with 6 px padding on each side collide at an 8 px gap (RUI-11 spacing scale), so use `::before{inset:-6px 0}` (vertical only) and keep horizontal hit areas flush.
+  - Chips are the highest-frequency trigger in the app, so DET-86 ("adequate spacing, undo for accidental actions") applies twice: bigger target and an Undo for an accidental remove (see C-07).
+  - The "×" is decoration inside a whole-chip target. That is acceptable only if tapping the chip body does the same thing and the pressed state is clear (MI-25, MI-51 active scale 0.97 with colour deepening). Add the pressed state; `.v6-chip` has none documented.
+  - The 11 px × glyph (`style.css:1740`) is under the 11 pt minimum for secondary text (IOS-52); raise to 12 px at full opacity.
+- Edge cases:
+  - Sheet-chip rows are 34 px with 8 px gaps: vertical hit areas can overlap on wrapped rows, so extend only to 40 px there (still above the 28 px floor).
+  - Chip row inside the header is 108 px tall (`index.html:106`): a 44 px target must not grow the header.
+  - Fast double-tap on "Starred": toggles twice and ends in the original state; debounce for 150 ms visual or accept (MI-41).
+- Microinteraction: Trigger → tap chip. Rules → whole 44 px area toggles; removable chips remove on tap. Feedback → pressed scale 0.97 within 100 ms, then state change. Loops & modes → none.
+- Dev checklist: DevTools target overlay at 390 px; Trigger Audit "double-tap safe"; measure with a 1-hand thumb test on a 6.7-inch phone (reach to the top header is the weak spot, MI-56).
+- Severity review: keep Medium. Fix with UX-0-05 and do not duplicate the CSS.
+
 ### ☐ UX-C-05 · Header mode hint is invisible to screen readers and is a 11 px accent label
 - Severity: Medium
 - Lens: Accessibility
@@ -822,6 +3692,24 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Give the input `aria-describedby="v6SearchMode"` and remove `aria-hidden` from the mode span (polite live region: `role="status"`). Change the placeholder to "Search spots or ask a question". Raise the hint to 12 px.
 - Acceptance: VoiceOver announces "Ask AI" after the 4th word; a 3-word query announces "Search".
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-75`, `MI-43`, `DET-65`, `IOS-66`, `DET-22`, Apple `generative-ai.md › Transparency`, `search-fields.md`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every query / SR users only / persistent)
+- What the skills add:
+  - The mode label is a status message (UXH-75: status messages need `aria-live`; MI-71: polite for status). Use `role="status"` on the span, but announce only when the mode flips, not on every keystroke (debounce 400 ms) so VoiceOver is not chattering through each letter.
+  - DET-22: the placeholder should say what to search. "Search spots or ask AI" is acceptable but "AI" alone is unexplained for a new user; "Search your spots or ask a question" says what the second mode is (DET-84 teach the model in place).
+  - Display the rule where it is learned: when the field is focused and empty, show the helper "4+ words or a ? asks AI" once (MI-18, MI-74 progressive reduction: show for the first 3 sessions, then stop).
+  - Raise 11 px to 12 px (IOS-52 minimum 11 pt only for captions); keep contrast above 4.5:1 (5.13:1 today).
+- Edge cases:
+  - Mode label sits inside the input on the right: at 360 px, with a 40-char query, the text runs under "Ask AI". Check `padding-right` of the input (`style.css:1683-1690`) so long text is not hidden.
+  - Language: a user typing in another language gets "Ask AI" at 4 tokens even if each is a single CJK character; word-count is a Latin heuristic.
+  - A trailing "?" after one word ("cafe?") flips to AI; the label should flip instantly, which it does, so just announce it.
+- Microinteraction: Trigger → typing. Rules → mode derives from the text; label always reflects what Enter will do. Feedback → label swap (icon + word) within 100 ms; SR announcement after 400 ms idle. Loops & modes → two implicit modes, always visible (MI-78); hint fades after 3 sessions.
+- Copy: placeholder "Search spots or ask AI" → "Search spots or ask a question"; SR text "Ask AI" → "Ask AI. Press search to start".
+- Dev checklist: Microinteractions Quick Diagnostic rows 2 and 8; VoiceOver typing test (mode announced once); text at 200 % zoom.
+- Severity review: keep Medium. Apple/Jobs lens: a hidden mode that sends data to a third party is Medium at least.
 
 ### ☐ UX-C-06 · The 4-word rule silently routes natural phrases to strict keyword search
 - Severity: Medium
@@ -834,6 +3722,25 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: a 3-word 0-result query shows the "Try AI search" action; tapping it opens the AI panel with that query running.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-45`, `MI-77`, `MI-19`, `UXH-62`, `DET-69`, `SJ-10`, Apple `generative-ai.md › Outputs`
+- Heuristic: H3 User control and freedom (mode is chosen by the system) · Nielsen severity 3 (any 2–3 word natural phrase / dead end then retype / persistent)
+- What the skills add:
+  - This is a mode error (DET-69, MI-77): same action, different result depending on a hidden word count. The skill's remedy is to make the mode visible and escapable (MI-78), not to remove the heuristic.
+  - SJ-10 deletion pass: the best subtraction is removing the need to choose. A 0-result keyword search should auto-escalate to AI once ("No exact matches. Searching with AI…") and keep the keyword chip off, rather than asking the user to tap a snack action. Judgment call: escalation sends text to a third party, so only do it after first-use consent (C-13); otherwise offer the action.
+  - Satisficing (UXH-45): users take the first thing they see; the zero-result message must put "Try AI search" first and be one tap.
+  - The 4-word number is arbitrary; log the length distribution of queries that gave 0 results to tune it (LUX-55 baseline before change).
+- Edge cases:
+  - Offline: "Try AI search" must not be offered when `navigator.onLine === false` (use "Try fewer words" instead).
+  - Query with 3 words where one is a typo: keyword fuzzy search tolerates 1 edit for words ≥4 chars (`smart_search.js:1463`), so many typos still match; do not escalate those.
+  - Snack action competes with C-01's inline message: one pattern, not both.
+- Microinteraction: Trigger → Enter in header. Rules → ≥4 words or "?" = AI; 0 keyword results = offer AI; mode label tappable to force the other mode. Feedback → inline message with action; the mode chip toggles. Loops & modes → implicit mode is visible; override is one tap (MI-78).
+- Copy: "No spots match “Quiet Rooftop Bar”" → "No spots match “quiet rooftop bar”. Try AI search".
+- Measure: We believe more 0-result searches will end in a result if users can escalate to AI in one tap. Signal: local counter "keyword zero → AI tapped → AI result > 0". Pass: ≥40 % of zero-result keyword searches continue to AI; 3-word vs 4-word result rate converges.
+- Dev checklist: Mode checklist (loops-modes: necessary, visible, deliberate entry, always-visible escape); test offline; test the action from the inline message after the keyboard closes.
+- Severity review: keep Medium; raise to High if C-01 is not shipped first, because they compound (message lost + text lost).
+
 ### ☐ UX-C-07 · Keyword search succeeds with no confirmation except a new chip
 - Severity: Low
 - Lens: Interaction
@@ -844,6 +3751,24 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Snack "Bakery · 6 spots" with Undo (turn the search off). Use sentence case for the label (see UX-C-14).
 - Acceptance: a successful header search shows a 3-4 s confirmation with the count, and Undo restores the previous filters.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-58`, `MI-69`, `DET-56`, `UXH-12`, `DET-87`, `MI-12`, Apple `feedback.md › Best practices`
+- Heuristic: H1 Visibility of system status · Nielsen severity 1 (UXH-57 anchor: save with no "saved" confirmation = 1; every successful keyword search / low impact / transient)
+- What the skills add:
+  - The success is both a state change and an off-screen effect. DET-87: scroll/highlight what changed. The least noticeable feedback that works is a brief highlight pulse on the new chip plus an `aria-live` count, rather than a toast (MI-12, MI-29). A snack is the medium tier (MI-58: medium = visual + label 1–3 s) and is justified only because an Undo is offered (MI-69: reserve toasts for undoable actions).
+  - Count wording must match the visible result, not the global match count (see new C-29): "Bakery · 6 spots in Paris".
+  - Use sentence case from the user's text (links to C-14), and a 4–5 s window with an Undo button of 44 px (MI-85 says Undo 8 s; the app currently uses 5 s; align once with UX-0-07).
+  - Scroll the chip row so the new chip is visible (links to C-02).
+- Edge cases:
+  - Re-running an existing keyword search reuses its chip (`filter_v6.js:277`): the message should say "Updated “bakery” · 7 spots" rather than "saved".
+  - Success then immediate second search replaces the Undo (E-15 / UX-0-07); queue it.
+  - Search from the Itinerary tab produces no visible effect at all (new C-27).
+- Microinteraction: Trigger → successful header keyword search. Rules → chip added/refreshed, result count computed for current scope. Feedback → chip pulse 200 ms, snack with Undo 5–8 s, live-region text. Loops & modes → none.
+- Copy: (none) → "“Bakery” · 6 spots in Paris" + Undo.
+- Dev checklist: Feedback tier table (tier 2 toast/inline); Feedback Accessibility Checklist (polite live region); test that Undo restores previous active set exactly.
+- Severity review: keep Low (Nielsen 1). Do together with C-17 so the toast carries the "replaced/added" answer.
 
 ### ☐ UX-C-08 · Filter sheet cannot be swiped down and its grabber does nothing
 - Severity: Medium
@@ -856,6 +3781,24 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: swiping the grabber down 120 px closes the sheet; short drag springs back; × hit area measures ≥44 px.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-18`, `IOS-19`, `IOS-44`, `DET-11`, `MI-04`, `UXH-72`, `RUI-67`, Apple `sheets.md › iOS, iPadOS`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every open of the filter sheet / the X and scrim still work / persistent)
+- What the skills add:
+  - Same behaviour as UX-0-06 and UX-B-02; build one sheet-drag controller and give this sheet only its own parameters (medium detent at 55–60 vh for the Itinerary-tab mode, where the sheet has 3 rows). Do not write a second implementation (SJ-22 add-requires-kill).
+  - Start the drag only from the grabber and header strip, or from the body when `scrollTop===0` and the move is downward; otherwise a scroll inside the long Categories list will dismiss the sheet (IOS-44: do not override scrolling).
+  - Animate `transform` only; release uses the existing 0.2 s ease (RUI-67, MI-59: slide 200–400 ms). Respect `prefers-reduced-motion` (RUI-65).
+  - The grabber must not be the only dismiss route (DET-11/MI-06): keep the 44 px close button, overlay tap and Escape.
+- Edge cases:
+  - Keyboard open (AI input focused): drag-dismiss must first blur the input, otherwise the sheet closes while the keyboard stays up.
+  - Drag while an AI call is running: close is allowed; the result must still land in the saved list (it does: `aiSearch` is not tied to the sheet).
+  - The sheet is `aria-modal` (`index.html:1121`), so VoiceOver users cannot swipe; the Escape handler (`filter_v6.js:737`) and close button are their only routes.
+  - A 90 vh sheet on a 568 px tall phone leaves 57 px of map; test the footer stays above the home indicator.
+- Microinteraction: Trigger → drag on grabber/header. Rules → ≥80 px or ≥0.5 px/ms closes, else springs back; body scroll wins when not at top. Feedback → sheet follows finger, overlay fades with it. Loops & modes → none.
+- Dev checklist: Invisible Trigger Checklist (visible alternative, platform gesture, reliable, undoable); run with notes scrolled mid-way and with the keyboard open.
+- Severity review: keep Medium (convention). Fold into UX-0-06.
+
 ### ☐ UX-C-09 · Sheet footer mixes "Done" semantics with "Close" and a disabled-looking Clear all
 - Severity: Low
 - Lens: Conventions
@@ -866,6 +3809,24 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Keep live-apply (good), but rename footer to "See 24 spots" only when N>0; when N=0 change it to "No spots match" disabled with the hint inline. Keep × for dismiss. Raise disabled Clear all by using opacity .55 or removing it entirely when count is 0.
 - Acceptance: with 0 results the primary button communicates "0" and is not a plausible next action; Clear all disabled state keeps ≥3:1 contrast.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-47`, `DET-43`, `DET-20`, `UXH-59`, `RUI-08`, `UXH-67`, Apple `sheets.md › Anatomy`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (every sheet close / cosmetic-to-minor / persistent)
+- What the skills add:
+  - MI-47 says label triggers by outcome. "Show 24 spots" is an outcome verb already; the problem is "Show 0 spots", which promises a result that does not exist. DET-43: a disabled control must say why, inline. Replace the zero state by a disabled button reading "No spots match" and the hint just above it keeps the action ("Clear all").
+  - One primary per view (DET-20, RUI-08): keep "Show N spots" as the single filled button and make "Clear all" a text button (tertiary) rather than a ghost button with 40 % opacity that fails 3:1 (UXH-67).
+  - Cancel-left, primary-right order (UXH-59): "Clear all" left, "Show" right is already right; keep.
+  - Because filters are live, the footer is a "see results" shortcut, not a Done; do not add Cancel (the sheet guidance warns against showing Cancel, Done and Back together).
+- Edge cases:
+  - Itinerary-tab mode: label is "Show N itineraries"; "No itineraries match" at zero.
+  - Count updating while an AI call is running: show "Updating…" instead of a stale number (DET-51).
+  - Long numbers ("Show 1,204 spots") with tabular numerals (WT-46) so the button does not jitter.
+- Microinteraction: Trigger → footer button. Rules → closes the sheet; label reflects live count; disabled at zero. Feedback → label change at once on each filter tap (MI-11). Loops & modes → none.
+- Copy: "Show 0 spots" → "No spots match" (disabled); "Clear all" disabled → hidden when nothing is active.
+- Dev checklist: State Design Checklist (all states defined: 0, 1, many, busy); contrast 3:1 on the disabled ghost (UXH-67); DET Constraint Audit "disabled explains why".
+- Severity review: keep Low.
 
 ### ☐ UX-C-10 · Whole sheet is re-rendered on every tap, losing focus
 - Severity: High
@@ -878,6 +3839,25 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: tabbing to the "Museum" chip and pressing Space keeps focus on it; screen reader announces the new count; opening/closing the sheet moves/returns focus.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-79`, `RUI-80`, `UXH-71`, `MI-43`, `UXH-75`, `DET-65`, Apple `accessibility.md`
+- Heuristic: H4 Consistency and standards (WCAG focus order) with H1 for silent status · Nielsen severity 3 (every keyboard/switch/VoiceOver use of the sheet / blocks completion of multi-filter tasks / persistent)
+- What the skills add:
+  - Full focus contract (RUI-79): focus first element on open (title with `tabindex=-1`), trap Tab, Escape closes, return focus to trigger. The sheet has Escape only.
+  - After `render()` restore focus to the element with the same `data-act`+`data-val`; when that element disappears (e.g. an AI tag after the list is regrouped), move focus to the nearest sibling or the group heading (RUI-80: deleted item → prev/next item).
+  - Prefer minimal DOM updates over `innerHTML` replacement for single-chip toggles: set `aria-pressed`/class on the one button and update counts in place; keeps focus, keeps scroll, avoids flicker, and is cheaper. Full re-render stays for structural changes (view switches).
+  - Status needs a polite live region: one visually hidden `role=status` that says "24 spots" after each change (debounce 300 ms) and receives the AI banner text (MI-71, DET-65). Do not use the snack for it (the snack is for undoable actions).
+- Edge cases:
+  - Scroll position of `#v6FBody`: restoring innerHTML resets inner scroll on some WebKit builds when content height changes; save and restore `scrollTop`.
+  - Rename input in the Saved view: a re-render while typing (a background AI result landing) would wipe the half-typed name; `keepVal` only protects `#v6FInput`.
+  - Switch Control scanning order after each tap restarts from the top; this is what the item fixes.
+  - Background AI result arrives while the user is toggling a category: `render()` fires from `aiSearch`; focus restoration must handle it too.
+- Microinteraction: Trigger → toggle chip/switch. Rules → state changes in place, focus stays, count announced once. Feedback → visual state ≤100 ms; SR "Museum, on, 24 spots". Loops & modes → none.
+- Measure: Accessibility/standards item; no experiment (LUX-70). Day-1 check: keyboard-only walk-through of the five main filter tasks.
+- Dev checklist: RUI accessibility testing checklist (keyboard only, screen reader, focus visible); axe 0 issues; verify with an external keyboard on iPad Safari that Tab never leaves the sheet.
+- Severity review: keep High (Nielsen 3).
+
 ### ☐ UX-C-11 · Switches are `aria-pressed` buttons, 44×26 px, and only colour/knob-position differ
 - Severity: Low
 - Lens: Accessibility
@@ -888,6 +3868,23 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Add `role="switch"` + `aria-checked`; make the whole `.v6-row` the hit target (≥44 px tall); the label text is already in the row. Optionally add a tiny check mark inside the on knob.
 - Acceptance: VoiceOver says "Starred only, switch, on"; tapping anywhere on the row toggles it.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-81`, `DET-16`, `DET-08`, `UXH-75`, `IOS-69`, Apple `toggles.md › Best practices`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (two rows, used often / mislabelled role, hit area unclear / persistent)
+- What the skills add:
+  - MI-81 gives the full switch spec: `role="switch"` + `aria-checked`, Space toggles, 44×44 target, animate at once (150–200 ms), debounce network not visuals. All of it is implementable in the existing row.
+  - Make the entire `.v6-row` the control, not the 44×26 knob (DET-08). Put the label in the same element so the accessible name is the visible label (UXH-72).
+  - State must not rest on colour alone (DET-16, IOS-69): the 3:1 border for the off track and an on-state check mark inside the knob satisfy it.
+  - "Hide done spots" is a double-negative style setting: when the switch is ON it hides. Consider a positive label "Show done spots" (MI-23 simplify rules; UXH-18 plain words), see new C-28.
+- Edge cases:
+  - Rapid toggling: each toggle triggers `refreshData()` and a full render; debounce by state not by visuals.
+  - "Starred only" on the Itinerary tab has a different subtitle ("Starred itineraries") but the same switch; the label must change in the accessible name too.
+  - Switch moves under a finger during an AI re-render (C-10) — fix first.
+- Microinteraction: Trigger → tap the row. Rules → toggle applies live; count updates. Feedback → knob slide 150 ms, row text unchanged, SR "on/off". Loops & modes → none.
+- Dev checklist: Trigger Audit rows 1–3; VoiceOver reads "Starred only, switch, on"; 44 px row height measured.
+- Severity review: keep Low; raise to Medium only if "Hide done" is kept as is (C-28 makes it Medium).
 
 ### ☐ UX-C-12 · AI / Keyword segmented control uses `role=tab` and mixes icon with text
 - Severity: Low
@@ -900,8 +3897,25 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: arrow keys switch modes; VoiceOver reads "AI search, radio button, 1 of 2, selected".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-83`, `UXH-75`, `MI-19`, `MI-79`, `IOS-66`, `DET-69`, Apple `segmented-controls.md › Best practices`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (every AI/keyword switch / small friction / persistent)
+- What the skills add:
+  - A two-option mode control is a mode switch (MI-77): ideal count is one or two modes (MI-79), so it is acceptable, but the current mode must be unmistakable (MI-78). The mode persisted in `v6_search_mode` (`filter_v6.js:423`) is invisible when the sheet opens from the Filters chip. Show the mode in the field placeholder and icon, not only in the segment.
+  - RUI-83: roving tabindex and arrow keys for a group; `role=radiogroup` fits better than `tablist` because there is no panel (UXH-75).
+  - The 30 ms forced focus to the input (`filter_v6.js:702`) is the opposite of the "no unexpected changes" rule (RUI-84, UXH-73): on a mode switch keep focus on the control; focus the input only when the user taps the input.
+  - Make the persisted choice reversible at the point of use: the header's implicit rule (C-06) and the sheet's explicit mode disagree. Say so in the header mode label when mode is overridden.
+- Edge cases:
+  - Mode switch while an AI call is running: results of the AI search should stay accessible after switching to Keyword (they live in Saved searches).
+  - Keyword mode while offline works; AI mode offline should show a banner on switch, not on first submit (see C-30).
+  - Mode persisted from a previous session surprises users when the header sends everything to AI.
+- Microinteraction: Trigger → tap/arrow on segment. Rules → one selected; persists. Feedback → selected pill slides 150 ms ease-in-out; placeholder and hint text swap immediately. Loops & modes → 2 modes, visible.
+- Dev checklist: Loop and Mode Checklist rows (visible, deliberate entry, ≤3); VoiceOver "AI search, radio, 1 of 2, selected".
+- Severity review: keep Low.
+
 ### ☐ UX-C-13 · AI panel gives no hint of what is sent where, and no examples beyond one placeholder
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Responsibility
 - Flow: Part C › 3.1, 6. AI search engine states  · Register: C-21
@@ -910,6 +3924,26 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Add one-line first-use note under the input: "AI search sends your text to an online service. Keyword search stays on this device." Add 3 tappable example prompts (e.g. "Cheap lunch near the river", "Rainy-day museums", "Sunset viewpoints") shown while the field is empty. Optional: tiny "AI" badge on AI-generated saved searches (already has wand icon — keep).
 - Acceptance: first AI search shows the disclosure (dismissible, remembered); tapping an example fills and submits it.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-05`, `UXH-62`, `UXH-26`, `MI-18`, `MI-74`, `DET-84`, `IOS-83`, Apple `generative-ai.md › Transparency`, `generative-ai.md › Privacy`
+- Heuristic: H10 Help and documentation (with H6 for examples) · Nielsen severity 3 for the disclosure (every first AI search / privacy expectation / persistent), 2 for examples
+- What the skills add:
+  - UXH-05 and the privacy skill rules say plain language must not hide unfavourable terms. State both recipients in one sentence: "AI search sends your words to a spell-checker (LanguageTool) and to our AI service (Gemini)". Brevity is allowed (UXH-13) but not omission.
+  - Disclose once, then step back (MI-18, MI-74): show the note on the first three AI searches, then replace it by an "i" in the sheet footer so the disclosure can always be found (MI-75 way back). Store the counter in `localStorage` like `v6_search_mode`.
+  - Examples teach the model (DET-84, UXH-62 placeholder examples): three tappable prompts drawn from the user's own data (top city, top category) so they return results on the first try; a static "Cheap lunch near the river" may return 0 for a user whose spots are in Tokyo.
+  - Make the keyword alternative visible at the same place: "Keyword search stays on this device" is both honesty and a path (UXH-82 privacy-respecting default).
+- Edge cases:
+  - Spot notes may contain private information; the query might too ("my hotel near ..."); the note should say only the typed text is sent, not the saved spots (verify: `smart_search.js:720-726` posts only `input`).
+  - User declines: keep the keyword path one tap away; do not gate keyword search.
+  - Returning user who cleared storage sees the note again; acceptable.
+  - Layout: the note must not push the input below the keyboard on 360×640.
+- Microinteraction: Trigger → first open of AI mode. Rules → disclosure and examples shown until 3 AI searches or an explicit dismiss; examples only while the field is empty. Feedback → tapping an example fills and submits (single action). Loops & modes → progressive reduction by count (MI-74).
+- Copy: (none) → "AI search sends your words to an online service. Keyword search stays on this device." Examples: "Quiet cafe in {topCity}", "Rainy-day {topCategory}", "Sunset viewpoints".
+- Measure: We believe more first-time users will complete an AI search if they see examples drawn from their own spots. Signal: share of first AI sessions that contain a tapped example and reach a result; 5-user think-aloud on first AI search. Pass: 4/5 reach a non-empty result within 30 s without help.
+- Dev checklist: IOS Permission/pre-permission pattern (value first, then data handling); copy read aloud (SJ-51); verify via DevTools which hosts receive text.
+- Severity review: raise Medium to High for the disclosure part: third-party transmission without notice (Nielsen 3; the skill treats data transparency as non-negotiable, LUX-70).
 
 ### ☐ UX-C-14 · Saved-search names are forced to Title Case, against the sentence-case house style
 - Severity: Low
@@ -922,6 +3956,23 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: query "rooftop bar" gives chip "Rooftop bar"; a 40-char query ends with "…".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `UXH-18`, `TD-50`, `RUI-49`, `SJ-51`, Apple `writing.md › Best practices`
+- Heuristic: H4 Consistency and standards (house style) · Nielsen severity 1 (every keyword search / cosmetic / persistent)
+- What the skills add:
+  - Same object, same words (UXH-20): the chip shows a transformed copy of what the user typed. Keep the user's own wording; transformation makes the chip harder to recognise as "my search" (UXH-62 recognition).
+  - RUI-49: never truncate search results or error messages, and truncate chip labels at a word boundary with an ellipsis; the full query goes in `aria-label` and in the saved-search edit view (which already shows `“query”`, `filter_v6.js:594`).
+  - Micro-typography (TD-50): use curly quotes consistently in messages (they are used) and an ellipsis character, not three dots, in truncated names.
+  - The 40-char rename limit (`filter_v6.js:593`) and 22-char auto label are two different limits; use one (RUI-11 scale: 24 chars on chips).
+- Edge cases:
+  - Acronyms and proper nouns ("Louvre", "MoMA", "NYC"): forcing lowercase after the first letter breaks "MoMA" → "Moma". Preserve the user's case after the first character.
+  - Non-Latin queries: `charAt(0).toUpperCase()` is harmless but `slice(0,22)` may split surrogate pairs (emoji): use `Array.from`.
+  - Two searches that differ only by case collapse to one saved search (by `_kwNorm`) but show the last label.
+- Copy: "Rooftop Bar" → "Rooftop bar"; "No spots match “Rooftop Bar”" → "No spots match “rooftop bar”".
+- Dev checklist: copy pass against UX-0-12; string table `Save2Go_UI_Strings.xlsx` updated; test with "MoMA", an emoji and a 40-char query.
+- Severity review: keep Low.
+
 ### ☐ UX-C-15 · AI status messages: one banner doing four jobs, low-contrast helper text, no retry
 - Severity: Medium
 - Lens: Content & writing
@@ -932,6 +3983,27 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Add a text button in the banner for each warn state: error → "Try again" (re-run same query), local → "Retry AI", zero → "Switch to keyword" and "Clear search". Set hint and sub-line text to `--v6-text-2` (7.4:1). Add `role="status"` (see UX-C-10). Under `prefers-reduced-motion` stop the dot pulse.
 - Acceptance: kill the network, run an AI search: banner offers "Retry AI"; tapping re-runs it. Hint text measures ≥4.5:1.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-62`, `DET-76`, `MI-39`, `MI-38`, `UXH-25`, `SJ-44`, `DET-65`, Apple `generative-ai.md › Outputs`, `writing.md › Best practices`
+- Heuristic: H9 Help users recognize, diagnose, recover from errors · Nielsen severity 3 (every AI failure or fallback / dead end on the app's flagship feature / persistent)
+- What the skills add:
+  - Use the DET-62 template for each state: what happened + (why) + how to fix + alternative. The existing "Search failed. Check your connection and try again." has two parts but no button; DET-76 requires the retry to be one tap without re-entering data.
+  - Separate the four jobs. MI-68 layers feedback: status (busy), result (ok), warning (fallback), error (failed). Give each a distinct icon, not only a dot colour (DET-16, UXH-69): spinner/progress for busy, check for done, info for fallback, triangle for error.
+  - Honest progress (MI-15, MI-28): the spell-check + P1 + P2 pipeline has natural steps; label only what is true ("Quick matches shown · AI is refining…" is honest). No fake percentage. Show elapsed after ~8 s and offer Cancel (DET-51: 1–10 s spinner; MI-63).
+  - Make fallbacks name the loss: "AI is unavailable · showing quick matches" is good (SJ-46 status honesty) — add a "Retry AI" action and keep the quick matches usable.
+  - Stop the pulse under reduced motion: `v6Pulse` is used at `style.css:2558` with no reduce override at that rule (RUI-65, TD-35); see also UX-0-10.
+- Edge cases:
+  - No timeout/abort anywhere in `smart_search.js` (no AbortController or timeout found): a stalled `fetch` leaves state `spell`/`p1` indefinitely. See new C-30.
+  - `checkAiZero` silently deletes the new saved search on zero results (`filter_v6.js:350-353`); the banner says "No spots match that" but not that nothing was saved; add "Not saved".
+  - Error message in the sheet is far from the header input where the user typed; keep the query text visible in the banner ("for “quiet garden near the river”").
+  - VoiceOver: the banner changes while focus is on the input; needs `role=status` (C-10).
+- Microinteraction: Trigger → submit AI query. Rules → spell → P1 → P2; any failure drops to the best available result with a visible reason. Feedback → state line with icon, action button for warn/error, `aria-live`. Loops & modes → idle → active → partial → success/error/disabled (MI-32), each with allowed actions.
+- Copy: "Search failed. Check your connection and try again." → "Couldn't reach AI search. Check your connection. [Try again]"; "No spots match that. Try fewer or different words." → "No spots match “…”. Try fewer words, or keyword search. [Keyword search]".
+- Measure: We believe more failed AI searches will be recovered if the banner offers a one-tap retry or keyword fallback. Signal: local counter of banner shown vs action tapped; pass: ≥50 % of error banners lead to a retry or fallback within 15 s.
+- Dev checklist: DET Error message checklist (what, how, no blame, preserve work, alternative path); MI Feedback Accessibility Checklist; throttle to Slow 3G and Offline in DevTools and capture every banner state.
+- Severity review: keep Medium; raise to High if C-30 (no timeout) is confirmed on a phone.
 
 ### ☐ UX-C-16 · AI result tags: state expressed by dashed border and a "+ " prefix; counts at 12 px grey
 - Severity: Low
@@ -944,6 +4016,23 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: on/off/zero are distinguishable in greyscale; count text ≥4.5:1.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-16`, `MI-52`, `UXH-69`, `IOS-69`, `UXH-67`, `RUI-75`, Apple `toggles.md › Best practices`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every AI result / ambiguity between off and unavailable / persistent)
+- What the skills add:
+  - State must be coded with shape/icon in addition to colour (DET-16, UXH-69). Selected = check icon + filled; off = outline with "+"; zero = disabled, no "+" and no tap.
+  - Three states, three treatments (MI-52: Selected/On, Disabled, Focus distinct): `is-dim` is used for both off and zero (`filter_v6.js:515, 541`), so a user cannot tell "I can turn this on" from "nothing here". Disabled should also carry `aria-disabled`.
+  - 3:1 for the border/indicator of components (UXH-67): dashed 1 px grey likely fails 3:1; use a solid border at `--v6-line-strong` for off.
+  - The hint "Tap a tag to include or leave it out" fixes a mental model (UXH-62) but is below 4.5:1 (C-24); make it the first-use line.
+- Edge cases:
+  - Many tags (20+) from the AI: use groups (Best matches, Related, Suggestions already exist) and collapse Suggestions by default if >8 tags (UXH-29).
+  - Tag text long ("art deco architecture walks"): chip wraps inside 366 px; allow 2 lines, never truncate (RUI-49).
+  - Last-tag guard fires a snack ("Keep at least one tag on…") — better as the last chip disabled with an inline note, a constraint rather than a punishment (DET-40, MI-35).
+- Microinteraction: Trigger → tap tag. Rules → toggles inclusion; at least one stays on. Feedback → check icon appears + count recomputes within 100 ms. Loops & modes → none.
+- Dev checklist: greyscale screenshot test (blur/grayscale rows of the Refactoring-UI diagnostic); contrast of off-border 3:1; check the two `is-dim` call sites split.
+- Severity review: keep Low.
+
 ### ☐ UX-C-17 · New search widens results instead of replacing them, with no visible cue in the header
 - Severity: Medium
 - Lens: Interaction
@@ -954,6 +4043,25 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Default new search = replace (previous searches stay saved, but switched off). In the header snack from UX-C-07 add "Added to 2 other searches" only when the user explicitly picks "Add". Show "any of N" next to the Filters count.
 - Acceptance: searching "cafe" after "museum" shows only cafes; Saved searches still lists both, with "museum" off.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `MI-23`, `MI-07`, `UXH-45`, `UXH-18`, `DET-81`, `DET-78`, `SJ-30`, Apple `search-fields.md › Scope bars and tokens`
+- Heuristic: H2 Match between system and the real world · Nielsen severity 3 (every second search / the result contradicts the user's expectation / persistent via saved set)
+- What the skills add:
+  - Same action should produce the same result as the user expects (DET-81, MI-07 match mental models): a new search replacing the old one is the platform convention; additive filtering (OR) is the exception and must be chosen, not default. The skill's conflict note: efficiency vs prevention is solved by undo, not by a hidden rule.
+  - Decide with the heuristic-conflict framework (UXH-87/UXH-42): frequent low-stakes action → favour efficiency (replace by default); advanced need ("combine searches") → progressive disclosure: a "+ Add to current" toggle in the Saved searches row or a long-press.
+  - Current state and target together (DET-78): chip row should say "any of 3" and the header badge shows the combination operator; if replace is the default, the chip row shows just one search chip.
+  - Keep OR semantics for the explicit "combine" case. Which result users expect from "cafe" after "museum" is the riskiest assumption here (LUX-04: high risk, high uncertainty), so test it with 5 users before building both modes.
+- Edge cases:
+  - Existing users have several saved searches switched on: on update, do not silently turn them off; show a one-time note "New searches now replace the active one" (MI-18).
+  - Category + search: categories AND with searches, searches OR with each other (`smart_search.js:867, 935`); document in the hint.
+  - Undo of a replace must restore the previously active set (needs a snapshot like `snapshot()`/`restore()` in `filter_v6.js:215-231`).
+- Microinteraction: Trigger → submit a search. Rules → default replace: new search on, others off (kept in Saved); "Add" is explicit. Feedback → toast "Showing “cafe” · 6 spots. Museum turned off. [Undo]". Loops & modes → 2 modes (replace / combine), combine only on request.
+- Copy: "Showing spots that match any of the 3 searches." → "Showing spots that match any of 3 searches." (sentence kept); toast "Museum turned off".
+- Measure: We believe users will find what they want faster if a new search replaces the previous one. Signal: 5-user task "find cafes, then find museums": count taps and ask what they expected on screen. Pass: 5/5 expect replace; ≥4/5 finish without opening the sheet to turn a search off.
+- Dev checklist: Heuristic conflict decision doc (conflict, context, decision, mitigation, validation); test the saved-search toggle after replace; run the Undo path.
+- Severity review: keep Medium; raise to High only if the 5-user test shows wrong expectations (Nielsen 3 candidate).
 
 ### ☐ UX-C-18 · Destructive actions in the sheet are inconsistent: three paths without Undo
 - Severity: Medium
@@ -966,6 +4074,23 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: every filter-clearing action offers Undo within 8 s; a second action does not remove the first Undo.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-46`, `DET-45`, `UXH-19`, `UXH-89`, `IOS-42`, `MI-85`, `SJ-16`, Apple `feedback.md › Best practices`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (occasional destructive taps / recoverable by re-selecting / transient)
+- What the skills add:
+  - The rule set is clear: confirm only when irreversible (DET-45, IOS-42); prefer undo for everything recoverable (DET-46, SJ-16). "Delete all saved searches" is not irreversible: AI results are cached (dialog says so), so it can take Undo and lose the confirm. Fewer interruptions for the same safety.
+  - Use one snackbar model with a queue of at least 2, 8 s for Undo (MI-85, MI-84 max 3 visible) rather than patching four call sites; this is UX-0-07's job, here list only which filter actions must call it.
+  - City change that drops categories: the Undo should restore both city and categories (`snapshot()` exists, `filter_v6.js:215`); today the snack for "categories reset" has no action.
+  - Do not let the confirm dialog's "Delete all" be the default focus (DET-70, IOS-41 destructive and cancel positions): focus Cancel.
+- Edge cases:
+  - Undo after the sheet is closed and the Saved view changed: toast outlives the view; undo must still work (MI-88: accept Undo within the window).
+  - Offline: saved searches live in localStorage, so undo is local and safe.
+  - Two quick clears: only the last snapshot restorable today; queue snapshots.
+- Microinteraction: Trigger → Clear (categories), city change, delete all. Rules → apply at once, snapshot, Undo 8 s. Feedback → snack with action, polite live region. Loops & modes → none.
+- Dev checklist: Swiss-cheese layers (constraint, feedback, undo); Undo available for the full display (MI-84); VoiceOver announces the snack text.
+- Severity review: keep Medium. Tie to UX-0-07.
+
 ### ☐ UX-C-19 · "Clear all (N)" count disagrees with the header badge
 - Severity: Low
 - Lens: Content & writing
@@ -977,8 +4102,26 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: both counts always equal; badge text ≥4.5:1.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `DET-81`, `MI-40`, `UXH-67`, `DET-16`, `WT-46`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (anyone with Starred only or Hide-done off / contradictory numbers / persistent)
+- What the skills add:
+  - One number, one source of truth (DET-79, DET-81): extract `activeFilterCount()` as a shared function; the chip row currently computes its own `total` (`ui_v6.js:255`) that omits Starred and Hide-done, while the sheet counts them (`filter_v6.js:233-241`).
+  - The count must include every state that changes the result set; otherwise the user thinks "no filters" while the list is shorter. This links to the invisible default "Hide done spots" (C-28).
+  - Zero reads as absence, not "(0)" (MI-40): keep label "Filters" with no badge at zero.
+  - Badge contrast 4.5:1 (UXH-67) and tabular numerals so "9" to "10" does not shift the chip (WT-46).
+- Edge cases:
+  - Itinerary tab: the sheet's count excludes categories/searches; the chip row's `total` also ignores them when `spotsTab` is false; check both give the same number there.
+  - Day filter counts as 1 although it pauses categories; the "paused" categories are still counted in the sheet? (`G.cats().length` is added only when not on the Itinerary tab but still when a day is active): decide and apply to both.
+  - Badge on the pinned button (C-02).
+- Microinteraction: Trigger → any filter change. Rules → count recomputed from one function. Feedback → badge text updates with tick (opacity) at ≤100 ms. Loops & modes → none.
+- Copy: "Clear all (1)" with badge showing nothing → both "1".
+- Dev checklist: Unit check: for each combination of (city, cat, day, search, starred, hide-done) the two counts are equal; contrast 4.5:1; update with UX-0-02.
+- Severity review: keep Low.
+
 ### ☐ UX-C-20 · Saved Spots / sheet empty states give no way forward in the sheet itself
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Purpose
 - Flow: Part C › 3 (Empty hint), 3.7 Categories, 5 Effects  · Register: C-17, C-20
@@ -987,6 +4130,27 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Empty hint becomes a row: "No spots match these filters" + "Clear all" text button (and name the likely culprit, e.g. "Hide done is on"). Saved searches empty: "Search above and your results are saved here." On the map with 0 results, show a bottom pill "No spots match · Clear filters".
 - Acceptance: with 0 results the map shows a pill with Clear filters (one tap resets, with Undo); the sheet hint contains a Clear action.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-11`, `MI-40`, `RUI-38`, `SJ-40`, `SJ-31`, `DET-84`, `TD-48`, Apple `writing.md › Best practices`
+- Heuristic: H9 Help users recognize, diagnose, recover from errors (empty state as an error state) · Nielsen severity 3 on the Map (0 results map blank with no message: every zero-result filter / user thinks the app is broken / persistent), 2 in the sheet
+- What the skills add:
+  - An empty state is an opening scene, not a dead end (SJ-40, RUI-38: illustration/icon, explanation, primary action). Review the weakest moment first (SJ-31): the Map tab with 0 results.
+  - Name the cause, not only "nothing matches": the app knows which filters are on. "No spots match: Museum + Starred + Hide done." with each as a removable token (UXH-62 recognition; DET-42 expectation-style message).
+  - Zero in the Spots list already has "Clear filters" with Undo (`spots_v6.js:215-223`): reuse the same component on the Map as a bottom pill so both tabs speak the same language (UXH-20).
+  - Saved searches empty: teach the model (DET-84): "Searches you run are saved here so you can switch them on again".
+  - "+N more" for a lone 1–2 spot category is noise (UXH-24 earn its place): merge with C-16's collapse rule.
+- Edge cases:
+  - First run: a new user with 0 spots has an empty map and empty filters; empty state copy must differ ("Add your first spot") from "filters hide everything".
+  - Filter result is 0 only because Hide done is on and all spots are done: say "All your spots are done. Show done spots".
+  - Offline with cached spots: unaffected; pill must not rely on network.
+  - Map pill overlaps the spots pill or bottom tabs (92 px bottom reserved zone in area B).
+- Microinteraction: Trigger → result set becomes empty. Rules → pill appears only at 0; tap resets with Undo; disappears when any result returns. Feedback → pill fades in 200 ms ease-out; `role=status`. Loops & modes → none.
+- Copy: "Nothing matches all of these. Try turning one filter off." → "No spots match these filters. [Clear all]"; "No categories in Paris yet." → "No categories in Paris yet. Add a spot and its category appears here."; "No saved searches yet." → "Your searches are saved here."
+- Measure: We believe zero-result sessions end sooner if the empty state has a one-tap reset. Signal: local counter of "0 results shown" and "reset tapped within 10 s". Pass: ≥60 % reset or edit within 10 s.
+- Dev checklist: State Design Checklist (empty, partial, error each present); Back-of-the-fence audit (SJ-50): screenshots of every empty variant at 390 px; verify one-tap reset restores via Undo.
+- Severity review: raise to High for the Map blank (Nielsen 3; the heuristic anchor is "silent failure"). Keep Medium for the sheet copy.
 
 ### ☐ UX-C-21 · Paused sections only dim at 45 % opacity but stay tappable
 - Severity: Medium
@@ -999,8 +4163,26 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: tapping a paused saved search shows the same snack with "Turn day off"; screen reader announces "dimmed/unavailable".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-43`, `UXH-75`, `MI-05`, `MI-52`, `UXH-67`, `IOS-61`, Apple `feedback.md › Best practices`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (while a day is on / confusing but recoverable / transient)
+- What the skills add:
+  - A disabled control must explain why, inline (DET-43; tooltips don't exist on touch). The "Paused while Day 2 is on" line exists; add the action "Turn day off" right there (UXH-19 control).
+  - Make the state programmatic: `aria-disabled="true"` (not the `disabled` attribute, so the tap can still explain) and a visible distinct style: 45 % opacity is a disabled hint but removes contrast below 3:1 (UXH-67). Use a strikethrough-free, 70 % opacity plus a small pause icon, and keep text contrast ≥4.5:1 for the label.
+  - Same tap, same feedback (UXH-20): categories already show a snack "Turn day off"; saved searches should too (C-21 original). Move this into one helper.
+  - IOS-61 says disabled uses tertiary label, not opacity on the whole group, so the count and the check keep reading.
+- Edge cases:
+  - Itinerary-day filter while saved searches were on: they remain "on" in storage but ignored; when the day is turned off they return — say so in the line ("They come back when you turn the day off").
+  - Tapping a paused search should not toggle its state silently; it currently toggles `activateCustomFilter` (C-19 register).
+  - Screen reader reads 12 dimmed chips as normal.
+- Microinteraction: Trigger → tap on paused chip. Rules → no state change, explanation shown, offer the way out. Feedback → shake-free; snack with action "Turn day off" (44 px). Loops & modes → mode is "day filter on"; the escape is in the same line.
+- Copy: "Paused while Day 2 · Tue 14 Jul is on" → "Paused while Day 2 is on. [Turn day off]".
+- Dev checklist: Trigger state matrix (default/active/disabled/focus all distinct); VoiceOver announces "dimmed" / "unavailable"; contrast on label 4.5:1.
+- Severity review: keep Medium.
+
 ### ☐ UX-C-22 · Search input fields: placeholder-only context, no visible scope, no clear button
-- Severity: Low
+- Severity: Low → **Medium** (skill review)
 - Lens: Conventions
 - Principle: Familiarity
 - Flow: Part C › 1. Header search bar; 3.1  · Register: new
@@ -1009,6 +4191,24 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Add a 44×44 clear (×) button shown when the field has text; set both inputs to 16 px; placeholder "Search in Paris or ask AI" (current city) at `--v6-text-2`.
 - Acceptance: × appears when text exists and clears + refocuses; no page zoom on focus on iOS; placeholder names the scope.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-22`, `DET-21`, `IOS-26`, `IOS-24`, `UXH-53`, `MI-48`, Apple `search-fields.md`, `searching.md › Best practices`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 3 for the 14/15 px iOS focus zoom (every focus of the field on iPhone, shared with UX-A-19 and UX-0-03 / page jumps and layout shifts / persistent), 2 for the rest
+- What the skills add:
+  - Input at 14 px triggers iOS Safari auto-zoom on focus when it is below 16 px (confirmed in ux_measurements and `style.css:1685, 2544`); because UX-0-03 would allow pinch-zoom, the 16 px rule is the correct fix, not `user-scalable=no`. The header bar is a compact 36-ish px; use `font-size:16px` with `line-height:1.2` inside the existing height.
+  - DET-22/IOS-26: enter key hint is already "search" on both inputs (`index.html:112`, `filter_v6.js:439`): keep. Add `inputmode="search"` and `autocapitalize="none"`/`spellcheck="false"` for the header (the app does its own spell check, UX-C-13) to avoid the keyboard's autocorrect double-correcting.
+  - Add a clear (×) as a 44×44 trailing control only when text exists (search-fields.md). Because cancel is hidden, a user cannot clear without long-pressing the text.
+  - Scope in the placeholder (searching.md): "Search in Paris or ask a question" derived from the current city, so the user knows the search also respects the City chip.
+- Edge cases:
+  - On cities with long names ("San Francisco Bay Area"), the placeholder truncates: fall back to "Search spots or ask a question".
+  - Dictation icon on the iOS keyboard sends text without Enter; field must not auto-submit.
+  - Keyboard open + chips row: the header is `fixed` at top (`index.html:106`), so iOS may scroll the page when the keyboard opens; check on device.
+  - Placeholder contrast 3.85:1 on surface: fixes with UX-0-01.
+- Microinteraction: Trigger → focus on field. Rules → typing updates mode label; × clears and keeps focus; Enter submits. Feedback → focus ring accent border; × appears within 100 ms of first character. Loops & modes → none.
+- Dev checklist: Keyboard checklist (keyboard matches input, submit label, autocapitalization, avoidance); test on a real iPhone for zoom; contrast of placeholder.
+- Severity review: raise to Medium (iOS zoom on focus is a shipped-defect class). Keep Low for the clear button alone.
 
 ### ☐ UX-C-23 · Snackbar: 5 s Undo, overlaps the sheet footer and uses a dark-violet action on light grey
 - Severity: Low
@@ -1020,6 +4220,24 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Proposal: Anchor the snack above the sheet footer when the sheet is open (bottom = footer height + 12 px); make Undo ≥44 px tall; pause the timer while pressed/focused; 8 s for action snacks.
 - Acceptance: with the sheet open the snack never covers the footer buttons; Undo target ≥44 px.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-84`, `MI-85`, `MI-87`, `MI-86`, `DET-55`, `DET-08`, `RUI-59`
+- Heuristic: H3 User control and freedom (Undo can vanish) with H8 aesthetic consistency · Nielsen severity 2 (every undo moment / needs fast reflexes / transient)
+- What the skills add:
+  - Spec it once for the whole app (UX-0-07, UX-A-15/16, UX-E-15, UX-F-03 all touch it): 288–568 px wide, 48–112 px tall, 16 px from edges, 8 px radius, Undo 8 s, errors persistent, pause the timer while pressed or focused, bottom-centre above the safe-area inset and above the sheet footer when a sheet is open (MI-86, MI-87).
+  - Light #e6e9ef on dark is the only light surface in the app: acceptable as inverse elevation (RUI-71 says dark mode shows elevation by lighter surfaces) if it stays rare; do not ship an additional light component.
+  - Slide in 300 ms ease-out, out 200 ms ease-in; reduced motion = 200 ms fade (RUI-59, MI-87).
+  - The Undo button is 26 px tall (DET-08, IOS-06): make it 44 px with 8 px of text padding; the snack height grows to 48 px, which is the lower bound in MI-86.
+- Edge cases:
+  - Snack appears under the keyboard while the AI input is focused; position uses `bottom:96px` fixed, so it can be hidden by the iOS keyboard (visualViewport).
+  - Two snacks in a row (C-18): queue max 3; second replaces first today.
+  - Long message ("Deleted “Paris museums and galleries near Marais”") must wrap to two lines then truncate.
+  - Focus is not moved to the snack (MI-87), so the Undo is unreachable by keyboard; add `F6`-like shortcut or place it immediately after the trigger in DOM order for the sheet.
+- Microinteraction: Trigger → undoable action. Rules → one visible, queue of next; Undo stays valid until dismissed. Feedback → slide in 300 ms; timer pauses on touch. Loops & modes → none.
+- Dev checklist: Toast checklist (MI-84 to MI-88); test over the sheet footer, over the tab bar, with the keyboard open and at 360 px; reduced-motion test.
+- Severity review: keep Low; part of UX-0-07 (do not duplicate effort).
 
 ### ☐ UX-C-24 · Sheet text sizes: section titles and hints at 12.5 px in `--v6-text-3`
 - Fix with: UX-0-01 (cross-cutting)
@@ -1033,6 +4251,22 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: every informational text node in the sheet ≥4.5:1 in the contrast scan.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-67`, `IOS-62`, `RUI-76`, `WT-37`, `WT-55`, `RUI-05`, `IOS-52`
+- Heuristic: H8 Aesthetic and minimalist design (legibility) · Nielsen severity 2 (every sheet open / readable but tiring / persistent)
+- What the skills add:
+  - Contrast fix is UX-0-01; do not recolour locally unless UX-0-01 slips. Section labels may stay small if they are the de-emphasised "labels" per RUI-05 (smaller, lighter, uppercase-small) — but only at 4.5:1; the instruction hints that carry meaning need a size of 13 px at least (WT-55 secondary text 12/13 px).
+  - Labels vs values (RUI diagnostic row 4): keep section titles lighter than chips, but the chip counts, which are data, should be darker than the labels, not the same grey; counts at `--v6-text-2`.
+  - Leading 1.3–1.4 for UI rows (WT-20); `text-wrap: balance` for the 2-line hints (WT-39, TD-12).
+  - Check the 200 % zoom (WT-41): chips wrap, the footer stays pinned.
+- Edge cases:
+  - Increase Contrast (UX-0-11) shifts tokens; verify the sheet then.
+  - Counts in tabular figures (WT-46).
+  - iOS text-size accessibility settings: PWA ignores them unless rem-based (UX-0-04).
+- Dev checklist: contrast scan on the sheet in all states (default, AI result, saved view, days view); grayscale and blur test; 200 % zoom pass.
+- Severity review: keep Medium.
+
 ### ☐ UX-C-25 · Legacy "AI Smart Search" panel strings still in index.html at 10 px
 - Fix with: UX-0-04 (cross-cutting)
 - Severity: Low
@@ -1045,6 +4279,21 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: grep of index.html shows no `text-[10px]` strings inside the legacy search panel; search still works.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `SJ-10`, `SJ-22`, `SJ-57`, `TD-83`, `UXH-24`, `UXH-27`
+- Heuristic: H8 Aesthetic and minimalist design (dead code) · Nielsen severity 0–1 (not user-facing today)
+- What the skills add:
+  - Deletion pass (SJ-10): the legacy panel breaks nothing if removed; the only reason it stays is the hidden transport inputs. Replacing them by function parameters is the "remove the need, not the control" form of subtraction (SJ-11).
+  - Pair with the cut list (SJ-57): this item is a deletion, so it offsets additions elsewhere in Area C (SJ-22 add-requires-kill); record it as the cut for new C-31.
+  - Plain CSS/DOM conventions (TD-83): one search pipeline, no hidden-input handoff.
+  - Triage with severity: UXH-27 says level 0–1 items are done "if time"; it is a risk-reduction task.
+- Edge cases:
+  - `submitSmartSearch()` reads `#aiAssistFilterInput`; any other caller (itinerary, notification) must be found first; grep before removal.
+  - Service worker cache: the old `index.html` stays cached; changing IDs in `index.html` and `smart_search.js` must ship together.
+- Dev checklist: grep all callers of `kwSearchInput`, `aiAssistFilterInput`, `submitKeywordSearch`, `submitSmartSearch`; run the keyword + AI header flows after change; bump the service-worker cache version.
+- Severity review: lower to Low (already Low); no user impact. Do it opportunistically.
+
 ### ☐ UX-C-26 · Filter Day / days view: day count text and numbering are inconsistent with the map
 - Severity: Low
 - Lens: Content & writing
@@ -1056,6 +4305,221 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Acceptance: a trip with a hidden suggested day shows the same Day number in chip, sheet, snack and list.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `DET-81`, `DET-78`, `UXH-30`, `MI-40`, `IOS-67`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (users with hidden/suggested days or filters on the Itinerary day / wrong day number / persistent)
+- What the skills add:
+  - One label, one source (UXH-20, DET-81): the sheet's day number derives from the raw `dayIndex+1` and the chip row from `v6ItinDayContext().dayNo`; use the second one everywhere (the chip row already does at `ui_v6.js:236`).
+  - Show the current state and the target together (DET-78): "5 stops · 3 shown" when Starred or Hide done hide stops.
+  - "You are here" (UXH-30): the sheet should mark the current day with a check (it does) and the day chip should read the same "Day 2".
+  - Singular/plural and zero (MI-40): "1 stop", "No stops yet" instead of "0 spots".
+- Edge cases:
+  - A trip where Day 1 is a suggested (hidden) day: the visible list starts at Day 1 but the stored index is 1.
+  - Dates in the user's locale (`toLocaleDateString(undefined…)`) in the sheet but `[]` in the chip (`ui_v6.js:237`); use the same locale argument.
+  - Day with only stops hidden by filters: the empty-state message should say so (C-20).
+- Dev checklist: Compare chip, sheet, snack and list on a trip with a suggested day; unit check the mapping; test with Starred only and Hide done on.
+- Severity review: keep Low; raise to Medium if a user can end up on the wrong day because of it.
+
+---
+
+**New items from the skill review (v2)**
+
+### ☐ UX-C-27 · Show a search made on the Itinerary tab, or tell the user where it landed · *new in v2*
+- Severity: High
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part C › 1. Header search bar; 2. Filter chips row; 3. Filter sheet (Itinerary tab)  · Register: new
+- Evidence: The header search is on every tab. On the Itinerary tab `renderChips` sets `spotsTab=false`, so no search chip is drawn (`ui_v6.js:221, 233-246`). The sheet hides the whole search and saved-search block when `G.tab()==='itinerary'` (`filter_v6.js:608`) and its count ignores searches (`itinCount`, `filter_v6.js:621-625`). `refreshData()` on that tab only re-renders the itinerary dashboard (`filter_v6.js:58-60`). So an AI query from the header opens a sheet titled "Filter itineraries" with no search field, no progress banner and no tags while `aiSearch` still runs and saves a search; a keyword query is saved and switched on with no visible effect. Result appears only after the user changes tab. (Behaviour on a phone is unverified; derived from code.)
+- Why: `UXH-17` (silent action), `DET-87` (draw attention to what changed), `UXH-73` (no unexpected context change), `DET-69` (hidden mode). Apple `searching.md`: "Clearly display the current scope of a search."
+- Proposal: Make the scope explicit. Option A (preferred, one cut): on the Itinerary tab the header placeholder becomes "Search itineraries", keyword search matches itinerary titles, stop and place names, and AI is not offered ("?" and 4-word rule off). Option B: if a spot search is submitted from the Itinerary tab, switch to the Saved Spots tab first and then run it, with a snack "Searching your spots". Do not leave the sheet open on an Itinerary-mode view while an AI call runs behind it.
+- Acceptance: on the Itinerary tab, submitting "bakery" either filters itineraries visibly or moves to Saved Spots showing the chip and count; an AI query never opens a sheet without a search field.
+- Effort: M
+- Skills: `UXH-17`, `DET-87`, `DET-69`, `UXH-73`, `SJ-30`, Apple `searching.md › Best practices`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every search from the Itinerary tab / the action looks ignored / persistent)
+- Edge cases: Itinerary list empty; user already has searches active from the Spots tab (they silently remain on); offline; the header AI query is cleared from the field on submit (C-01) so the user cannot see what was searched.
+- Microinteraction: Trigger → Enter in the header on the Itinerary tab. Rules → scope follows the tab (itineraries) or the app moves to the tab the search applies to. Feedback → result count line in the same tab within 300 ms. Loops & modes → tab is the mode and the placeholder says so.
+- Measure: We believe users trust search on every tab if its scope is explicit. Signal: 5-user task "from Itinerary, find your bakery spot"; pass: 5/5 reach a visible result without asking where it went.
+- Dev checklist: Trigger Audit "success/error visible long enough"; DET Gulf of Evaluation row "current state determinable"; test AI and keyword on both tabs, online and offline.
+- Not covered by: UX-C-01 (input kept on failure), UX-C-07 (confirmation on success, spots tab only), UX-0-xx (none about tab scope).
+
+### ☐ UX-C-28 · Make the "Hide done spots" default visible as a filter · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Responsibility
+- Flow: Part C › 3.6 Show; 2. Filter chips row; Empty state  · Register: new
+- Evidence: Hide-done defaults to ON when nothing is stored (`aap.js:60`) and "Clear all" resets it to ON (`filter_v6.js:258`). It has no chip in the row (`renderChips`, `ui_v6.js:224-256`) and does not count in the badge or in "Clear all (N)" while ON (`filter_v6.js:236`; the badge is C-19). A user who marks several spots done sees them vanish from map and list. The only place that says so is a switch inside the sheet. The empty hint "Nothing matches all of these" (`index.html:1131`) never names it.
+- Why: `UXH-17`, `MI-34` (choose persistence deliberately, and show it), `DET-80` (make the system visible), `UXH-87` (new users need guidance). `SJ-43` hunts "a setting that does not stick" as a paper cut; here the setting sticks silently.
+- Proposal: Keep the default but surface it. When Hide done is ON and at least one done spot exists, show a quiet text line under the chip row on the Spots tab: "3 done spots hidden · Show". Rename the switch to the positive "Show done spots" (default off) so it reads as an addition, not a double negative. When results are 0 and done spots exist, the empty state says "All your spots here are done. Show done spots".
+- Acceptance: marking the last visible spot done shows the "done spots hidden" line with a Show action; Show reveals them and the line disappears; the sheet switch reads "Show done spots".
+- Effort: S
+- Skills: `UXH-17`, `MI-34`, `DET-80`, `DET-82`, `MI-40`, `SJ-43`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (users who complete spots / "my spot disappeared" / persistent)
+- Edge cases: 0 done spots (no line); Itinerary tab (hide-done applies to the spot list only); done spots inside a day plan still show; after Undo of mark-done the line count must decrease; line wording at 1 vs many.
+- Microinteraction: Trigger → mark a spot done. Rules → if Hide done is on, the spot leaves the list and the count line increments. Feedback → line appears (fade 150 ms), the existing slide-out animation stays. Loops & modes → "show done" is a view mode, visible as the line/label.
+- Measure: We believe fewer "lost spot" confusions happen if hidden done spots are counted on screen. Signal: 5-user task "find the spot you marked done yesterday"; pass: 5/5 find it within 20 s without opening Settings.
+- Dev checklist: State Design Checklist (can the user tell the state?); Constraint audit (copy: positive label); check badge and Clear-all counts after the change (C-19).
+- Not covered by: UX-C-19 (count mismatch), UX-C-11 (switch semantics), UX-C-20 (empty-state copy but not this cause); no item in E covers done-hiding.
+
+### ☐ UX-C-29 · Count matches in the user's current scope, not across all cities · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Craft
+- Flow: Part C › 3.1 Keyword engine; 1. Header search bar (flow 1)  · Register: new
+- Evidence: `_kwRunSearch` searches every spot (`smart_search.js:1447-1448`) and `keywordSearch` stores `ids.length` and reports "“bakery” · 6 spots · saved" (`filter_v6.js:289`). The visible result is also cut by city, Starred and Hide done (`passShow`, `cityStats`, `filter_v6.js:64-84`). The sheet's saved chips do scope their counts (`renderSaved`, `filter_v6.js:499-503`). With City = Paris and all 6 bakeries in Lisbon, the success line says 6 and the map shows none.
+- Why: `DET-81` (same action, same result), `UXH-20` (consistent numbers), `UXH-17`; Apple `searching.md`: "Clearly display the current scope of a search."
+- Proposal: Report `ids` intersected with the current scope: "6 spots in Lisbon" or, if the scope hides all: "6 spots, none in Paris. Show all cities". The saved search still stores all ids. Add the one-tap "Show all cities" action when the in-scope count is 0 but the global count is >0.
+- Acceptance: with City = Paris, a search that only matches Lisbon spots reports 0 in Paris with the action; tapping it clears the city chip and shows 6.
+- Effort: S
+- Skills: `DET-81`, `UXH-20`, `DET-42`, `UXH-62`, `MI-39`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (users with a City chip on / contradictory feedback / transient)
+- Edge cases: City filter with multiple cities (read `cities()[0]` only in the chip row, `ui_v6.js:229`); AI results use the same counts (`tagCounts`, scoped); search matches only done spots with Hide done on.
+- Microinteraction: Trigger → keyword search. Rules → compute global and scoped counts; if scoped is 0, offer widening. Feedback → inline line with action, same placement as C-01. Loops & modes → none.
+- Measure: We believe fewer "it said 6 but I see none" moments occur with scoped counts. Signal: 5-user task with a city chip on; pass: 5/5 can explain why the map is empty.
+- Dev checklist: Compare the three counts (message, chip, map pins) for city, starred, hide-done combinations; Error message checklist (alternative path).
+- Not covered by: UX-C-07 (adds the success toast, not its numbers), UX-C-19 (badge vs clear-all counts), UX-C-26 (day counts).
+
+### ☐ UX-C-30 · Give AI search a timeout, a Cancel, and an offline check before it starts · *new in v2*
+- Severity: High
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part C › 6. AI search engine states; 1. Header search bar (flow 2)  · Register: new (UX angle of C-01 behavioural)
+- Evidence: `aiSearch` is blocked by a module-level `busy` flag and the submit button is disabled while busy (`filter_v6.js:297, 438-441`). Neither the spell-check call (`smart_search.js:671-675`) nor the AI call (`smart_search.js:720-726`) has an AbortController or timeout (grep for `AbortController`/`timeout` returns nothing), and `navigator.onLine` is never checked. Offline or on a stalled connection the user sees "Checking spelling and finding matches…" until the browser gives up; there is no Cancel and Close does not stop it. The header query is already cleared (C-01).
+- Why: `DET-51`/`DET-53` (1–10 s spinner, allow cancel at length), `MI-42` (slow connection: progress and cancel), `MI-28`, `RUI-61` ("provide cancel for long operations"), `UXH-17`, `DET-76`. Apple `generative-ai.md › Outputs`: "Consider giving specific, reassuring feedback during generation."
+- Proposal: (1) If `navigator.onLine` is false, skip the AI step: run the local quick match and say "Offline. Showing quick matches" (the existing `local` state). (2) Abort the spell check after 3 s (skip it silently) and the AI call after 12 s (fall to `local`). (3) While busy show "Cancel" next to the banner; cancel aborts, keeps quick matches, and re-enables the field. (4) After 8 s the banner adds "Taking longer than usual".
+- Acceptance: with DevTools set to Offline, an AI query returns quick matches within 1 s with the offline wording; with a 30 s throttle, the call is aborted at 12 s and the banner offers Retry AI; Cancel returns control immediately.
+- Effort: M
+- Skills: `DET-51`, `DET-53`, `MI-42`, `MI-28`, `RUI-61`, `UXH-35`, `SJ-32`, `SJ-62`
+- Heuristic: H3 User control and freedom (with H1) · Nielsen severity 3 (every AI search on a poor connection, common while travelling / the feature is stuck and the field locked / persistent for the wait)
+- Edge cases: Captive-portal Wi-Fi returns HTML for the GAS call ("Non-JSON GAS response", `smart_search.js:731`); the user closes the sheet while busy; backgrounded PWA resumes with a dead request; Android data saver; phase 1 results already shown when phase 2 times out (`p1` state must settle to `local`, not stay "AI is refining…").
+- Microinteraction: Trigger → submit AI query. Rules → online check, timeouts 3 s / 12 s, cancel at any time, one request at a time. Feedback → busy banner with spinner (delay 300 ms, RUI-61), elapsed hint at 8 s, Cancel button 44 px. Loops & modes → idle → active → partial → success/error/cancelled (MI-33).
+- Measure: We believe more AI searches finish with a usable result when failures resolve in under 12 s. Signal: local log of AI search duration and final state (ok / local / error / cancelled); pass: 95 % settle within 12 s, stuck states 0 (baseline unknown, measure first, LUX-55).
+- Dev checklist: Microinteractions Trigger Audit "activation during loading disabled or queued; slow connection"; State Transition Map (cancel and retry paths); Offline + Slow 3G + airplane-mode run.
+- Not covered by: UX-C-15 (banner copy and retry button, assumes the failure arrives), UX-E-02 (AI Assist add-spot progress, a different engine), UX-A-04 (app-wide offline indicator).
+
+### ☐ UX-C-31 · Show suggestions when the search field is focused and empty · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Familiarity
+- Flow: Part C › 1. Header search bar; 3.3 Saved searches  · Register: new
+- Evidence: Focusing `#v6SearchInput` shows only the placeholder; no recents, no suggestions, no completions (`ui_v6.js:662-664` binds `input` and Enter only). Saved searches, which are the user's own history, are reachable only through the sheet (`renderSaved`, `filter_v6.js:489-503`). The AI engine already has a master tag vocabulary and cached queries (`smart_search.js` header, `_ssCache`).
+- Why: `UXH-62`, `UXH-22`, `IOS-23`, `MI-76` (search suggestions from past searches), `DET-84`; Apple `search-fields.md › Best practices`: "Consider showing suggested search terms." and `searching.md`: show recent searches before typing.
+- Proposal: On focus with an empty field, show a compact panel under the header (max 5 rows, 44 px each): saved searches first (tap = turn on, no retyping), then 2–3 examples drawn from the user's own data (top city + top category). While typing, filter the same list live. Offer a "Clear history" row (privacy note from `searching.md`: "provide a way for people to clear it"). Hide the panel after the user has 20 saved searches, then show only the 5 latest.
+- Acceptance: focusing the empty field shows saved searches; tapping one turns it on and closes the keyboard; "Clear history" deletes them with Undo.
+- Effort: M
+- Skills: `UXH-62`, `IOS-23`, `MI-76`, `DET-84`, `UXH-23`, `LUX-57`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 2 (daily use / retyping known queries / persistent)
+- Edge cases: First use (no history → examples only); offline (saved keyword searches work, AI examples tagged); shared device privacy (history visible under the field); 360×640 with keyboard open leaves ~180 px for the panel, so cap at 3 rows there; suggestions must not hide the chip row's active state.
+- Microinteraction: Trigger → focus on the empty field. Rules → show suggestions; typing filters them; Enter always submits the typed text. Feedback → panel fade-in 150 ms; pressed state on rows. Loops & modes → progressive reduction: example rows disappear after the user has run 5 searches (MI-74).
+- Measure: We believe re-running a previous search gets faster if past searches are offered under the field. Signal: local counter "suggestion tapped / searches run". Pass: ≥25 % of searches by returning users come from suggestions after 2 weeks; fall below 5 % means remove (SJ-27).
+- Dev checklist: Trigger Audit (reachable one-handed, double-tap safe); keyboard avoidance (IOS-28); privacy: history clear works.
+- Not covered by: UX-C-13 (examples inside the sheet AI panel only), UX-C-22 (placeholder/clear button), UX-C-01 (failed-search recovery).
+
+### ☐ UX-C-32 · Separate "recent" from "saved" so auto-saved searches stop piling up · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Simplicity
+- Flow: Part C › 3.3 Saved searches; 2. Filter chips row  · Register: new (C-09 behavioural)
+- Evidence: Every successful keyword or AI search is saved automatically and switched on (`filter_v6.js:277-290`; AI saves in `smart_search.js`). No limit exists (no cap found in `smart_search.js`) and the only clean-up is one-by-one delete or "Delete all". Active ones become chips in the header row (`custom = ssFilters().filter(active)`, `ui_v6.js:229-246`); a user who searches ten times in a trip fills the row and the Saved block with entries named after throwaway queries.
+- Why: `SJ-12` (a setting is a decision the team failed to make), `UXH-29` (7±2), `DET-85` (progressive disclosure), `MI-30` (day 1 vs day 100). `UXH-23`: saved searches are for experts; the default should not turn every query into a permanent object.
+- Proposal: Two tiers. A search is "recent" by default (kept for the last 8, oldest drops silently, not shown as a saved chip when off). A star button on the active search chip (or in the Saved view) makes it "saved" permanently. Active recents still show as chips; turning them off removes them from the row. Migrate existing searches to "saved".
+- Acceptance: after 12 distinct searches the sheet lists 8 recents and any starred ones; the chip row shows only the active ones; a starred search survives the 9th new search.
+- Effort: M
+- Skills: `SJ-12`, `SJ-17`, `UXH-29`, `DET-85`, `MI-30`, `MI-75`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (heavy searchers, grows with use / clutter / persistent)
+- Edge cases: Rename of a recent should promote it to saved; AI cache keyed separately (`_ssCache`) must stay valid when a recent drops; localStorage quota (`smart_search.js:792` catches quota errors silently); Undo of a delete restores order; day 100: eight recents plus 5 stars still fit in one screen.
+- Microinteraction: Trigger → star toggle on a search. Rules → starred never auto-drops; recents cap 8. Feedback → star fills (150 ms), a one-time hint "Starred searches are kept". Loops & modes → hint shown 3 times (MI-74).
+- Measure: We believe the chip row stays usable if searches are recent by default. Signal: median number of saved searches per user after 30 days (local count) vs target ≤10; pass: ≥70 % under 10 (baseline first).
+- Dev checklist: State persistence choice documented (MI-34: persistent vs session); migration test with 20 existing searches; storage quota fallback.
+- Not covered by: UX-C-18 (Undo on delete), UX-C-17 (replace vs add), UX-C-21 (paused chips); no item covers growth of the saved list.
+
+### ☐ UX-C-33 · Close the keyboard when the sheet search is submitted, and scroll to the result · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Craft
+- Flow: Part C › 3.1 Search section  · Register: new
+- Evidence: `onSubmit` runs `aiSearch(q)` or `keywordSearch(q)` and never blurs `#v6FInput` (`filter_v6.js:719-723`), whereas the header form blurs on submit (`ui_v6.js:84`). The sheet is `height:90vh` (`style.css:2535`) and there is no `visualViewport` or `dvh` handling anywhere in the filter code (grep). On iPhone the keyboard (about 290 px) covers most of the sheet below the field, so the progress banner, tags and counts appear behind it. The user must dismiss the keyboard by hand to see the result. (Phone behaviour unverified; derived from code and standard iOS layout.)
+- Why: `IOS-28` (keep results visible, do not cover submit/result), `IOS-29`, `DET-87` (scroll to what changed), `MI-11`; Apple `keyboard` guidance in `ios-hig-design/references/keyboard-input.md › Best Practices`.
+- Proposal: On submit call `input.blur()` (keep the text for editing, C-35), then `scrollIntoView({block:'nearest'})` on the banner. Use `100dvh` for the sheet and keep the footer above the keyboard with `visualViewport` only if the input stays focused. On error or zero results leave the input focused for retyping.
+- Acceptance: submit an AI query: the keyboard closes and the banner and first tag group are visible without scrolling; zero results keep the keyboard open with the text selected.
+- Effort: S
+- Skills: `IOS-28`, `IOS-50`, `DET-87`, `MI-11`, `TD-69`, `WT-76`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every sheet search on iPhone / result hidden behind keyboard / transient)
+- Edge cases: Android Chrome resizes the layout viewport (keyboard pushes the sheet up), so only blur is needed; iPad with a hardware keyboard (no on-screen keyboard); landscape (keyboard covers the whole sheet, so blur is mandatory); rename input in Saved view also needs scroll-into-view on focus.
+- Microinteraction: Trigger → submit in the sheet field. Rules → success blurs, failure keeps focus. Feedback → keyboard animation 0.25 s (IOS-50), banner appears at once. Loops & modes → none.
+- Dev checklist: Keyboard checklist (avoidance, submit label, dismissal); test on iPhone SE size, Pro Max, landscape, and Android Chrome; check footer remains reachable.
+- Not covered by: UX-C-22 (font size/clear button), UX-C-10 (focus after render), UX-C-01 (header input kept).
+
+### ☐ UX-C-34 · Stop keyword search from matching URLs and internal fields · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Purpose
+- Flow: Part C › 3.1 Keyword engine; 1. Header search bar  · Register: new
+- Evidence: The keyword haystack concatenates `spot_name, city, category, notes, long_description, opening_hours, status, priority, search_keywords, instagram_url, ticket_url` (`smart_search.js:1450-1455`). A search for "instagram", "tickets", "www", "https" or "done" matches every spot with a link or that status, and fuzzy matching (one edit on words of 4+ letters, `smart_search.js:1463`) widens it further. The sheet promises "Exact words in names, notes and descriptions" (`filter_v6.js:444`), which does not mention links, status or priority.
+- Why: `UXH-18` (real-world words), `UXH-45` (satisficing: first plausible results are trusted), `DET-81` (same action, same result), `UXH-62`; `SJ-30` (judge how it works). `UXH-13`: brevity must not omit what the field searches.
+- Proposal: Remove `instagram_url` and `ticket_url` from the haystack (keep `search_keywords`). Keep `status` and `priority` out of free-text search and expose them as tokens instead ("starred", "done" map to the existing switches); at minimum, add them to the hint. Match the hint to the fields: "Names, notes, cities and categories."
+- Acceptance: "instagram" returns only spots that mention it in text fields; the hint lists the searched fields; "done" no longer returns all done spots unless the done switch says so.
+- Effort: S
+- Skills: `UXH-18`, `UXH-45`, `DET-81`, `SJ-30`, `UXH-13`
+- Heuristic: H2 Match between system and the real world · Nielsen severity 2 (users who search words that appear in URLs / irrelevant results / persistent)
+- Edge cases: A user who stored "tickets" in notes still matches; spots whose only description is the URL host (e.g. a restaurant named after its site); multilingual stemming not in scope; saved keyword searches re-run on load (`smart_search.js:446`) and their counts will change after the fix, so say nothing but verify no search goes to 0.
+- Microinteraction: Trigger → keyword search. Rules → words must match visible text fields; fuzzy only on names and categories. Feedback → count reflects readable matches. Loops & modes → none.
+- Measure: We believe result relevance improves if URLs are excluded. Signal: 5-user relevance check on 5 queries ("instagram", "tickets", "bar", "done", "park"): are all results explainable by visible text? Pass: ≥90 % explainable.
+- Dev checklist: Run the 5 queries before and after; compare counts of saved searches on a real profile; keep a test for fuzzy matching of 4+ letter words.
+- Not covered by: UX-C-06 (routing 4-word rule), UX-C-13 (disclosure), UX-C-29 (scope of counts).
+
+### ☐ UX-C-35 · Keep the AI query visible and editable after it runs · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part C › 3.1 Search section, 6. AI search engine states  · Register: new
+- Evidence: After an AI search finishes, `aiSearch` empties the sheet field (`filter_v6.js:310`) and the header field was emptied on submit (`ui_v6.js:82`). The banner shows the saved name (a model-generated name) and, only if the spell checker changed the text, the corrected query (`filter_v6.js:458-465`). The user's own words are visible nowhere on the result screen. Refining is limited to tags (`refineSearch`), so changing one word means retyping the whole sentence from memory.
+- Why: `MI-36` (preserve work), `DET-59`, `DET-78` (show current state and target), `UXH-62`; Apple `generative-ai.md › Outputs`: "Make it easy for people to refine or revert generated results."
+- Proposal: After a run, show the query above the tags as "Results for “quiet garden near the river” (edit)"; tapping Edit puts the text back in the field and focuses it. On a new run, replace the result. Keep the existing "Spelling corrected" sub-line.
+- Acceptance: after an AI search, the original text is visible and one tap away from editing; re-running with one word changed takes one edit and one submit.
+- Effort: S
+- Skills: `MI-36`, `DET-59`, `DET-78`, `UXH-62`, `MI-39`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 2 (every AI search / retype long sentences on a phone / persistent)
+- Edge cases: Query longer than the field (wrap to 2 lines in the result line, RUI-49: do not truncate); the model name differs from the query (two labels for one thing: show the query, keep the name in Saved only); after a refine the query line must stay; a saved AI search reopened from Saved has `query` only if stored (`filter_v6.js:594` shows it when present).
+- Microinteraction: Trigger → AI result arrives. Rules → query retained and editable; editing replaces, never appends. Feedback → text stays, banner updates. Loops & modes → none.
+- Measure: We believe users refine AI searches more if they can edit their words. Signal: local counter of re-submits within 60 s of a result (refinements per session); pass: refinements by edit rise above refinements by retyping from scratch (baseline: unmeasured).
+- Dev checklist: Microinteractions State checklist "input preserved"; VoiceOver reads the query once; test a 120-char sentence at 360 px.
+- Not covered by: UX-C-01 (failed search keeps text), UX-C-13 (disclosure), UX-C-15 (banner states); this is the success path.
+
+### ☐ UX-C-36 · Tell the user when filters from a previous session are still active at launch · *new in v2*
+- Severity: Low
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part C › 2. Filter chips row; launch  · Register: new
+- Evidence: City, categories and active saved searches persist across sessions in `localStorage` (`compass_active_cities`, `compass_active_filters`, `filter_v6.js:44-55`; `aap.js:57-58`), along with Hide done and Starred. On a cold start the map and list render already filtered; the only cue is the chip row (and it may be scrolled, C-02). There is no "Showing 12 of 40" count anywhere outside the sheet footer.
+- Why: `SJ-43` (a setting that sticks silently is a paper cut), `MI-34`, `UXH-17`, `DET-80`; `MI-18`/`MI-30` (day 1 vs day 100).
+- Proposal: At launch, if the persisted filters hide any spot, show a one-time line under the chips for 6 seconds: "Showing 12 of 40 spots · Clear filters" (Undo applies). Add the same "12 of 40" subtitle to the Spots pill when filters are on. No message when nothing is hidden.
+- Acceptance: with Paris + Museum persisted, a cold start shows the line once; with no filters nothing appears; Clear filters restores all with Undo.
+- Effort: S
+- Skills: `SJ-43`, `MI-34`, `UXH-17`, `DET-80`, `MI-30`
+- Heuristic: H1 Visibility of system status · Nielsen severity 1 (returning users / momentary confusion / transient)
+- Edge cases: Offline first launch with cached data; a fresh install (no line); the line must not stack with the offline toast (UX-A-04/A-15) — queue them; a profile switch resets filters.
+- Microinteraction: Trigger → cold start with persisted filters. Rules → once per session, auto-hide. Feedback → line fades in 150 ms. Loops & modes → show only for the first 3 times a given filter set restores (MI-74).
+- Dev checklist: Cold-start test with each persisted filter; check no layout shift under the header (TD-76 CLS).
+- Not covered by: UX-C-19 (counts), UX-C-28 (done spots), UX-A-03 (launch loader).
+
+### ☐ UX-C-37 · Do not show filter chips that cannot do anything on an empty library · *new in v2*
+- Severity: Low
+- Lens: Visual & craft
+- Principle: Purpose
+- Flow: Part C › 2. Filter chips row; first run  · Register: new
+- Evidence: `renderChips` always draws Starred, City ("All cities") and Filters (`ui_v6.js:229-256`); `topCategories` returns an empty array for no spots, so no category chips appear. With zero spots, the three remaining chips filter nothing, and opening the sheet shows empty City/Categories sections ("No categories in … yet", `filter_v6.js:533`).
+- Why: `SJ-40` (first run is the opening scene, one obvious action), `SJ-10` (deletion pass), `UXH-24` (every element earns its place), `UXH-52`.
+- Proposal: When there are no spots, hide the chip row and show a single line in its place: "Add your first spot with the + button". The row appears the moment the first spot exists. Do not hide it when filters are active (chips are then the way out).
+- Acceptance: a new profile with 0 spots shows no chips; after saving one spot the row appears; an account with spots and an active filter that hides all of them still shows the row.
+- Effort: S
+- Skills: `SJ-40`, `SJ-10`, `UXH-24`, `UXH-52`, `DET-84`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 1 (first run only / clutter / transient)
+- Edge cases: Spots exist but sync is still loading (show a skeleton, not the add-first line); offline first launch with no cache; chips reappearing shifts the header height (it is fixed at 108 px, `index.html:106`, so no layout shift).
+- Microinteraction: Trigger → first spot added. Rules → chips appear once data exists. Feedback → fade-in 150 ms. Loops & modes → one-time.
+- Dev checklist: Test empty profile, loading state, and a filter that hides everything; update empty-state copy with UX-E-17.
+- Not covered by: UX-E-17 (empty Saved Spots first-run guidance, list not header), UX-C-20 (zero results with filters on), UX-C-02 (overflow).
+
 ### What works in Part C (keep)
 - One search box for both modes with a live mode hint ("Ask AI" / "Search") — low-friction entry (ui_v6.js:49-60).
 - Filters apply live and closing never discards; Clear all (N) with an Undo snackbar (filter_v6.js:242-263) — matches the "agency" principle.
@@ -1066,6 +4530,37 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Sheet footer is pinned with safe-area padding (style.css:2584); primary button 46 px tall; sheet and chip text is sentence case consistently (apart from UX-C-14).
 - Keyword search works offline and says so (filter_v6.js:444); empty Saved Spots state has "Clear filters" with Undo (spots_v6.js:215-223).
 
+### Part C scorecard (10 skills)
+
+Scored from code and the first-pass measurements; nothing here was run on a phone, so rows that depend on a device are marked "unverified" and scored conservatively.
+
+| Skill | Score /10 | Failing diagnostic rows (short) | Top fix (item IDs) |
+|---|---|---|---|
+| Apple design (rating word) | **Needs work** (several High, no Critical) | High: input lost on failed search, Filters button off-screen, focus lost on every re-render, silent Itinerary-tab search, no AI timeout. Medium: 14 px field zoom, empty Map with no message | C-01, C-02, C-10, C-27, C-30 |
+| design-everyday-things | 4/10 (rows passed: mapping, constraints) | Discoverability (hidden mode rule, overflowing row, 44 px). Evaluation (silent success, count mismatch, hidden Hide-done). Error recovery (failed search erases text, no retry in banner) | C-01, C-02, C-15, C-28, C-29 |
+| ios-hig-design | 3/10 (rows passed: safe areas, Dark Mode; native idiom +1 semantic colours) | 44 pt targets, Dynamic Type (fixed px, locked viewport), VoiceOver (names, roles, focus), native sheet gestures (no swipe-down) | C-03, C-04, C-08, C-10, UX-0-03/04/05 |
+| lean-ux | 2.5/10 (2 of 8 rows: testable hypotheses now written in this file; assumptions declared in the Measure lines) | No analytics, no baseline, no experiment log, no invalidated hypothesis, no weekly research. Many items are standards fixes marked "no experiment" per the digest | C-06, C-13, C-17 (5-user tests first); add local counters for C-06, C-30, C-31 |
+| microinteractions | 4/10 (3 of 8: visible trigger, state shown, immediate feedback) | Rules not simple (4-word routing, additive search), feedback not scaled (silent success vs transient failure snack), no long-loop reduction, hidden implicit modes, needs explanation | C-05, C-06, C-17, C-13 (progressive reduction) |
+| refactoring-ui | 5/10 (4 of 8: blur, white space, text width, elevation) | Grayscale (on/off by colour and dashes), labels vs values (counts same grey), spacing scale (6 px gaps, 12.5 px sizes), contrast (3.85–4.0:1 text, 40–45 % opacity) | C-16, C-24, C-21, UX-0-01 |
+| steve-jobs-design-review | 3/10, verdict **NOT DONE** (2 of 7: One Thing, steps to value ≤3: type and Enter) | No cold run or on-device demo done (unverified), nothing removed this cycle (C-25 and C-37 are the proposed cuts), empty/error states are plywood (Map blank, banner without action), team pride not tested | C-20, C-15, C-27; cuts: C-25, C-37 |
+| top-design (utility-adjusted, 8 applicable rows) | 4/10 (3 of 8: blur, owned colour, purposeful motion). Rows 1, 5, 7, 8 N/A (marketing) | Signature moment absent (and not needed here), custom easing not used on sheet/snack, selection and focus states not designed, CLS/LCP not measured (unverified), focus ring not designed | UX-0-09 (focus), C-23 (snack motion), C-33 (keyboard/dvh) |
+| ux-heuristics | 5/10 (start 10; minus: status -1, errors -2, undo/back -1, "huh?" -1) | Search visible yes; hover-free yes; labelled yes. Fails: system status (silent success, hidden Hide-done), helpful errors (no fix action), undo (3 unrecoverable clears), cognitive load (mode rule, additive search, third-party AI) | C-01, C-15, C-18, C-17, C-13 |
+| web-typography | 6/10 (6 of the 9 applicable rows) | Body/field text under 16 px (14 px header field, 15 px sheet field, 12–12.5 px hints), not tested at actual sizes or 200 % zoom (viewport locks zoom); font payload row N/A for this area | C-22, C-24, UX-0-03/04 |
+
+### Part C merge and duplicate notes
+
+- C-04 and C-24 are instances of UX-0-05 (targets) and UX-0-01 (contrast): implement the cross-cutting change once, keep the C items only as the area acceptance checks. C-25 duplicates the intent of UX-0-04 for the hidden legacy markup (keep, as it is a deletion).
+- C-08 (sheet drag) is the filter-sheet instance of UX-0-06 and UX-B-02 / UX-F-08: one drag controller, three acceptance tests. Do not build three versions.
+- C-23 (snackbar), C-18 (Undo consistency) and UX-0-07, UX-A-15/16, UX-E-15, UX-F-03: one snackbar component and one queue. C-18 lists which filter actions must call it; C-23 only adds the position over the sheet footer.
+- C-01, C-06, C-07, C-17, C-29 and C-35 all change `submitSearch()` / `keywordSearch()` outcomes: build them as one change set around a returned status object (`ok / none / short / busy`, scoped count, replaced/added). Merge C-06 into C-01 if the team prefers one PR (the "Try AI search" action is a variant of the inline message).
+- C-05, C-12 and C-22 touch the same two input fields and the mode label; ship together to avoid re-testing keyboard behaviour three times. C-22's 16 px fix is the same as UX-A-19 (add-spot form) and UX-E-06; use one input token.
+- C-10 (focus and live regions) is the prerequisite for C-15 (banner `role=status`), C-21 and C-33; do it first.
+- C-19 and the new C-28 (hidden Hide-done) both depend on one `activeFilterCount()`; decide first whether Hide-done counts as a filter.
+- C-14 (Title Case) overlaps UX-0-12 (copy pass): keep as a specific string rule, fix in the same pass.
+- New C-27 and the Itinerary-tab part of C-26 / UX-E-19 share the "what scope is this tab" question; resolve the scope rule once (spots vs itineraries) before changing copy.
+- New C-31 (suggestions) and C-32 (recent vs saved) are one feature; C-32 is the data model, C-31 the surface. C-37 is the cut that pays for them under the add-requires-kill rule (SJ-22), along with C-25.
+
+
 ---
 
 ## Part D — Weather, sky, stargazing, currency, holidays
@@ -1073,7 +4568,7 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 
 ### ☐ UX-D-01 · Rebuild the planner result and saved cards to the V6 type scale
 - Fix with: UX-0-04 (cross-cutting)
-- Severity: High
+- Severity: High → **Critical** (skill review)
 - Lens: Accessibility
 - Principle: Craft
 - Flow: Part D › Stargazing planner (results, saved locations)  · Register: new (related D-P9)
@@ -1083,8 +4578,28 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: In a 390 px render, no text node in `#sgpResults` or `#sgpSavedList` is under 12 px or under 4.5:1 against its background.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-23`, `RUI-76`, `WT-37`, `WT-55`, `IOS-52`, `IOS-62`, Apple `accessibility.md › Color and effects`
+- Heuristic: H8 Aesthetic and minimalist design (and H1 for legibility of state) · Nielsen severity 3 (frequency: every planner result and every saved card; impact: the key result is unreadable outdoors; persistence: permanent, no zoom because of `user-scalable=no`, see UX-0-03)
+- What the skills add:
+  - Hierarchy is inverted: the decision data (best night, score, Bortle) sits at 7.5–9 px while chrome is larger. Apply RUI-05 the other way round: labels (legend, "Updated", "Conf") may be small-but-12 px and muted, values (score, label, best night) go to 14–16 px at `--v6-text` (RUI-06 "key number large, context small").
+  - Floor is 12 px for captions and 14 px for data, with 4.5:1 for anything 12 px and under (RUI-23, IOS-62). `text-slate-600` (2.34:1) and `text-slate-700` are banned in this panel; tertiary tokens must first be fixed by UX-0-01 (RUI-76: grey-400-class fails, grey-500-class passes).
+  - Fixed px sizes do not adapt (WT-68, WT-75): once UX-0-04 lands, use `rem` for these tokens so a 200% text size does not clip the 7-card strip (WT-41, UXH-68).
+  - The result header packs name, Bortle pill, "Updated" and Save on one band; split the metadata into a second line instead of shrinking it (RUI-12 groups apart, RUI-02 white space).
+- Edge cases:
+  - 360 px phone: the day-card strip is ~7 cards wide; bigger type means 3.5 cards visible, which doubles as the horizontal-scroll affordance (TD-70, DET-12). Do not wrap to two rows.
+  - Long place names ("Roque de los Muchachos Observatory, Garafía, ES") must wrap to two lines, not truncate (RUI-49: never truncate important info).
+  - Saved list with 10 cards: the line "Best: 92 · Excellent" must still fit beside the trash button at 44 px (see UX-D-14).
+  - VoiceOver reads a saved card as one `div`; fold it into one button with a composed label (IOS-67).
+  - Verified nuance: `#sgPlannerPanel .text-[8px]` is already lifted to 12 px in `--v6-text-3` (style.css:2295), so the 8 px lines render at 12 px / 4.00:1. The sizes that stay tiny are 9, 8.5, 7.5, 7 and 6.5 px (the legend, "Best: 92 · Excellent", Reset button text); the 4.00:1 text-3 itself still fails 4.5:1 until UX-0-01.
+- Copy: "Moon % = illumination · Conf % = forecast confidence" (7.5 px) → delete; replace by labelled values ("Moon 12% lit", "Reliability: high") per UX-D-25.
+- Measure: non-negotiable (LUX-70, contrast and minimum size). Check only: automated scan of `#sgpResults` + `#sgpSavedList` for font-size < 12 px or contrast < 4.5:1 returns 0 nodes; plus a 5-second test (DET-29): five users must name the best night and its score within 5 s from a screenshot.
+- Dev checklist: run the Accessibility testing checklist (refactoring-ui, contrast tool + 200% zoom) on the planner; grep `text-\[(6|7|8|9)` inside `_sgpRenderResults` and `_sgpRenderSaved` for zero hits; squint test (WT-23) shows score and best night as the two darkest blobs.
+- Severity review: raise to Critical. The Apple skill classes accessibility/readability failures as Critical, and the content at 7–9 px slate-600/700 is the primary decision data of the feature.
+
 ### ☐ UX-D-02 · Replace "Bortle undefined" and the bare "B4" with plain language
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Simplicity
 - Flow: Part D › Stargazing planner header and saved cards  · Register: D-S1 (functional root cause); UX angle new
@@ -1093,6 +4608,20 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: After fixing the field, show "Dark sky · Bortle 3" (label first, number second). Reuse the HUD's label mapper. Saved cards: "Dark sky · 2 h ago" rather than "B3". Never render a template value that can be `undefined`: fall back to "Light pollution unknown".
 - Acceptance: No result or saved card contains the strings "undefined" or "NaN"; every Bortle number is accompanied by a words label.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-02`, `UXH-18`, `DET-81`, `MI-27`, `TD-48`, Apple `writing.md › Write for everyone`
+- Heuristic: H2 Match between system and real world · Nielsen severity 3 (frequency: 100% of planner results and saved cards print "undefined"; impact: looks broken and erodes trust in the score; persistence: until the field name is fixed)
+- What the skills add:
+  - "Bortle 3" is a mechanism word (DET-81: explain behaviour, not mechanism). Lead with the label, keep the number as a tail: "Dark sky · Bortle 3" (UXH-02: if a label needs explaining, simplify the label).
+  - Fix it twice: root cause (`.class` vs `.bortle`, aap.js:4453, 4504, 4877) and the template guard. A template must never be able to print `undefined` or `NaN`: add a `_sgpSafe()` formatter returning "Unknown" (MI-27 map every state including partial/error).
+  - Bortle is a guess from the city name or Nominatim tier (flows §3.2). Say so with the word "about" or "estimate" in the header chip (UXH-13 brevity must not omit critical info; DET-77 mark information that may be wrong). Today the only disclosure is a footnote in the Tonight sheet (index.html:2590), not on the planner.
+- Edge cases: unknown tier (Bortle 4 default) should read "Light pollution unknown", not a made-up class; polar/ocean points with no city; a saved card created before the fix keeps stale `bortle` JSON, so the formatter must accept both shapes; label length on a 360 px card.
+- Copy: "Bortle undefined · Rural Sky (Bortle 3)" → "Dark sky (Bortle 3, estimated)"; saved "B4 · 2h ago" → "Suburban sky · 2 h ago"; fallback "Light pollution unknown".
+- Measure: bug fix, no experiment. Post-launch check Day 1 (LUX-66): open the planner on 5 places and 2 saved cards; zero "undefined".
+- Dev checklist: `grep -n "bortle\.class"` returns nothing; unit test the formatter with `{}`, `null`, tier unknown; read all strings aloud (SJ-51).
+- Severity review: raise to High (appears on every planner result, so frequency is 100%; Nielsen 3).
 
 ### ☐ UX-D-03 · Stop labelling the Lisbon default as "Near you"
 - Severity: High
@@ -1105,6 +4634,22 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: With geolocation denied and no trip selected, the header never says "Near you"; tapping "Use my location" fires the browser prompt.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-82`, `IOS-76`, `IOS-78`, `IOS-80`, `DET-77`, `SJ-46`, Apple `privacy.md › Best practices`
+- Heuristic: H1 Visibility of system status (it states a false status) · Nielsen severity 3 (frequency: every first install without GPS; impact: weather, sky, overlay centre and currency all describe the wrong city; persistence: until the user notices)
+- What the skills add:
+  - Status honesty (SJ-46): never present a default as a fact. The same rule must hold on all four consumers of `getPlaceTarget()` (weather, sky, overlay fly-to, currency), so fix at the source: return `source:'default'` and let each surface decide wording (suggestion 1 in the flow doc).
+  - Just-in-time permission (IOS-76, IOS-77): "Use my location" is the in-context trigger, but pair it with one line of value ("so weather, sky and currency match where you are") and a neutral decline ("Not now") with equal weight (UXH-84).
+  - Provide value without location (IOS-78): offer "Pick a trip city" as the second action, since a trip city is the other way `getPlaceTarget()` resolves.
+  - Denied state (IOS-80): if permission is already denied, the button must say what to do ("Location is off. Turn it on in your browser settings, or pick a city") rather than silently re-calling the geolocation API which will not prompt again.
+- Edge cases: Lisbon is the real location of a few users (so "default" must be a state of knowledge, not of coordinates); iOS standalone PWA prompts each session in some versions (see UX-A-02); stored fix older than a week; trip selected but no spots with coordinates (`getPlaceTarget` returns `null`, flows §0.1).
+- Microinteraction: Trigger "Use my location" text button in the header → Rules: one request, button disabled while pending, timeout 10 s → Feedback: header flips from "Lisbon · default" to the real city with a 200 ms crossfade, or an inline reason on denial (MI-38) → Loops: after "Not now", do not re-ask for 3 days (IOS-81).
+- Copy: "Near you" → "Lisbon · default location" (default state); button "Use my location"; denied: "Location is off. Turn it on in browser settings, or pick a trip city."
+- Measure: "We believe weather matches the user's real place if a first-time user can tap Use my location from the header." Signal: local counter of header taps vs sheet opens in default state; pass: 50% of default-state sessions end in a real fix or a chosen city within 2 opens. Fallback: 5-user test, 5 of 5 can say which city the numbers describe.
+- Dev checklist: Permission test matrix (never asked, granted, denied, restricted, IOS-85) on the weather sheet; check the info pill ("—°") and sheet agree; confirm no code path labels `userLat` fallback as GPS.
+- Severity review: keep High (Nielsen 3; wrong data shown as right is the first-pass definition).
+
 ### ☐ UX-D-04 · Never show a green "Good" when air-quality data failed
 - Severity: High
 - Lens: Interaction
@@ -1116,8 +4661,23 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: With the AQI endpoint blocked, the row reads "—  Unavailable" in grey; with temperature null the hero reads "—°".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-69`, `UXH-80`, `DET-28`, `DET-77`, `RUI-25`, `MI-27`, Apple `color.md`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (frequency: whenever the air-quality host fails or is blocked; impact: a health-adjacent reading is invented as "Good"; persistence: stays until reload)
+- What the skills add:
+  - Status without data needs its own state, not a colour of an existing one (MI-32: Idle/Active/Success/Error/Partial/Disabled; this is Error/Partial). Add a neutral `--v6-text-3` tag plus text "Unavailable", no semantic colour (RUI-25 semantic colours need a range, and "none" is a legitimate member).
+  - Do not convey quality by colour alone (UXH-69, IOS-69): keep the word next to the dot/tag and add the numeric AQI/UV value; red/green pairs are culturally unreliable (UXH-80).
+  - Apply one rule to every value in the sheet: null → "—" and a text reason, never `?? 0` (D-W5 at aap.js:2954-2955). Also UV "missing → 0 → Low" (flows §2.4) is the same defect; fold it into the acceptance test.
+  - Retain last good value with its age, not a blank, when a later refresh fails (DET-77).
+- Edge cases: AQI endpoint returns `us_aqi` null but PM2.5 exists (the EPA fallback at aap.js:5995 must still run before declaring Unavailable); night-time UV deliberately 0 ("No UV at night") must not be shown as Unavailable; stale cache shows an old AQI: label "Updated 3 h ago" (see UX-D-34).
+- Copy: "Good" (on failure) → "Unavailable"; hero "0°" → "—°"; sub-line "Couldn't load air quality".
+- Measure: bug fix, no experiment; QA: block the AQI host and the temperature field, screenshot, 0 occurrences of a green tag with "—".
+- Dev checklist: Feedback audit checklist "Content" and "Presence" (design-everyday-things); test the six states in MI-32 for the AQI row; grep `?? 0` in the weather render path.
+- Severity review: keep High (Nielsen 3).
+
 ### ☐ UX-D-05 · Give a cold-open weather failure an error state with Retry
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Interaction
 - Principle: Agency
 - Flow: Part D › Weather sheet › loading  · Register: D-W2, D-S4, D-S9
@@ -1126,6 +4686,23 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: After 8 s show "Couldn't load weather. Check your connection." with a Retry button; replace the uppercase loader with the V6 skeleton (`.v6-skel`, already used in the currency sheet, index.html:2727). When a refresh fails but old data exists, keep it and show "Offline · updated 3 h ago" in the meta line.
 - Acceptance: Blocking the weather host shows the error + Retry within 10 s; Retry works; the loader label is sentence case.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-53`, `DET-62`, `DET-76`, `MI-63`, `MI-83`, `UXH-35`, `UXH-25`, `SJ-31`, Apple `loading.md › Showing progress`
+- Heuristic: H9 Help users recognize, diagnose, and recover from errors (plus H1) · Nielsen severity 3 (frequency: any cold open while offline or with the host down, on a travel app where connectivity is bad; impact: a dead end, user must close and reopen; persistence: infinite)
+- What the skills add:
+  - Time-box the loader: skeleton from 100 ms (MI-83: within 100 ms, matches layout), a text line at 3 s ("Still loading…"), error at 8 s with Retry (MI-63 / DET-51 timings). The 8 s in the item sits inside the 5-30 s band, so a determinate bar is not needed; an indeterminate skeleton is correct (MI-64).
+  - Error text follows DET-62: what happened + how to fix + alternative: "Couldn't load weather. Check your connection, then retry." plus a secondary "Use last known" only when a cache exists. Keep the inputs/state (UXH-65: never lose what the user had).
+  - "Retry" must not need a re-open: wire it to the same fetch, disable it while in flight (MI-41), announce via `role=status` while loading and `role=alert` for the error (MI-71, DET-65).
+  - The sky tab has the same defect with a different cause (D-S4: `#sgLoading` innerHTML replaced permanently). One component, two uses: build `renderLoadState(el, {state:'loading'|'error', retry})` once (UXH-20 consistency).
+  - Replace the uppercase `tracking-widest` loader label with a sentence-case line at 12.5 px (house style; WT-64 caps only for short labels).
+- Edge cases: slow-but-alive connection (3G, 12 s) should not flip to an error while data is still arriving: abort the timer when bytes arrive and use the 8 s only for the first byte; background refresh fails while cache is shown → "Offline · updated 3 h ago" (D-S9); tab switched while loading; repeated Retry taps (MI-41); backgrounded PWA returns mid-fetch.
+- Microinteraction: Trigger sheet open (or Retry) → Rules: render cache at once; no cache → skeleton; 8 s or HTTP error → error state; one in-flight request → Feedback: skeleton crossfades 200 ms to content, error uses `role=alert`, Retry shows an inline spinner in the button → Loops: refresh every 5 min while open; after 3 failed cycles stop and say so (MI-73).
+- Copy: "Loading live data..." → skeleton only (no text, or "Loading weather…" with ellipsis character); error "Couldn't load weather. Check your connection and try again." [Retry].
+- Measure: "We believe fewer abandoned cold opens happen if a user on a failed fetch can Retry from the sheet." Signal: local counter `wx_cold_fail` vs `wx_retry_ok`; pass: at least 60% of cold failures end in a successful retry or a cached view within 30 s. Pre-launch: throttle to offline, 5-user test, 5 of 5 find Retry.
+- Dev checklist: Trigger Audit + State Design checklist (microinteractions) rows "all states defined" and "input preserved"; throttle in DevTools to Offline and Slow 3G; confirm no timer leaks on close (clear 8 s timeout).
+- Severity review: raise to High (infinite spinner with no exit is Nielsen 3 and the first-run path for any offline user; UXH-57 anchors "submit showing nothing" at 4).
 
 ### ☐ UX-D-06 · Give the gauge a text alternative and legible sub-label
 - Fix with: UX-0-01 (cross-cutting)
@@ -1139,6 +4716,21 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: VoiceOver reads the score and quality once; no SVG text renders under 11 px; with reduced motion on the arc appears without animation.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-66`, `IOS-68`, `RUI-65`, `MI-71`, `RUI-86`, Apple `charting-data.md › Best practices`, Apple `charts.md › Enhancing the accessibility of a chart`
+- Heuristic: H1 Visibility of system status (not perceivable by VoiceOver) · Nielsen severity 2 (frequency: every Tonight's-sky open; impact: no equivalent for blind users, 6 px label; persistence: permanent)
+- What the skills add:
+  - A single value is a big number, not a chart (RUI-86): the gauge is decoration around a number. Keep it, but make the number itself the accessible content: `role="img"` with a computed `aria-label`, and give the sub-label the same text as `#sgQualLabel` so it is not duplicated.
+  - Sub-label: delete rather than enlarge. A gauge has the score, the quality word and the arc colour; "SEEING" is a fourth channel at 6.3 px (RUI-02, SJ-10 deletion pass: if removing breaks nothing, cut). The word "seeing" is also jargon (UXH-34; see UX-D-38).
+  - Reduced motion: skip the 1.1 s arc transition and the glow at ≥80 under `prefers-reduced-motion` (RUI-65, MI-71). Even with motion on, 1.1 s breaks MI-72 (<500 ms for success feedback): shorten to 400 ms ease-out (TD-37 transform/opacity only; stroke-dashoffset is a paint property, so prefer a static arc with a 200 ms opacity fade).
+  - Live update: `aria-live="polite"` on the quality label only when the score changes after the first render (UXH-75).
+- Edge cases: score 0 (very poor) draws an empty arc: still announce "0 of 100, Very poor"; polar day (all hours scored, flows §3.6) should say "No dark hours"; silent refresh must not replay the entry animation (already true, aap.js:3800-3810); small 360 px width scales the 108 px SVG fine.
+- Copy: aria-label "Tonight's sky score 82 of 100, good for seeing" (reuse the label vocabulary of UX-D-38).
+- Measure: non-negotiable accessibility; verify by a VoiceOver pass reading the sheet top to bottom (IOS-70).
+- Dev checklist: Accessibility Checklist row "labels on images", "reduce motion" (ios-hig); `grep "font-size=\"7\""` in index.html returns none; run VoiceOver and confirm the gauge is announced once.
+- Severity review: keep Medium (Nielsen 2; the same number is also printed as text, so access exists, but the redundant 6 px label and unannounced SVG add noise).
+
 ### ☐ UX-D-07 · Make the sky-overlay controls a real V6 sheet, with switch semantics
 - Severity: Medium
 - Lens: Conventions
@@ -1149,6 +4741,21 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Convert to a V6 bottom sheet (`v6-sheet-head`, close 32→44 hit area) containing: legend (kept), `v6-switch` rows with `aria-pressed`, radius slider (see 08), and "Turn off sky overlay" as a ghost/destructive row. Sentence-case captions at 12.5 px.
 - Acceptance: Switch hit area at least 44×44 (can be the full row); screen reader announces "Score labels, switch, on"; no text under 12 px; the drawer is dismissed by backdrop, close button and Esc.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-18`, `IOS-19`, `MI-81`, `DET-16`, `RUI-83`, `UXH-75`, Apple `sheets.md`, Apple `toggles.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (frequency: every overlay session; impact: inconsistent semantics and a 20 px-high switch; persistence: permanent)
+- What the skills add:
+  - Switch semantics (MI-81): a toggle needs animation within 100 ms, a 44×44 target, `role="switch"` + `aria-checked` rather than `aria-pressed` (the first pass says `aria-pressed`; MI-81 and UXH-75 favour `role="switch"`; UX-C-11 raised the same question for the filter sheet, so decide once app-wide). Record the decision in the style guide (LUX-43).
+  - One sheet at a time (Apple `sheets.md`): the overlay already has a bottom legend bar that opens this sheet (flows §5.3); the left drawer at `top:108px` collides with the sheet stack. Use the same close/backdrop/Esc contract as UX-0-06.
+  - One primary per view (DET-20, SJ-07): the sheet should lead with the legend (what the colours mean), then the two switches, then the destructive "Turn off sky overlay" as a text/ghost row in `--v6-bad` (RUI-07 muted beats screaming; DET-70 separate destructive by distance).
+  - Legend text 11 px → 12.5 px sentence case; the 9 px uppercase caption goes (house style, WT-64).
+- Edge cases: sheet opened while the daylight note is showing (`v6-sky-day`); landscape on a 360×640 phone (sheet max-height 88 dvh, scroll inside); opening this sheet from the bottom bar while the spot HUD is open (two overlays on one map: close the HUD first, IOS-18); Android back button closes the sheet before leaving the map.
+- Microinteraction: Trigger tap on legend bar → Rules: sheet slides up 250 ms ease-out, backdrop dims the map but the overlay stays visible behind so the user sees the effect of the switch → Feedback: switch thumb 150-200 ms, canvas redraws under it → Loops: remember switch state (see UX-D-09).
+- Measure: not needed; use a first-click test (LUX-30): 5 users, "hide the score numbers on the map", 5 of 5 correct in under 10 s.
+- Dev checklist: Trigger Audit checklist rows "five states distinct", "found in 5 s"; keyboard Tab/Space/Esc pass; confirm no `top:108px` drawer remains in CSS after conversion.
+- Severity review: keep Medium.
 
 ### ☐ UX-D-08 · Put the radius control and a real "overlay on/off" in one place
 - Severity: Medium
@@ -1161,6 +4768,22 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: From the map, overlay on, user can change radius in 2 taps; dragging the slider triggers at most one grid fetch.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-31`, `DET-33`, `MI-08`, `MI-41`, `UXH-22`, Apple `feedback.md › Consider integrating status feedback`
+- Heuristic: H7 Flexibility and efficiency of use (plus H4 for the misnamed switch) · Nielsen severity 2 (frequency: each time a user wants a larger/smaller search area; impact: must turn the overlay off to reach the control; persistence: permanent)
+- What the skills add:
+  - Proximity mapping (DET-31): the radius slider belongs in the sheet that shows the legend and score labels, next to its effect. Add a live preview line under it: "Checking 19 points within 150 km" (DET-33), counting from the real grid size (13/19/27/37/49 by radius, flows §5.2).
+  - Constrain, then debounce (MI-08, MI-41): fetch on release (`change`), update the label on `input`, and clamp the 25 km steps to the data-cost bands, so every step in the same band does not change the point count. Tell the user the cost when it jumps (13 → 49 requests) because on mobile data this is real money (UXH-85: costs upfront).
+  - Naming: "Colour layer" must either hide only colour or be renamed "Show overlay". Choose the first (SJ-11: remove the need, not the control). Labels-only mode is a useful state; colour-only is meaningless for colour-blind users, so the switch pair becomes "Colours" and "Score labels", with at least one forced on. 
+  - Radius persists per session (`compass_sg_radius`) so the 100th open (MI-75) starts where the user left it.
+- Edge cases: radius 600 km → 49 requests → possible 429 (D-O2): show the partial-data state from UX-D-11; user changes radius while a fetch is running → abort the previous one (the abort controller exists in `sgActivateOverlay`, map.js:2376-2404 per flows); radius control reachable offline but disabled with a reason (DET-43).
+- Microinteraction: Trigger slider drag → Rules: label updates on `input`, grid refetch on `change`, previous fetch aborted → Feedback: legend status "Updating…" then "Updated 14:05" → Loops: stored value restored next activation.
+- Copy: "Colour layer" → "Colours"; slider caption "Search radius · 150 km".
+- Measure: "We believe users change the overlay radius more often if they can do it from the map." Signal: local counter `sg_radius_changes` per overlay session; pass: at least 1 change per 3 sessions (baseline today ≈ 0 because the control is unreachable, LUX-55). Check 429 count in console during a 5-user session.
+- Dev checklist: Feedback Design Checklist rows ">300 ms indicator", "interruptible"; DevTools network: drag across the slider emits at most one grid; check the "Colours" off + "Score labels" off combination is prevented.
+- Severity review: keep Medium.
+
 ### ☐ UX-D-09 · Make the overlay legend match what is drawn
 - Severity: Medium
 - Lens: Visual & craft
@@ -1171,6 +4794,21 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Generate legend swatches from `_sgScoreToRgb` at the band midpoints; share one threshold table between sheet, legend, spot HUD. Keep the score labels on by default (they are the non-colour channel) and make them a persistent setting rather than forced on each activation (aap.js:9043-9047 forces `true`).
 - Acceptance: For each band, the swatch colour equals the canvas colour at the band midpoint; the same score gets the same word in the sheet and on the map.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-89`, `UXH-69`, `UXH-80`, `DET-16`, `MI-34`, `UXH-20`, Apple `charts.md › Color`, Apple `color.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (frequency: every overlay session; impact: legend does not match map; persistence: permanent)
+- What the skills add:
+  - Sequential data wants a single-hue lightness ramp (RUI-89: categorical max 5-7 hues, avoid red/green, sequential = one hue varying lightness). The current five-hue red→orange→amber→emerald→violet scale mixes a diverging and a categorical palette on a score that is purely ordinal. Propose one ramp (e.g. violet from dark to bright, because the brand accent is violet and tonight's sky is dark-mode native) and keep numbers as the second channel (UXH-69).
+  - Single source of truth (DET-79, UXH-20): one `SG_BANDS` table (threshold, word, colour) used by the sheet, the legend, the HUD and the planner day cards. This also resolves D-O5 (80/60/40/20 vs 90/70/50/30). Pick one set and say which in a code comment.
+  - Persist "Score labels" (MI-34: choose persistence deliberately; session vs persistent). Forcing it on at every activation (aap.js:9043-9047) re-opens the tap-blocking risk in UX-D-10 and overrides a user choice (UXH-82 defaults; DET-73 default should be the safest).
+  - Contrast of swatches against the dark sheet: 3:1 for UI components (DET-16, IOS-62); the `#dc2626` swatch on #121826 is under 3:1, check each.
+- Edge cases: colour-blind users (deuteranopia merges the red/green ends of today's ramp); daylight mode dims the canvas to 0.28 opacity, which changes what colour the user sees vs the legend (note it in the legend); low-end phones where the canvas gradient is expensive.
+- Copy: band words in one vocabulary: "Excellent / Good / Fair / Poor / Very poor", the same words in the sheet, legend and HUD.
+- Measure: first-click/legend test (LUX-30): 5 users shown the map and legend, ask "where is it best tonight?" Pass: 5 of 5 point to the right blob without reading the numbers.
+- Dev checklist: Dark-mode checklist rows "error/success distinct", "icons visible"; simulate protanopia/deuteranopia in DevTools rendering; assert legend swatch equals canvas colour at band midpoint in a unit test.
+- Severity review: keep Medium.
 
 ### ☐ UX-D-10 · Do not let the overlay canvas block map gestures
 - Severity: High
@@ -1183,6 +4821,21 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: With the overlay and labels on, one-finger pan, pinch-zoom and marker tap all work; tapping a score label still opens the spot HUD.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-72`, `DET-34`, `DET-11`, `MI-54`, `IOS-44`, Apple `maps.md`
+- Heuristic: H3 User control and freedom · Nielsen severity 4 if verified (frequency: every overlay session with labels, which is forced on; impact: map pan and marker tap blocked on the main screen; persistence: until the overlay is turned off). First pass listed it as "likely" (flows say verify on device): rate 4 only after the device check; 3 until then.
+- What the skills add:
+  - Direct manipulation (DET-34): panning the map must always be a drag on the map; nothing may sit between the finger and Leaflet. The canvas stays `pointer-events:none` always; taps are hit-tested in a Leaflet `click` listener (the first-pass proposal), which also works with the existing `_sgLabelHitboxes`.
+  - Gesture contract (IOS-44, UXH-72): pinch, drag and tap on markers are system-level expectations and may not be overridden by an overlay.
+  - Hit radius: labels are 22 px radius (map.js:3242 per first pass); with Leaflet `click` also use `touchend`-safe logic so a pan that ends on a label does not fire it (UXH-72: actions fire on up and are cancelable by dragging off).
+  - Add a test to the QA list as a regression guard (SJ-65: run the app and drive the flow; do not declare done from code).
+- Edge cases: labels at zoom 4-6 overlap, so the closest hitbox wins and a second tap within 400 ms zooms (do not hijack double-tap-zoom); marker under a label (spot pin inside a blob): marker wins (matches B-2 in Part B); iOS standalone PWA with edge-swipe back near the left bleed; two-finger rotate not supported (fine).
+- Microinteraction: Trigger tap on a % label → Rules: only if no drag > 8 px; nearest hitbox within 22 px; else pass through to the map → Feedback: label scales 1.1 for 100 ms then HUD slides in 250 ms → Loops: none.
+- Measure: not a hypothesis (broken interaction). Device check on iPhone and Android: one-finger pan from every screen quadrant while overlay + labels are on, 10 of 10 pans move the map; marker tap opens its card 5 of 5.
+- Dev checklist: Trigger Audit row "activation during loading is disabled or queued"; test with labels on at zoom 5, 9, 15; confirm `pointer-events` computed value is `none` on `#sg-heat-canvas`.
+- Severity review: keep High; raise to Critical only if the device check confirms the map cannot be panned (Apple skill: unusable on some devices = Critical).
+
 ### ☐ UX-D-11 · Show overlay load failures and partial data honestly
 - Severity: Medium
 - Lens: Interaction
@@ -1194,8 +4847,24 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: Throttle the network: the status stays until done; blocking the weather host shows a Retry toast and no blobs.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-66`, `DET-88`, `MI-39`, `MI-15`, `UXH-17`, `SJ-46`, Apple `loading.md › Showing progress`
+- Heuristic: H1 Visibility of system status (and H9) · Nielsen severity 3 (frequency: any 429, any flaky network; impact: invented scores look real so the user may drive 100 km to a blob made of defaults; persistence: stays for the session)
+- What the skills add:
+  - Never fabricate (DET-66 silent failures must not exist; MI-15 keep progress honest): a failed grid point is omitted, not scored with defaults (cloud 50, humidity 70). This is the most consequential line in the item because the output is a travel decision.
+  - Partial success needs a summary (DET-88 "3 of 4 saved, X failed because…"): "Loaded 41 of 49 points · 8 failed" in the legend status, persistent until the next run, not on a 4 s timer (aap.js:9049-9050); a "Retry failed points" action beats reloading all 49 (MI-39: retry remaining).
+  - Tiering (MI-70): total failure is Tier 1 (persistent, `role=alert` banner in the legend bar), partial failure Tier 2 (status text), success Tier 3 (nothing: the map simply updates). Drop the "Fetching grid data…" toast when the fetch finishes quickly (MI-29 smallest feedback).
+  - Freshness: add the fetch time to the legend ("Forecast as of 21:30") so stale canvases are visible (DET-77).
+- Edge cases: user pans during load (centre unchanged, no refetch, per UX-D-08); closing the overlay mid-fetch must clear the status; offline at activation → say "Offline. Sky overlay needs a connection" instead of drawing nothing; rate-limit (429) → back-off message "Too many requests. Trying again in 30 s".
+- Microinteraction: Trigger overlay on / radius change → Rules: grid in chunks of 5 with 80 ms gap (existing), count completions → Feedback: determinate counter "12 of 19" (known count: MI-64 prefers determinate when duration is known) → Loops: single run, no auto-poll.
+- Copy: "Fetching grid data…" → "Loading sky data · 12 of 19"; partial "Loaded 41 of 49 points. Retry the rest."; total "Couldn't load sky data. Check your connection." [Retry].
+- Measure: "We believe users trust the overlay more if partial data is disclosed." Signal: 5-user session where the host is blocked for 10 of 49 points: users must say "some data missing" unprompted (4 of 5). No instrumentation needed.
+- Dev checklist: Feedback Design Checklist ("errors explain and fix"); inject failures at 0, 10, 100% and compare screenshots; ensure the fake-default branch (map.js:3005-3019, 3125-3135) is removed, not hidden.
+- Severity review: keep Medium; raise to High if the fake-default scoring is not removed, since wrong data presented as real is the first-pass definition of High.
+
 ### ☐ UX-D-12 · Show overlay and spot times in the place's local time
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Familiarity
 - Flow: Part D › Map sky overlay legend / spot HUD  · Register: D-O3, D-W3
@@ -1204,6 +4873,21 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Request `timezone=auto`; show "Best around 22:00 local". If UTC must remain, label it "UTC".
 - Acceptance: In Tokyo and Lisbon, the overlay hour equals the sheet's hour for the same moment.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-78`, `UXH-79`, `DET-39`, `DET-77`, `WT-46`, Apple `writing.md`
+- Heuristic: H2 Match between system and real world · Nielsen severity 3 (frequency: any user whose location is not at UTC±0, i.e. most trips; impact: the planned hour is wrong by up to 12 h; persistence: permanent)
+- What the skills add:
+  - Locale and unit conventions (UXH-78, UXH-79): the same moment must read the same everywhere. The sheet prints local 12-hour "10 PM"; the overlay prints UTC 24-hour "22:00" with no zone: the same user sees two different numbers. Use one formatter (`Intl.DateTimeFormat` with `timeZone` of the place) for sheet, overlay, HUD and planner, and show the zone abbreviation only when the place is not in the device zone (e.g. "22:00 JST").
+  - Ambiguity: bare clock values read as local time (UXH-18 real-world words). If a UTC string must remain anywhere (debug), label it "UTC" (the first-pass fallback).
+  - Request `timezone=auto` and use `utc_offset_seconds` to build "now" (flows §11.3) so sunset/UV clamp stay right too (D-W3); one fix covers the overlay, the Today tab and 7Timer slot matching.
+  - Tabular figures in the legend range "22:00–01:00" so the column does not jitter between refreshes (WT-46, WT-85, TD-16).
+- Edge cases: crossing midnight ("22:00–01:00" ends next day, show "+1"); DST change inside the 48 h window; a trip city in another zone than the GPS position (overlay centre follows `getPlaceTarget()`, so the zone is the trip city's); 12 h vs 24 h by user locale (see UX-D-27).
+- Copy: "22:00–01:00" → "Best 10 PM–1 AM local" (12 h locales) or "Best 22:00–01:00 local" (24 h).
+- Measure: bug fix; QA matrix: Tokyo, Lisbon, New York, Auckland; the overlay legend hour equals the sheet hour for the same moment (0 mismatches over 4 cities).
+- Dev checklist: Cultural pre-launch checklist ("locale formatting"); unit-test the formatter with three zones and a DST date; grep `timezone=UTC` in map.js.
+- Severity review: raise to High (wrong hour for travellers is a wrong decision, not cosmetic).
 
 ### ☐ UX-D-13 · Weather and currency sheets need dialog semantics and a state-bearing tablist
 - Severity: Medium
@@ -1215,6 +4899,21 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Copy the calendar's pattern to both sheets (role, aria-labelledby, focus first control, restore focus, Esc). Set `aria-selected` and `aria-controls` on tabs, `aria-live="polite"` on the converted amount, `aria-label="Close"` on the picker X.
 - Acceptance: VoiceOver announces "Weather, dialog" on open, "Tonight's sky, tab, selected"; Esc closes; focus returns to the opener.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-79`, `RUI-83`, `UXH-71`, `UXH-75`, `IOS-66`, `MI-43`, Apple `accessibility.md › VoiceOver`
+- Heuristic: H4 Consistency and standards (a11y standards) · Nielsen severity 3 (frequency: every VoiceOver/keyboard user; impact: tabs and dialogs unannounced; persistence: permanent)
+- What the skills add:
+  - The first pass says copy the calendar's pattern. Make it a shared helper, not a copy: `openSheetA11y(el, {labelledBy, opener})` used by weather, currency, planner and the overlay sheet (UX-0-08), so the next sheet inherits it (LUX-43 code as source of truth).
+  - Tablist per RUI-83: `role=tablist`, roving tabindex, ArrowLeft/ArrowRight move and select, Home/End, `aria-selected`, `aria-controls`, and `role=tabpanel` + `aria-labelledby` on `#wdPanelToday` / the sky panel (UXH-75, wcag 4.1.2).
+  - Focus: move to the sheet title on open (RUI-79), trap, Escape closes, return to the info-pill or capsule opener; on tab switch focus stays on the tab (RUI-84 no unexpected context change).
+  - Live regions: `#wdSyncStatus` polite; error states assertive (MI-71); converter result `aria-live=polite` with `aria-atomic=true` and debounce 600 ms so VoiceOver does not read every keystroke (MI-43, DET-65).
+  - The picker close X gets `aria-label="Close currency list"`; decorative icons `aria-hidden` (RUI-81).
+- Edge cases: opener is the legacy capsule or the v6 pill (store which one invoked); focus return when the opener is hidden by Settings toggle (return to the map region); VoiceOver rotor reading hourly chips (24 of them): group as a list with `role=list` and label (IOS-67); Escape while the currency picker is open closes the picker first, then the sheet.
+- Measure: non-negotiable (LUX-70). Manual VoiceOver + keyboard script: open, switch tabs by arrows, close, focus returns, 0 traps.
+- Dev checklist: Accessibility testing checklist (refactoring-ui: keyboard-only, screen reader, axe); axe 0 serious issues on both sheets (UXH-76); verify Esc order with picker open.
+- Severity review: keep Medium (Apple skill would call dialog semantics High-to-Critical under the accessibility lens; keep consistent with UX-0-08 whatever the lead decides there).
 
 ### ☐ UX-D-14 · Raise hit areas of small controls in this area to 44 pt (or at least 28 pt with spacing)
 - Fix with: UX-0-05 (cross-cutting)
@@ -1228,6 +4927,20 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: Each listed control has a computed hit rect of at least 44×44 (28×28 hard floor for the trash/overlay switch if the row is also tappable).
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `IOS-07`, `DET-08`, `MI-46`, `UXH-36`, `RUI-50`, Apple `accessibility.md › Controls`
+- Heuristic: H5 Error prevention (mis-taps) · Nielsen severity 3 on destructive targets (trash 28×28 next to a whole-row load action), 2 elsewhere
+- What the skills add:
+  - Fix hit areas, not glyphs (IOS-07): `min-width/height:44px` with transparent padding, or an `::after` inset -8 px. For stacked controls (hourly chips, calendar day cells, saved-card trash) a 44 px zone must not overlap its neighbour, otherwise one tap hits two things (DET-70: separate destructive from constructive by distance).
+  - Prioritise by consequence: trash > close X > calendar months > segmented control > quick amounts > overlay switches. Trash first because a mis-tap deletes data (see UX-D-21 for undo).
+  - Calendar day cells 44 px tall need the sheet at 6 rows × 44 = 264 px plus header; check against a 640 px high Android viewport (`88 vh` = 563 px) so the footer "Back to this week" stays visible without scroll (IOS-01 smallest screen first).
+  - The planner Go button at 32 px high sits beside a 40 px field: align both to 44 (RUI-42 widths match content; MI-56 thumb-zone primaries).
+- Edge cases: landscape (sheet height shrinks, controls must not overlap the home indicator: IOS-04 34 pt inset); one-handed reach on 430 px Pro Max (close X top-right is out of reach: also support swipe-down and backdrop tap, UX-0-06, DET-11); font size at 200% (UX-0-04).
+- Measure: non-negotiable. Verify by script: computed hit rect ≥ 44×44 for the 13 controls the first pass lists (28×28 hard floor for the overlay switches when the row itself is tappable).
+- Dev checklist: Trigger Audit "size 44 pt/24 px" row; Apple 28 pt minimum noted as floor only; DevTools touch overlay to visualise rects.
+- Severity review: keep Medium; raise the trash button portion to High if UX-D-21 (undo) ships later than this item.
+
 ### ☐ UX-D-15 · Fix the currency header so it matches the pair being converted
 - Severity: High
 - Lens: Content & writing
@@ -1238,6 +4951,22 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Add a one-tap chip "Switch to Japanese Yen (JPY)" whenever the destination currency differs from TO; show the rate date: "1 EUR = 163.4 JPY · rate of 12 Dec". Provide "Home currency" in Settings as a real field.
 - Acceptance: In a Japan trip with TO=INR the sheet shows the chip; tapping it sets TO=JPY and the header and result agree; the attribution shows a date from the API response.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-33`, `DET-77`, `UXH-78`, `UXH-22`, `SJ-47`, `LUX-73`, `RUI-10`
+- Heuristic: H2 Match between system and real world (and H1: header vs controls disagree) · Nielsen severity 3 (frequency: every trip abroad after the first open; impact: the converter converts the wrong pair while the header says otherwise; persistence: saved forever in localStorage)
+- What the skills add:
+  - Money surfaces must be predictable (SJ-47). The model problem is that FROM/TO are one persisted pair, yet the header claims location. Separate the two concepts in the UI as well as the data: "My currency" (set once, Settings) and "At this place" (derived, never persisted) (DET-79 single source of truth; flows §11.9). A chip "Switch to JPY" is the minimal version; the better fix is that TO defaults to the local currency on every open unless the user has pinned a pair (add a small "pinned" label with an unpin button).
+  - Show the effect before the commit (DET-33 live preview): the chip text includes the resulting rate "1 EUR = 163.4 JPY".
+  - Rate date (DET-77, UXH-78): "Rate of 12 Dec" replaces the static "ECB · Updated daily". Name the real source (currency-api) or credit nothing; a false source is a trust defect (UXH-13, WT-27: never bury or fake disclaimers). See UX-D-26 for attribution.
+  - Test the suspected cause first (LUX-73: the checkout case: surfacing the cost early beat shortening the form): before building the Settings field, ship the chip + rate date and watch whether users still open the picker.
+- Edge cases: GPS mode before country is known persists EUR→INR first (flows §6.4): stop persisting until the user acts; user changes TO manually in Japan → pin; travel from Japan to Korea → pinned pair stays but chip appears; local currency missing in `_COUNTRY_CURRENCY_MAP` (Peru, Costa Rica) → say "Currency not recognised" not INR; Croatia still HRK (D-C5); same FROM=TO.
+- Microinteraction: Trigger chip tap → Rules: sets TO, clears the pin, refetches rate once → Feedback: result and header crossfade 200 ms, chip disappears → Loops: chip reappears only when destination ≠ TO and not dismissed this session (MI-18).
+- Copy: header "Japan — Japanese Yen" stays; chip "Convert to Japanese yen (JPY)"; footer "1 EUR = 163.4 JPY · rate of 12 Dec".
+- Measure: "We believe converting to the local currency takes fewer taps if a traveller sees a one-tap chip." Signal: counter `cd_chip_taps` vs `cd_picker_opens` per trip-mode open; pass: chip used in at least 50% of mismatched opens and picker opens drop 30% (baseline from current counter first, LUX-55).
+- Dev checklist: Money-surface check (end-to-end-experience): header, controls, result, source and date all agree; test GPS-mode first render; Constraint audit "default values pre-fill the most common option" (DET-73).
+- Severity review: keep High.
 
 ### ☐ UX-D-16 · Currency result: say why it is blank, keep the stale rate, announce changes
 - Severity: Medium
@@ -1250,6 +4979,24 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: Offline after one successful load still converts and says the rate date; invalid input shows an inline message.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-42`, `DET-76`, `UXH-74`, `MI-36`, `MI-39`, `WT-85`, Apple `entering-data.md › Best practices`
+- Heuristic: H9 Help users recognize, diagnose, and recover from errors · Nielsen severity 3 (frequency: every offline use after 24 h, and every failed picker change; impact: blank result with a wrong rate line beneath it; persistence: until reload)
+- What the skills add:
+  - Never display a result with a rate that belongs to another pair (D-C3). When the new pair has no rate: clear the rate line, show `cdError` with Retry, keep the typed amount (MI-36 preserve work).
+  - Stale-while-offline (MI-42, DET-75 graceful degradation): use the last cached rate of any age, flagged. The flag must be visible next to the number the user will act on, not only in a footer: "≈ ₹9,040 · offline rate from 10 Dec" (DET-77, SJ-47).
+  - Overflow: cap input at a sane maximum (e.g. 1e12) and say so; do not print "0" for Infinity (MI-08 constrain, MI-09 maximum).
+  - Validation timing: inline under the field on blur / after 300 ms (DET-52, MI-37), message states the expectation: "Enter a positive amount" (DET-42). Do not block typing; do not use `min` alone since typing bypasses it.
+  - Comma decimals: `type=number` behaves per browser/locale (flows §6.6). Switch to `type="text" inputmode="decimal"` and normalise "12,50" → 12.5 (DET-41 accept flexible formats; IOS-24/IOS-25). This also fixes iOS rendering of the decimal key on some locales (see UX-D-27).
+  - Result is a live region (`aria-live=polite`, debounced) and uses tabular figures (WT-46, TD-16).
+- Edge cases: offline from the start with no cache (first-ever open): say "Rates need a connection once" (MI-42); 0 amount; very small amounts with 6 dp; negative; paste with currency symbol or spaces ("€ 1,234.50"): strip; swap while no rate.
+- Microinteraction: Trigger type/quick amount → Rules: result recomputed on each valid keystroke (no network), rate fetch only on pair change → Feedback: result updates <100 ms, skeleton only when a fetch is in flight, offline chip when stale → Loops: rate cache 24 h fresh, any age usable offline.
+- Copy: error "Rate unavailable for EUR → JPY. Check your connection." [Retry]; stale "Offline rate from 10 Dec"; invalid "Enter a positive amount".
+- Measure: "We believe offline users complete a conversion if the app falls back to a dated cached rate." Signal: counter `cd_stale_rate_used` vs `cd_no_rate`; pass: `cd_no_rate` below 5% of offline opens. 5-user test in airplane mode.
+- Dev checklist: Error message checklist (DET-62, SKILL.md › Design for Error); state table for pair-change failure; test airplane mode after one successful load and after clearing the cache.
+- Severity review: keep Medium; raise to High if the previous-pair rate line is not removed (shows a wrong number).
+
 ### ☐ UX-D-17 · Currency picker panel: finish the V6 pass and prevent iOS focus zoom
 - Severity: Low
 - Lens: Visual & craft
@@ -1260,6 +5007,22 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Set both inputs to 16 px; use "Search currency or country…"; make the picker a standard sheet row list with a 44 px close; show the most-used and local currency at the top.
 - Acceptance: Focusing either field on iPhone Safari does not zoom the page; picker rows at least 44 px tall.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-24`, `IOS-26`, `IOS-28`, `UXH-53`, `RUI-42`, `IOS-35`, Apple `pickers.md › Best practices`
+- Heuristic: H4 Consistency and standards (iOS focus-zoom) · Nielsen severity 2 (frequency: every picker/planner field focus on iPhone; impact: page jumps, layout shifts; persistence: until blur and pinch-out, which is disabled)
+- What the skills add:
+  - 16 px on every input in this area: search, planner (15 px, style.css:2299), amount (verify; the amount field is 30 px display so it is fine), UXH-53 (mobile body ≥16 px). This is a rule for all inputs: the legacy `.text-[13px]` on `#sgpInput` (index.html:2634) overrides V6 unless `!important`.
+  - Pickers (IOS-35): row = current value + chevron, selection list with a checkmark on the selected option. The panel is already shaped like that; add the "Recent and local" group at top (UXH-22 recognition over recall; first pass has this) and sticky search with `enterkeyhint="search"` and `type="search"` (IOS-26).
+  - Keyboard avoidance (IOS-28): when the keyboard opens, the list must remain scrollable and the selected row visible; use `scrollIntoView({block:'nearest'})` on focus and `100dvh`-based max-height.
+  - Close affordance: 44 px close with `aria-label`; the first pass says label and hit area; also ensure the inline panel is Esc-closable before the sheet (UX-D-13).
+  - Placeholder is not a label (DET-21, RUI-43): add a visible label "Currency or country" or `aria-label` equal to it.
+- Edge cases: no results ("No currencies found": add "Try a country name or code, for example JPY"); search by diacritics ("Zloty", "Côte"): normalise NFD (WT-51 charset); 70 rows render cost on low-end Android (virtualise if >100); landscape: panel 200 px list is ~1 row.
+- Copy: "Type a currency or country..." → "Search currency or country…"; empty "No match. Try a code, like JPY."
+- Measure: not needed. QA on a real iPhone (SJ-61): focus search, no zoom, no horizontal shift.
+- Dev checklist: Keyboard input checklist (ios-hig `keyboard-input.md`): keyboard type, submit label, autocapitalize off, accessory; confirm `font-size:16px` computed on both inputs.
+- Severity review: keep Low.
 
 ### ☐ UX-D-18 · Make the stargazing date picker consistent with its trigger
 - Severity: Low
@@ -1272,6 +5035,23 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: Same term in trigger and sheet; days after the seventh are visually distinct from days 1–7; focus lands on the new trigger after choosing.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `DET-39`, `UXH-21`, `MI-35`, `MI-09`, `RUI-75`, Apple `pickers.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (frequency: every date pick; impact: two names for one concept, disabled days unreadable; persistence: permanent)
+- What the skills add:
+  - One term per concept (UXH-20): trigger "Pick a night", sheet "Pick a night", result header "Night of Wed 28 Dec"; this ties to UX-D-31 where "day" vs "night" confuses the score meaning.
+  - Constrain, then explain (MI-35, DET-43): greyed-out days must say why. A one-line legend under the grid: "Dimmed days have no forecast yet" and a dot or lighter tint for days 8-16 with legend "Less reliable" (matches the subtitle).
+  - Disabled contrast: `#3d4559` on `#121826` ≈ 1.9:1 is fine for truly disabled controls (WCAG exempts inactive components), but the item's real problem is that past days and out-of-range days look identical (RUI-75: do not rely on colour alone). Give past days a different treatment (a strikethrough-free, even lower opacity plus no dot) so "can't pick" has two reasons.
+  - Focus return: after selecting a night, focus lands on the new "Change night" button, announced with the new value (RUI-80 focus actions; D-P7).
+  - Keyboard: arrow keys between days, PageUp/PageDown change month, Home/End week start/end (native grid pattern); first pass keeps month nav + Esc.
+- Edge cases: device date vs destination date differ by a day (D-P11), so "today" in the sheet may not be the first selectable night: show the destination date in the sheet subtitle; month boundary 31 → 1; a saved place whose cached data is older than 16 days (picker allows days beyond data, header shows raw ISO date, flows §4.4): disable beyond data end; dark-sky "new moon" markers could be added later but not now (SJ-22 add requires kill).
+- Microinteraction: Trigger "Pick a night" → Rules: modal, selected day focused, Esc cancels → Feedback: selected day filled accent, strip scrolls and highlights the card for 600 ms → Loops: none; reopens on the selected month.
+- Copy: "Pick a Date" / "Change Date" → "Pick a night" / "Change night"; "Forecast available up to 16 days ahead" → "Up to 16 days ahead".
+- Measure: not needed (low severity). 5-user first-click test: "see how tonight looks in 10 days", 5 of 5 find the button.
+- Dev checklist: State Design checklist (all states: today, selected, past, no forecast, less reliable); VoiceOver reads "Friday 14 December, selected, less reliable forecast".
+- Severity review: keep Low.
+
 ### ☐ UX-D-19 · Sentence-case and consistent naming across the planner
 - Severity: Low
 - Lens: Content & writing
@@ -1282,6 +5062,21 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: "Best night this week", "Pick a night", "Location planner" (or "Stargazing planner"), "Saved places"; unify "7-day" vs "16-day" copy.
 - Acceptance: No string in the planner has a capital letter after the first word except proper nouns.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `UXH-09`, `SJ-19`, `SJ-51`, `WT-64`, Apple `writing.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (cosmetic, frequency high, impact low)
+- What the skills add:
+  - A copy table in the repo (LUX-43 voice and tone, SJ-49 tone continuity) instead of fixing five strings: one row per planner string, with the sentence-case form and a lint test that fails on `/[a-z] [A-Z][a-z]/` in labelled strings.
+  - Resolve a naming decision, not only case: is it "Stargazing planner", "Location planner" or "Plan a stargazing trip"? One noun for the feature across Tonight's-sky row, panel header and empty state (UXH-20). Recommend "Stargazing planner" since it describes the object, not a trip.
+  - Reconcile numeric claims at the source: "7-day forecast" (index.html:2585) vs 16 days fetched (D-P6). One constant `SGP_FORECAST_DAYS=16` interpolated into all strings (DET-79).
+  - Cut words (UXH-09, SJ-19): "Tap to refresh & view" under Saved locations, "Forecast available up to 16 days ahead", "Find a dark sky…" empty copy; keep one verb per line.
+- Edge cases: other languages (UXH-77: +30% length; the strings live in code, so no i18n today: externalise them in one object so a future `Save2Go_UI_Strings.xlsx` pass can read them); VoiceOver reading "7-Day Seeing Forecast" (title case, hyphen) fine.
+- Copy: "Best Night This Week" → "Best night this week" · "Location Planner" → "Stargazing planner" · "Saved Locations" → "Saved places" · "7-Day Seeing Forecast" → "Seeing, next 7 nights" · "Plan a stargazing trip · Any place · 7-day forecast" → "Plan a stargazing trip · Any place · up to 16 days".
+- Measure: none; copy lint in CI or a one-time grep.
+- Dev checklist: read every string aloud (SJ-51); compare to `Save2Go_UI_Strings.xlsx` rows for this area; grep for capital letters after the first word.
+- Severity review: keep Low.
 
 ### ☐ UX-D-20 · Planner search: accept common coordinate formats and explain the field
 - Severity: Medium
@@ -1294,8 +5089,26 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: All five formats in the register resolve; pills are tabbable; double-tapping Go sends one request.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-41`, `DET-42`, `DET-59`, `MI-41`, `MI-45`, `IOS-24`, `IOS-26`, `UXH-04`, `RUI-81`
+- Heuristic: H5 Error prevention (and H9) · Nielsen severity 3 for the contradictory error (the app tells the user to do what they just did), 2 for the rest
+- What the skills add:
+  - Accept flexible input and normalise (DET-41): one `parseCoords()` function covering `lat,lon`, `lat lon`, `lat°N lon°E`, `48.85N 2.35E`, `N48 51.4 E2 21.1` (decimal minutes), and `geo:` URIs from Maps shares. Validate ranges (|lat|≤90, |lon|≤180) and swapped order ("2.35, 48.85" is legal but probably swapped for most European sites: do not guess, show the resolved place name so the user can see it).
+  - Confirm what was understood (DET-78 show current state): after a coordinate hit, the header shows "48.8566, 2.3522 · near Paris" so a typo that resolved somewhere else is visible.
+  - Error tone (UXH-04, DET-42): say what the field expects, once, with an example: "That doesn't look like a latitude and longitude. Try 48.8566, 2.3522." (DET-62: what, how to fix.) Distinguish three failure types: format (inline, red border, `aria-invalid`), not found ("No place called “x”. Try adding the country."), network ("Couldn't reach the place search. Check your connection.").
+  - Keyboard fit (IOS-24/26): `enterkeyhint="search"`, `inputmode="search"`; the current field is `type="text"` with `autocapitalize="off"` and no hint (index.html:2629-2636). `autocomplete="off"` is right.
+  - Double-submit (MI-41, MI-45): disable Go and show an inline spinner; use a request token so a late first response cannot overwrite a second one (D-P10).
+  - Hint pills → `<button>`s with 44 px height; saved cards → one `<button>` row with a separate trash (RUI-81). Convert, do not add roles.
+- Edge cases: empty query silently does nothing (aap.js:4136): focus the field and show "Type a place, coordinates or a Maps link"; Maps short links get an explanatory error (exists); pasting a URL with a trailing space or surrounding quotes; very long text paste; RTL place names; search while offline.
+- Microinteraction: Trigger Enter/Go → Rules: parse coords first, then URL, then geocode; single in-flight request → Feedback: Go becomes spinner, results replace skeleton → Loops: last query retained (it is) with a clear (×) button (UX-C-22 for the same pattern).
+- Copy: "Couldn't find "48.8566,2.3522". Try a more specific name … or enter GPS coordinates." → format error "That doesn't look like a latitude and longitude. Try 48.8566, 2.3522."; not found "No place called “Matera”. Try adding the country."
+- Measure: "We believe more searches succeed if coordinates in any common format resolve." Signal: local counter `sgp_search_fail_coordlike` (query matches /^[-\d.\s,NSEW°]+$/ and fails); pass: 0 failures across the five register formats in a unit test; in the field, coordinate-like failures below 5% of coordinate-like queries.
+- Dev checklist: unit tests for the five formats + 5 invalid; Form validation heuristics (UXH-88: errors inline, not modal); double-tap Go sends one request.
+- Severity review: keep Medium.
+
 ### ☐ UX-D-21 · Add Undo to deleting a saved stargazing place
-- Severity: Medium
+- Severity: Medium → **Low** (skill review)
 - Lens: Interaction
 - Principle: Agency
 - Flow: Part D › Planner › saved locations  · Register: D-P8
@@ -1304,6 +5117,23 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Delete then show the V6 snackbar "Removed Matera · Undo" (5 s). Enlarge the hit area to 44×44 (UX-D-14).
 - Acceptance: Delete a saved place; Undo within 5 s restores it in the same position.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-46`, `UXH-19`, `UXH-58`, `IOS-42`, `IOS-43`, `MI-69`, `MI-88`, `SJ-16`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (frequency: low, deleting a saved place is occasional; impact: lost place is re-findable by search; persistence: lasts until the user re-searches)
+- What the skills add:
+  - Undo model: the app has two or three (UX-0-07). Use the shared snackbar component, not a bespoke one, so duration, position and focus are consistent (UXH-20, MI-84-MI-88). Undo window: the existing 5 s is inside the 4-8 s band (DET-55); give it a manual dismiss and pause on focus (MI-87).
+  - Restore in the same position with the same data (including its cached forecast), not by re-fetching (MI-88: Undo accepted even if fade has started). Because the delete mutates `saved[]` in place (aap.js:4764-4783), keep the removed object and its index in a closure.
+  - Do not add a confirm dialog (DET-45, IOS-42): this is cheap and reversible. Overrides the instinct to "protect" with a dialog.
+  - Fix the "is current result" check: match on lat and lon, not latitude only (D-P8), otherwise deleting "Oslo" can hide results for "Lagos" at a similar latitude. Keep this in the same change (DET-74 several layers).
+  - Because the severity is low (re-findable), choose the cheapest layer: soft delete with Undo, no trash/recently deleted store (SJ-10 deletion pass).
+- Edge cases: delete twice in a row (the first Undo becomes unavailable: keep a stack of 3, UX-A-16); delete the place currently displayed, then Undo → result re-appears; app backgrounded during the 5 s window (commit on timeout or on `visibilitychange`); Undo after the 10-place cap (restoring beyond max: restore replaces the newest, not silently dropped); VoiceOver: snackbar `role=status`.
+- Microinteraction: Trigger trash button → Rules: remove from list immediately, keep object for 5 s → Feedback: row collapses 200 ms, snackbar "Removed Matera · Undo" → Loops: none.
+- Copy: snackbar "Removed Matera. Undo".
+- Measure: not needed (standard pattern). Check: Undo restores position and data in 5 of 5 tries.
+- Dev checklist: Swiss-cheese layers (DET-74): constraint (44 px, spacing), feedback (snackbar), undo; test Undo at 4.9 s, after tab switch, and with 2 rapid deletes.
+- Severity review: lower to Low (Nielsen 2: the data is re-fetchable and capped at 10; keep it in the batch with UX-0-07 rather than as a stand-alone release).
 
 ### ☐ UX-D-22 · Stop the holiday button from pulsing forever and say which holiday it is
 - Severity: Medium
@@ -1316,6 +5146,23 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: With reduced motion the button is static; the label and bubble include the holiday name; animation ends after about 8 s.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-65`, `RUI-66`, `MI-50`, `MI-20`, `DET-65`, `UXH-86`, `TD-35`, Apple `accessibility.md › Motion`
+- Heuristic: H1 Visibility of system status (and H8 Minimalist) · Nielsen severity 2 (frequency: on holidays only, a few days a year per city; impact: perpetual red shake in the map corner, some users get nauseated; persistence: for as long as the page stays open)
+- What the skills add:
+  - Notification etiquette (MI-50: system triggers relevant, not frequent; MI-20 never escalate): a holiday is "relevant" once per day per city. Pulse three cycles (about 8 s) then rest (RUI-66: no infinite loops), and do not repeat on every city-filter change or tab return (aap.js:717, 1406 per flows §7.1); store `holiday_seen_<city>_<date>`.
+  - Reduced motion: wrap the animation in `@media (prefers-reduced-motion: no-preference)` exactly as the UV pulse already does (style.css:1387-1391), so the app has one pattern, not two (UXH-20). The first pass says "none"; the best state under reduced motion is a static badge, which remains discoverable.
+  - Colour semantics: `bg-red-600` is the app's destructive/error colour (`--v6-bad`). A neutral informational event should use the amber of the itinerary banner (itinerary.js:2094, `bg-amber-500/8`) so the same event looks the same in both places (UXH-20, UXH-80).
+  - The bubble must carry the information (DET-65, UXH-12): "Today is Bastille Day in Paris" with the data that already exists (flows §7.2). Do not require a tap to learn what it is (DET-28 status needs text).
+  - Do not let the badge hide a map control: it sits bottom-left at 48×48; check overlap with the compass/zoom at 360 px (UX-B-08).
+- Edge cases: multiple holidays on one date (show the first + "and 1 more"); regional holidays (see UX-D-35); city in another timezone than device date; user selects two cities (badge hidden by design: say nothing, which is correct but unannounced); bubble 2.6 s is shorter than reading time for a sentence (DET-55: 4-8 s with a dismiss).
+- Microinteraction: Trigger tap on badge → Rules: bubble opens, stays 6 s, dismiss by tap or timer → Feedback: static badge with a dot after it has been seen → Loops: pulses only the first time each day per city.
+- Copy: bubble "Public holiday reminder! Check the calendar of the selected city." → "Today is Bastille Day in Paris. Shops may be closed." (only add the second sentence if verified data supports it; otherwise omit); aria-label "Public holiday today in Paris: Bastille Day".
+- Measure: not needed; QA with reduced motion on: no animation; with motion on: stops by 8 s.
+- Dev checklist: Animation checklist (refactoring-ui: purpose, reduced motion, GPU-only); grep `holidayShakeAnim` outside a media query; check the bubble stays within the viewport at 360 px.
+- Severity review: keep Medium (WCAG 2.2.2 pause/stop for animation over 5 s).
+
 ### ☐ UX-D-23 · Do not show wrong-day or contradictory labels as facts
 - Severity: Medium
 - Lens: Content & writing
@@ -1326,6 +5173,22 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Proposal: Show "Clear 100%" (a score) or "0% cloud"; show "No forecast yet" for out-of-range trip days; render a window only if its end is later than its start; replace the footnote with the real formula or "Score combines cloud, humidity, wind and moon".
 - Acceptance: No best window with start = end; the footnote text matches the code; out-of-range days show "No forecast yet".
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-77`, `UXH-18`, `MI-27`, `UXH-13`, `SJ-44`, `RUI-86`, Apple `charts.md › Descriptive content`
+- Heuristic: H2 Match between system and real world (labels contradict values) · Nielsen severity 3 for the wrong-day weather, 2 for the rest (frequency: any trip beyond day 7; impact: a trip day shows someone else's weather)
+- What the skills add:
+  - Label every encoded number with what it is (RUI-86, charts descriptive content): the hourly strip prints the cloud *score* followed by a ☁ glyph. Name the quantity: "Clear 100%" is a score; "0% cloud" is a coverage. Choose one direction for the whole sheet (cloud cover), because Conditions already shows cloud as coverage (UXH-20).
+  - Do not show another day's data as this day's (D-I1): out-of-range days render "No forecast yet" with the date the forecast starts ("Forecast opens 5 Jan"). It is more honest than any fallback (SJ-46 status honesty; DET-77).
+  - Best window must be a window: only render when end > start; a single qualifying hour should read "Best around 2 AM" (UXH-18). Make the window time-contiguous and split on gaps (flows §11.4; D-S2).
+  - Footnote must be the truth: replace with the real model in plain words, "Score combines cloud, humidity, wind, light pollution and moon phase" (UXH-13: concise disclosure); do not print weights that are not used (D-S3). Link the planner footer (correct) so there is one wording (DET-79).
+  - Add D-S7 (low cloud only) and D-S5 explicitly to this item's scope: "Cloud" must show effective cloud (low + weighted mid/high), otherwise the sky tab can say "Clear" under high cirrus (MI-27 partial state: also show which layer).
+- Edge cases: polar day (all hours scored, flows §3.6 ): "No dark hours tonight"; opening after midnight (the "tonight" mixes two nights): label it "Tonight and early morning"; destination in another zone (D-W3); score exactly on a band edge flips colour with a refresh: add hysteresis of 1 point to avoid flicker between "Good" and "Excellent".
+- Copy: "Best window: 12 AM – 12 AM" → "Best around 12 AM"; "100%☁" → "Clear" (≥90) or "10% cloud"; trip chip out of range → "No forecast yet"; footnote as above.
+- Measure: bug and truthfulness fix; QA matrix: single qualifying hour, two nights joined, trip day +20, high-cloud-only sky; zero contradictions between label and value.
+- Dev checklist: Feedback audit "content" group; run the numbers through `_sgBestWindow` with the 5 fixtures; compare footnote text to `_sgHourScore` weights.
+- Severity review: keep Medium for the sheet labels; split the itinerary wrong-day weather (D-I1) out as High because it shows a different day's weather as the trip day's (cross-area with F).
 
 ### ☐ UX-D-24 · Weather sheet loading and layout polish (keep the structure)
 - Severity: Low
@@ -1338,6 +5201,295 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Acceptance: Hourly time labels at least 4.5:1; update stamp reads minutes, hours, then days.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-76`, `UXH-39`, `UXH-67`, `DET-13`, `MI-55`, `IOS-18`, `WT-46`, Apple `sheets.md`
+- Heuristic: H1 Visibility of system status (stale stamp) and H4 · Nielsen severity 2 (frequency: every Today open; impact: dim labels and a meaningless "2880 mins ago"; persistence: permanent)
+- What the skills add:
+  - Information-bearing labels at `--v6-text-2` (7.68:1), not `--v6-text-3` (4.00:1): hourly time, "Feels like", UV advice. Labels may stay small-but-12 px (RUI-05), values larger; do the contrast fix once at the token (UX-0-01) and drop per-component overrides.
+  - Humanised time (UXH-78 locale formatting): `Intl.RelativeTimeFormat` ("2 days ago", "3 h ago"); label states the data's age, not the poll time (DET-77).
+  - The handle bar: a 40×4 px grabber that does nothing is a hidden affordance (DET-13, MI-04, MI-06). Either wire swipe-down-to-close (IOS-18; and UX-0-06 does it for every sheet) or delete it. In a PWA the browser's pull-to-refresh and the sheet drag collide: apply `overscroll-behavior: contain` to the sheet body (MI-82).
+  - Tabular figures in the hourly chips and temperatures so columns do not jitter on refresh (WT-46, WT-85, TD-16).
+  - Hourly strip is a horizontal scroll: add an edge fade/partial next chip as the affordance (DET-12, TD-70).
+- Edge cases: stale cache 3 days old: show "Updated 3 days ago" in `--v6-warn`? Better: text only, and force a refresh on open (UX-D-34); sheet open while the device clock changes (daylight saving); 24 hourly chips on 360 px; keyboard focus reaching chips (scrollable region needs `tabindex=0` and a label, UXH-71).
+- Copy: "Updated 2880 mins ago" → "Updated 2 days ago"; "Updated Just Now" → "Updated just now" (sentence case).
+- Measure: contrast is non-negotiable; relative time is a bug fix. Check: hourly labels ≥4.5:1 by script.
+- Dev checklist: Dark-mode checklist rows "readable text", "hierarchy", "loading visible"; test relative time at 0 min, 59 min, 61 min, 25 h, 3 d.
+- Severity review: keep Low.
+
+# Area D — new items, scorecard and merge notes (part 2)
+
+Companion to `out_D.md` (Item enrichments, not repeated here). New items continue at UX-D-25, matching the cross-references already made in `out_D.md` (D-25 labelled values, D-26 attribution, D-27 locale, D-31 day versus night, D-34 data age, D-35 regional holidays, D-38 vocabulary). Register IDs written "D-xx" are USER_FLOWS issue-register IDs. Code references were re-checked in `/sessions/laughing-relaxed-tesla/mnt/untitled folder/`. Locale and unit rules come from `ux-heuristics/references/cultural-ux.md` (Dates, Currency, Numbers and Units); number, colour and metric-card rules from `refactoring-ui/references/data-visualization.md`. No analytics exist, so Measure lines propose a 5-user test or a local counter.
+
+---
+
+**New items from the skill review (v2)**
+
+### ☐ UX-D-25 · Planner day cards: show a readable score, the full quality word and labelled moon and reliability values · *new in v2*
+- Severity: High
+- Lens: Content & writing
+- Principle: Craft
+- Flow: Part D › Stargazing planner › result day cards  · Register: new (related D-P2, D-P9; UX-D-01 covers the type scale of the same template)
+- Evidence: Each day card (`aap.js:4373-4398`) stacks five items: date 8.5 px, score 22–26 px, quality word 7.5 px, moon icon plus "N%" at 7 px, and "N% conf" at 6.5 px in slate-700 (about 2.3:1 on the dark card, measured value for slate-600 is 2.34:1, so slate-700 is lower still). The quality word is `qual.label.split(' ')[0]` (`aap.js:4397`), so "Very Poor" prints as "Very" and "Poor" prints as "Poor": two different results look alike. A footnote at 7.5 px, `aap.js:4503`, tells users "Moon % = illumination · Conf % = forecast confidence". "Conf" is shortened jargon, and "% conf" beside a score suggests the score might be wrong 14 % of the time.
+- Why: RUI-06 (key number large, context small and labelled), RUI-05 (de-emphasise metadata, do not make it unreadable), UXH-02 (clear names), DET-28 (status needs text), IOS-52 (11 pt floor), UXH-67 (4.5:1), RUI-90 (consistent precision, right-align numbers).
+- Proposal: Keep the score as the one large element. Under it print the full quality word at 12 px ("Very poor", sentence case). Replace the two micro values with one 12 px line "Moon 12% lit" (icon + words) and drop "conf" from the card; show reliability only when it is low, as a chip "Low reliability" with a 13 px help line in the detail view ("Forecasts beyond 7 days are less certain"). Delete the 7.5 px footnote. Cards min-width 64 px, scroll with an edge fade (DET-12).
+- Acceptance: Every text on a day card is ≥ 12 px and ≥ 4.5:1; "Very poor" and "Poor" are distinguishable; the footnote is gone and moon illumination reads "Moon N% lit".
+- Effort: S
+- Skills: `RUI-06`, `RUI-05`, `UXH-02`, `DET-28`, `UXH-67`, `RUI-90`
+- Heuristic: H2 Match between system and real world · Nielsen severity 3 (every planner use / the main choice screen mislabels and is unreadable / persistent)
+- Edge cases: 16 cards in a 360 px scroller (show 4.5 at a time to hint scrolling); past day dimmed at opacity 0.38 (fails contrast, replace with a "Past" label and normal contrast); score ties; colour-blind users (the quality word is the non-colour channel, keep it); long localised quality words (30 % expansion, UXH-77).
+- Microinteraction: Trigger → tap a day card. Rules → select the night, scroll it into view. Feedback → selected ring (exists), 100 ms. Loops & modes → none.
+- Copy: "Very" → "Very poor"; "12%" and "84% conf" → "Moon 12% lit"; footnote "Moon % = illumination · Conf % = forecast confidence" → removed.
+- Measure: We believe users pick the right night faster if cards read plainly. Signal: 5-user task "find the best night this week", time and wrong picks; pass = 5/5 correct in < 10 s (baseline: expect hesitation on "conf").
+- Dev checklist: contrast and size scan of the card (computed values); check "Very poor" renders in full at 360 px; reuse the V6 type tokens from UX-D-01.
+- Not covered by: UX-D-01 (type scale and contrast of the template in general; does not name the truncated "Very" bug or the conf wording), UX-D-19 (casing), UX-D-23 (label contradictions elsewhere).
+
+### ☐ UX-D-26 · Credit every data source where the data is shown (and stop crediting the wrong one) · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part D › Weather sheet, Tonight's sky, planner, overlay, currency  · Register: D-C6 (currency only), new for the rest
+- Evidence: The currency sheet says "ECB · Updated daily" (`index.html:2779`) while rates come from fawazahmed0 currency-api (D-C6). Weather and sky use Open-Meteo, 7Timer and Nominatim; the only visible credit is a "7Timer ✓" chip (`index.html:2541`) and the overlay's tile credit "Falchi LP 2022" in the Leaflet attribution control (`map.js:2352`). grep finds no "Open-Meteo" text in `index.html`. Holidays come from Nager.Date with no credit. The map has OSM credit (`map.js:478-489`). Open-Meteo's free tier asks for attribution (check current terms before relying on this). Beyond licensing, users judge a forecast by who made it.
+- Why: UXH-13 (brevity must not omit critical disclosures), WT-27 (never bury disclaimers in tiny, low-contrast type), DET-77 (say how fresh and from where), SJ-47 (trust surfaces must match reality), UXH-48 (goodwill).
+- Proposal: One shared footer row at the bottom of each sheet (13 px `--v6-text-2`, not 7 px): Weather "Weather data by Open-Meteo.com"; Tonight's sky "Weather by Open-Meteo, astronomy forecast by 7Timer, light pollution by Falchi et al."; Currency "Rates from currency-api, as of 12 Dec" (the true source, with the date from UX-D-16); Holidays "Holiday dates from Nager.Date". Make names links where the licence asks. Put the same list in a Settings › About "Data sources" row.
+- Acceptance: Each of the five surfaces names its true source in ≥ 12 px text; "ECB" appears nowhere unless the source changes to ECB.
+- Effort: S
+- Skills: `UXH-13`, `WT-27`, `DET-77`, `SJ-47`, `UXH-48`
+- Heuristic: H2 Match between system and real world · Nielsen severity 2 (every use of the surfaces / trust and licence risk, no task blocked / persistent)
+- Edge cases: sheet scrolled so the footer is off-screen (acceptable: it is a footer); 360 px wrap of the long Tonight's sky line (allow two lines, WT-77); offline (credit still true); the credit should not push the home-indicator inset (UX-B-35).
+- Microinteraction: not interactive except optional links.
+- Copy: "ECB · Updated daily" → "Rates from currency-api · 12 Dec"; "Weather data by Open-Meteo.com".
+- Measure: Not an experiment; a licence checklist: list each API, its attribution rule, and where it is shown.
+- Dev checklist: one `SOURCES` constant used by all footers and Settings; check contrast and size against UX-0-01; verify links open in a new tab with `rel=noopener`.
+- Not covered by: UX-D-16 (rate date and stale rate in the converter), UX-D-23 (contradictory labels). D-C6 in the register covers only currency.
+
+### ☐ UX-D-27 · Weather and sky ignore the user's units, clock and date language · *new in v2*
+- Severity: Medium
+- Lens: Conventions
+- Principle: Familiarity
+- Flow: Part D › Weather sheet, Tonight's sky, planner, map pill  · Register: new (D-C7 touches decimal input only; see UX-D-36)
+- Evidence: Temperature is Celsius only, with no `temperature_unit` parameter in any fetch and a pill regex that requires "°C" (flows §1.4; `ui_v6.js:295`; `map.js:2231`). Times use a hard-coded 12-hour "3PM" / "10 PM" / "~9:00 PM" in four builders (`aap.js:3080-3082`, `3384-3386`, `3692`, `3778-3780`, `5977-5980`), while the overlay prints 24-hour UTC (UX-D-12). Planner dates use `toLocaleDateString('en-US', …)` (`aap.js:4057`, `4277`, `4289`, `4293`, `4305`), so a French user gets English weekday names while the currency sheet uses the browser locale. Wind speed and pressure units are never user-chosen.
+- Why: UXH-79 (respect Celsius vs Fahrenheit, metric vs imperial, 12 vs 24 h), UXH-78 (format via `Intl`, locale-aware), DET-39 (unambiguous dates: names not numbers), UXH-77 (text expansion), cultural-ux › Dates, Numbers and Units.
+- Proposal: One `fmt` module: `fmtTime(date, tz)` using `Intl.DateTimeFormat(undefined, {hour:'numeric', minute:'2-digit'})` (respects 12/24 h by device), `fmtDate` with `undefined` locale and month names, `fmtTemp(c)` and `fmtWind(kmh)` with Settings rows "Temperature: Auto / °C / °F" and "Wind: Auto / km/h / mph / m/s" (Auto from `navigator.language`; en-US and a few others default to °F and mph). Pass `temperature_unit` and `wind_speed_unit` to Open-Meteo instead of converting client-side. Update the pill regex to accept either unit. Keep UTC-to-local conversion from UX-D-12 in the same helper.
+- Acceptance: With device locale `en-US` the pill reads "64°F" and times "10 PM"; with `fr-FR` the same data reads "18 °C", "22:00" and "mer. 28 déc."; no `'en-US'` literal remains in the planner.
+- Effort: M
+- Skills: `UXH-78`, `UXH-79`, `DET-39`, `UXH-77`, `WT-46`
+- Heuristic: H2 Match between system and real world · Nielsen severity 2 (every non-metric or non-English user / mild misreading, no blocked task / persistent)
+- Edge cases: unit switch while a cached payload exists (cache keys include unit, or store Celsius and convert at render); hourly strip widths with "10:00 PM" vs "22:00" at 54 px; RTL languages (mirror the strip direction only if the app localises, cultural-ux › RTL); pill regex still shows "—°" when data is missing; saved planner places stored in Celsius must convert; Arabic-Indic digits via `Intl` (decide to keep Latin digits for tabular alignment, WT-46).
+- Microinteraction: Trigger → Settings unit row. Rules → apply instantly to all open surfaces. Feedback → values change without a reload. Loops & modes → "Auto" default; override persists.
+- Copy: "Feels Like: 18°C" → "Feels like 64°F" (also sentence case, see UX-D-19).
+- Measure: We believe non-metric users read weather correctly if units follow their device. Signal: 5-user test with US-locale devices, "is it warm enough for a t-shirt?"; pass = 5/5 answer without converting in their head.
+- Dev checklist: cultural-ux Quick Reference (units, dates, numbers); test locales `en-US`, `en-GB`, `de-DE`, `ja-JP`, `ar`; grep for `'en-US'`, `AM'` and `°C` literals.
+- Not covered by: UX-D-12 (zone and 24 h UTC on the overlay), UX-D-36 (currency formatting), UX-B-37 (distances), UX-D-16 (comma decimals in the converter input).
+
+### ☐ UX-D-28 · Hourly strip: hidden 0 % rain at 8 px, and no "rain soon" summary · *new in v2*
+- Severity: Low
+- Lens: Visual & craft
+- Principle: Purpose
+- Flow: Part D › Weather sheet › Today › Next hours  · Register: new (UX-D-24 handles other strip sizes)
+- Evidence: Each hourly chip prints precipitation only when `slot.precip > 0`, at 8 px blue; otherwise it prints a transparent "0%" placeholder (`aap.js:3091-3093`). The time label is 9 px (`aap.js:3088`). A blank can mean "no rain" or "no data", and a user scanning for tonight's rain has to read 24 tiny chips. There is no single sentence such as "Rain from 4 PM".
+- Why: RUI-86 (a single message deserves a big number or a sentence, not 24 small ones), DET-28 and UXH-11 (blank is not a state), RUI-88 (highlight thresholds), WT-05 (dashboard type needs a clear hierarchy), UXH-52 (answer "what can I do here?" in 3–4 s).
+- Proposal: Above the strip, one 14 px summary line from the data: "Dry for the next 24 h", "Rain likely from 4 PM (70%)" or "Showers 2–5 PM". In the strip, print "0%" in `--v6-text-3` at 11 px for dry chips (no transparent text) and tint chips with ≥ 40 % rain with the blue accent plus a drop icon (not colour alone, UXH-69). Time label 12 px (shared with UX-D-24).
+- Acceptance: The summary sentence matches the strip for 5 test payloads (dry, one shower, all day rain, rain tomorrow only, missing precipitation = "Rain forecast unavailable"); no chip contains transparent text.
+- Effort: S
+- Skills: `RUI-86`, `RUI-88`, `DET-28`, `UXH-52`, `UXH-69`
+- Heuristic: H1 Visibility of system status · Nielsen severity 1 (daily glance / mild effort / persistent)
+- Edge cases: missing `precipitation_probability` in the payload (say unavailable, not dry); snow versus rain wording; summary in a different time zone (use the place's local hours, UX-D-12); 24 h of rain (one sentence, not a list); locale hours (UX-D-27).
+- Microinteraction: not interactive.
+- Copy: (blank) → "Dry for the next 24 h" / "Rain likely from 4 PM".
+- Measure: We believe users decide faster about an umbrella if a sentence is shown. Signal: 5-user task "will you need an umbrella today?", seconds to answer; pass = median < 5 s (baseline estimate 10 s).
+- Dev checklist: data-visualisation threshold annotation rule (RUI-88); five payload fixtures; verify no layout shift when the sentence appears after load.
+- Not covered by: UX-D-24 (strip padding, sizes of hour and temperature, scroll affordance), UX-D-23 (cloud "100%☁" label).
+
+### ☐ UX-D-29 · Offer a red night-vision display for the sky screens · *new in v2*
+- Severity: Low
+- Lens: Interaction
+- Principle: Purpose
+- Flow: Part D › Tonight's sky, planner, map sky overlay  · Register: new
+- Evidence: The sky tools are used outdoors at night, but all surfaces use the same dark-blue V6 theme with a violet accent and a white-ish text token (`--v6-text`), and a bright map. The overlay is also forced to 28 % in daylight (`style.css:2268`). No red-light, dim or night-vision option exists (grep for `night-vision`, `nightVision`, `red-mode`, `redMode` and `red light` finds nothing). Stargazers protect dark adaptation with red light, an astronomy convention found in dedicated star apps; this is a domain convention, not in the nine skills, so it is labelled Judgment.
+- Why: Judgment (domain convention); MI-78 (a mode must be unmistakable and always escapable), UXH-42 (resolve conflicts by context), RUI-73 (semantic tokens that swap per theme make this cheap), SJ-12 (one setting only where contexts truly diverge: this one does).
+- Proposal: A "Red light" switch inside the Tonight's sky sheet header (persisted): remaps `--v6-text`, accent and surfaces to a red/black palette (text ≥ 4.5:1 on black), dims the map brightness, and removes white flashes (sheet scrim, spinners). It applies only while a sky surface is open, not app-wide.
+- Acceptance: With Red light on, the weather sheet's Tonight's sky tab and the planner show no pixel whose green or blue channel exceeds 0x40 (red-only palette); turning it off restores V6; setting persists.
+- Effort: M
+- Skills: `MI-78`, `RUI-73`, `UXH-42`, `SJ-12`, `UXH-69`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 1 (a niche, but core to the sky use case / comfort / persistent while stargazing)
+- Edge cases: colour meaning (red also means poor): rely on words and the number, never hue, in this mode (UXH-80); status bar colour on iOS cannot be changed (say so in the design note); contrast checks on red-on-black; interplay with UX-0-11 (increase contrast).
+- Microinteraction: Trigger → switch. Rules → swap the token set; no reload. Feedback → immediate colour change 150 ms, label "Red light on". Loops & modes → one extra mode (MI-79: acceptable at 2).
+- Measure: We believe night users keep the app open longer in the field if the display protects their eyes. Signal: 5 stargazers, 10 min outdoors; pass = 4/5 prefer Red light after trying both (cheap, but only recruit if the sky feature is a core promise).
+- Dev checklist: token swap via custom properties only (no per-component overrides); contrast scan; verify the map overlay legend and the planner use the same tokens.
+- Not covered by: UX-0-11 (increase contrast and light appearance), UX-D-07 (overlay controls sheet), UX-D-09 (legend).
+
+### ☐ UX-D-30 · Lead Tonight's sky with a verdict sentence and one reason, then the numbers · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Purpose
+- Flow: Part D › Tonight's sky (top of panel)  · Register: new
+- Evidence: The panel shows a gauge (score, quality word), "Best window: 10 PM – 2 AM", a Bortle line, chips (Transparency, Seeing, 7Timer ✓), a Moon card and a Conditions grid (`aap.js:3618-3664`, flows §3.4). Eleven numbers appear before the user learns what to do. The decision "Is it worth going out tonight?" requires combining score, window, moon and cloud by hand. The first-night-slot conditions can also describe a different hour than the best window (flows §3.4).
+- Why: SJ-06 and SJ-35 (value is the thing the user came for; set a numeric experience constraint: answer in one glance), UXH-52 (3–4 s: what is this, what can I do), UXH-09 (cut words, lead with the outcome), RUI-06 (key number large, context small), RUI-03 (one thing with all three hierarchy levers).
+- Proposal: Add one 16 px sentence under the gauge generated from the data, e.g. "Good night for stars. Clear from 10 PM to 2 AM; the moon sets at 1 AM." Rules: verdict from the quality band, one reason from the largest negative factor (cloud, moon, wind, humidity), the best window from `_sgBestWindow`. If the score is Poor or below: "Not tonight: clouds until 3 AM. Try Thursday (82)." (use the planner's best night). Show numbers below as supporting detail; hide the chips behind "Details" (UXH-09, SJ-10 deletion test for Transparency/Seeing chips).
+- Acceptance: In 5 test payloads the sentence matches the data and fits two lines at 360 px; with no night hours it says "No dark hours tonight"; the sentence updates on refresh without replaying the gauge animation.
+- Effort: M
+- Skills: `SJ-06`, `SJ-35`, `UXH-52`, `UXH-09`, `RUI-06`, `RUI-03`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (every Tonight's sky use / extra effort, not wrong / persistent)
+- Edge cases: polar day (all hours scored, no night: say "No dark hours"); before sunset (window is later today); after midnight (the window started yesterday, "Until 2 AM"); stale cache (prefix "As of 3 h ago", UX-D-34); the sentence must use plain words (UX-D-38) and the user's time format (UX-D-27).
+- Microinteraction: not interactive; updates on refresh with a 150 ms crossfade.
+- Copy: (none) → "Good night for stars. Clear from 10 PM to 2 AM; the moon sets at 1 AM."
+- Measure: We believe more users get the answer in one glance if a verdict sentence leads. Signal: 5-user task "should we go out tonight?", time to answer; pass = median < 5 s and 5/5 correct (baseline estimate 12 s).
+- Dev checklist: pure function `skyVerdict(scores, moon, windows)` with unit fixtures; error message checklist for the no-data branches (DET-62); the voice stays plain, no marketing (TD [MKT] not applied).
+- Not covered by: UX-D-06 (gauge accessibility), UX-D-23 (label contradictions), UX-D-38 (term glossary), UX-D-02 (Bortle wording).
+
+### ☐ UX-D-31 · The planner scores nights but labels them as days · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part D › Stargazing planner (day cards, header, date picker)  · Register: D-P2, D-P11 (functional); the labels are new
+- Evidence: Day cards are labelled with a date only, "Wed 28" (`aap.js:4277`), and the section is "Best Night This Week" (`aap.js:4471`) while the score is computed per calendar day (the morning of the previous night averaged with the evening of that date, D-P2, `aap.js:4258-4262`). The target card carries a "Target" tag (6.5 px). The date picker is "Pick a night" (`aap.js:4614`) and the result header "Tonight's Conditions" / "{date} · Conditions" (`aap.js:4533`). So one thing is called day, date, night, target and tonight, and "Wed 28" does not say whether 28 Dec evening or the early hours of 28 Dec.
+- Why: UXH-20 (one term per concept), UXH-18 (real-world words), DET-81 (same action, same result), DET-39 (unambiguous dates), WT-05 (consistent labels in data views).
+- Proposal: Define "night of 28 Dec" as sunset on the 28th to sunrise on the 29th, in the place's local time. Cards read "Wed 28" with a sub-line "to Thu" (12 px), the header "Night of Wed 28 Dec · 8 PM–6 AM", the picker keeps "Pick a night", the tag "Target" becomes "Selected". Compute the score from exactly those hours (fixes D-P2 at the same time) and state the hours in the card detail.
+- Acceptance: The same night is named "Night of …" in the cards, header, calendar and saved card; its score uses only hours from sunset to the next sunrise.
+- Effort: M
+- Skills: `UXH-20`, `UXH-18`, `DET-81`, `DET-39`, `WT-05`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every planner use / users may pick the wrong night / persistent)
+- Edge cases: polar day (no night: "No dark hours"); midnight crossing in the window text ("+1"); destination zone far from the device (D-P11: derive "tonight" from the place's clock); date near the 16-day horizon (partial night); moon-only difference between adjacent nights.
+- Microinteraction: Trigger → select a card or date. Rules → night window derived from sunset and sunrise of that place. Feedback → header text change. Loops & modes → none.
+- Copy: "Tonight's Conditions" → "Tonight"; "Wed 28 · Conditions" → "Night of Wed 28 Dec"; "Target" → "Selected".
+- Measure: We believe users plan the right night if cards say "night of". Signal: 5-user task "book the night with the best sky", check chosen date against the data; pass = 5/5 choose the actual best night.
+- Dev checklist: fixtures across a DST change and a far-east zone; verify the saved cards use the same wording; grep for "Target" and "Conditions" strings.
+- Not covered by: UX-D-18 (calendar consistency), UX-D-19 (casing and naming of features), UX-D-12 (overlay times), UX-D-23 (contradictory labels).
+
+### ☐ UX-D-32 · Saving an 11th place silently deletes the oldest, and a full storage makes Save do nothing · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part D › Planner › Save place  · Register: D-P5, D-P8 (in part)
+- Evidence: `saved.shift()` drops the oldest entry once 10 exist (`aap.js:4747`; `_SGP_MAX_SAVED = 10` at `aap.js:3820`), with no message. Each saved place stores a 16-day hourly payload (D-P5) and the write is wrapped in `try { … } catch (_) {}` (`aap.js:4749-4750`), so a quota error is swallowed and the user sees the Save button behave normally. UX-D-21 covers delete and undo only.
+- Why: DET-66 (no silent failures), DET-75 (graceful degradation, error tolerance), MI-09 (handle max and max+1), DET-88 (complete status), UXH-46.
+- Proposal: At 10 places the Save button says "Replace oldest" and opens a one-line sheet "You can keep 10 places. Remove “Lisbon” to save this?" with a text action "Remove Lisbon and save" and "Cancel" (or let the user pick which to remove from the saved list). Keep a result snackbar "Saved · 9 of 10" for the normal case. Store only the daily summary plus last fetch time, not the 16-day hourly payload (refetch on open), and on a quota error show "Couldn't save. Storage is full. Remove a place or clear weather data in Settings."
+- Acceptance: Saving the 11th place never removes anything without the user's choice; a forced quota error shows the message and keeps the previous list intact.
+- Effort: M
+- Skills: `DET-66`, `DET-75`, `MI-09`, `DET-88`, `UXH-46`
+- Heuristic: H5 Error prevention · Nielsen severity 2 (heavy planners only / a saved place vanishes without warning / persistent)
+- Edge cases: re-saving the same place within 0.1° (replaces, fine, say "Updated"); two tabs saving at once (D-P3 write-back race); a saved place deleted while the background refresh runs (UX-D-21 undo must not resurrect it); private mode with tiny quota.
+- Microinteraction: Trigger → Save. Rules → count < 10 save and confirm; = 10 choose which to replace; storage error tell and keep. Feedback → snackbar or small sheet. Loops & modes → none.
+- Copy: (silent) → "Saved · 9 of 10"; "You can keep 10 places. Remove “Lisbon” to save this?"
+- Measure: Counter `savedPlacesEvicted`; fix and expect 0 silent evictions; add a 5-user test that saves 11 places.
+- Dev checklist: MI-44 boundaries (9, 10, 11) and quota; error message checklist (DET-62); verify the saved-card refresh no longer overwrites the list (D-P3).
+- Not covered by: UX-D-21 (undo for delete only; its Edge cases do not mention the cap), UX-D-01 (type scale), UX-D-34 (freshness labels).
+
+### ☐ UX-D-33 · Make Tonight's sky shareable as one clear image or text · *new in v2*
+- Severity: Low
+- Lens: Interaction
+- Principle: Delight
+- Flow: Part D › Tonight's sky / planner result  · Register: new
+- Evidence: Neither the Tonight's sky panel nor a planner result has a share or copy action (grep finds `navigator.share` only in the itinerary tab, `itin_tab_v6.js:1176`, none in the sky or planner code of `aap.js`; reuse that pattern). A trip companion who is not in the app cannot be told "Friday is the night, 84, window 10 PM–2 AM". A travel app's most social artefact is exactly this verdict.
+- Why: MI-89 and MI-90 (a signature moment must be memorable, frequent, functional; limit to 2–3), SJ-43 (daily use: design the entry point), IOS-87 (share: preview, minimal options, under 10 s), UXH-63 (offer favourites and gestures for power users). Only worth doing after UX-D-30 gives a good sentence.
+- Proposal: A "Share" icon button (44 px, labelled) in the sheet header, using Web Share with text first: "Best night in Lisbon: Fri 28 Dec · 84 · clear 10 PM–2 AM. Moon 12% lit." and a link to the app (no image generation in v1). Fallback to copy-to-clipboard with the snackbar "Copied". Optional later: render a 1080×1350 card from the same data using canvas.
+- Acceptance: On Android and iOS the system share sheet opens with the sentence; on desktop the text is copied and "Copied" appears; no share when data is unavailable.
+- Effort: S
+- Skills: `MI-89`, `MI-90`, `SJ-43`, `IOS-87`, `UXH-63`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 1 (occasional / nice-to-have, no failure / n/a)
+- Edge cases: share disabled while loading or on error; Web Share unsupported (copy); text uses the user's units and time format (UX-D-27); place name privacy: share the city name only, never coordinates (default privacy, UXH-82).
+- Microinteraction: Trigger → Share icon. Rules → build text from the current verdict; share sheet; fallback copy. Feedback → system sheet or "Copied" snackbar 3 s. Loops & modes → none.
+- Copy: (none) → "Copied".
+- Measure: We believe users share a good night if it takes one tap. Signal: local counter of shares per 10 sessions; keep the feature only if ≥ 1 in 10 sessions after 4 weeks (LUX-71: removing it later is a valid outcome).
+- Dev checklist: Share flow under 10 s (IOS-87); test cancel; make sure the text contains no precise location.
+- Not covered by: UX-D-30 (the verdict sentence itself); no existing item covers sharing from Part D.
+
+### ☐ UX-D-34 · One "as of" pattern for every cached or polled number · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part D › Weather sheet, Tonight's sky, planner saved cards, converter, overlay  · Register: D-W8, D-S6, D-S9, D-C2, D-P5
+- Evidence: Freshness is shown five different ways. Weather: "Updated N mins ago" that never moves to hours or days (`aap.js:2708-2711`, D-W8: "2880 mins ago"); weather payload cache `compass_wd_cache_v5` has no expiry and is shown first (flows §0.3). Tonight's sky: reopening does not refresh and says nothing (D-S6, `aap.js:2753-2754`). Background refresh failures are silent (D-S9, `aap.js:3506-3523`). Currency: a fixed "Updated daily" (UX-D-26), cache 24 h (`compass_fx_cache`). Overlay: "Fetching grid data…" disappears after 4 s (`map.js:2947-2949`). Saved planner cards store a payload with no date shown.
+- Why: DET-77 (version and timestamp information that may be outdated), DET-64 (background sync needs a visible indicator with a timestamp), UXH-78 (humanised dates via `Intl.RelativeTimeFormat`), MI-73 (show "last saved" status), DET-80.
+- Proposal: A shared `<span class="v6-asof">` component: text "Updated 3 h ago" (relative up to 48 h, then "Updated 14 Dec"), `--v6-text-2` 12.5 px, with a refresh icon button (44 px) on sheets where refresh is possible. Rules: on open, if cached data is older than 3 h (weather, sky) or 24 h (rates) fetch immediately and show "Updating…"; if the refresh fails keep the data and switch the line to "Couldn't update · showing data from 3 h ago · Retry". Use `Intl.RelativeTimeFormat`. Apply to planner saved cards ("Forecast from 14 Dec").
+- Acceptance: Every sheet in Part D shows one as-of line; a 3-day-old cache says "3 days ago" and triggers a refresh on open; a failed refresh shows the retry line (not silence); the unit never reads "2880 mins".
+- Effort: M
+- Skills: `DET-77`, `DET-64`, `UXH-78`, `MI-73`, `DET-80`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every cached open / user may act on stale data / persistent)
+- Edge cases: device clock changed or timezone changed (use absolute `fetchedAt` timestamps); offline open (data shown with "Offline · from 3 h ago", ties to UX-B-31); sheet open for hours (the 60 s tick must keep running and not drift); screen readers (announce only on change, not every 60 s: avoid noisy live regions, MI-71).
+- Microinteraction: Trigger → open sheet or tap refresh. Rules → stale threshold per data type, fetch on open, keep data on failure. Feedback → spinner on the icon (not on the content), line text change. Loops & modes → polling stays 5 min while open (existing).
+- Copy: "Updated 2880 mins ago" → "Updated 2 days ago"; failure "Couldn't update · showing data from 3 h ago. Retry".
+- Measure: We believe users trust the numbers more if the age is always visible. Signal: 5-user test with a seeded 3-day-old cache, "how old is this forecast?"; pass = 5/5 answer correctly without opening other screens.
+- Dev checklist: Feedback checklist (status honest, timestamp); fixtures for 0 min, 59 min, 25 h, 3 d; verify no polling when the sheet is closed.
+- Not covered by: UX-D-24 (loading and layout polish; touches the stale-cache edge), UX-D-16 (converter-specific stale rate), UX-D-05 (cold-open failure), UX-D-26 (source naming).
+
+### ☐ UX-D-35 · Holidays: say where the holiday applies and which cities are covered · *new in v2*
+- Severity: Low
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part D › Holidays  · Register: D-H2, D-H3 (functional); the wording is new
+- Evidence: The rich holiday object keeps only `{date, name, localName}` (`aap.js:8105`), so the API's regional flag and county list are dropped; D-H2 shows a regional holiday is treated as nationwide. Coverage comes from about 130 hard-coded city names with an exact lowercase match (D-H3); an unlisted city simply never shows the button, with no hint why. A fetch failure is cached as "no holidays" for the session (`aap.js:8078`, `8084`, `8102`, `8110`). UX-D-22 covers the button's pulse and naming the holiday only.
+- Why: DET-77 and UXH-13 (do not state partial truth as complete), DET-43 (a missing control should be explainable), UXH-48 (goodwill: do not mislead a traveller about opening hours), cultural-ux › Dates (holidays are local by nature).
+- Proposal: Keep `global` and `counties` from Nager. In the bubble and the calendar sheet: "Bastille Day · all of France" or "Corpus Christi · Bavaria only"; show a regional holiday only when the selected spot's region is unknown or listed, otherwise say "may apply". In the calendar sheet add the footer "Holiday dates cover 130 cities. Other places show no reminder." with a text link to the list; on a fetch error show "Couldn't load holidays. Retry" instead of caching an empty list for the session (cache failures for 5 min only).
+- Acceptance: A regional holiday never appears as national; a failed fetch is retried after 5 min; the footer explains coverage; tests with Munich (regional) and Paris (national) pass.
+- Effort: M
+- Skills: `DET-77`, `UXH-13`, `DET-43`, `UXH-48`, `DET-66`
+- Heuristic: H2 Match between system and real world · Nielsen severity 2 (few days per year / wrong closure assumption / persistent)
+- Edge cases: city in a different time zone than the device (use the city's date); a trip across a border; multiple holidays on a day ("and 1 more"); holiday names in `localName` for non-Latin scripts (show English name plus local name); school holidays are not public holidays (do not imply completeness).
+- Microinteraction: Trigger → holiday button tap. Rules → show name, scope and date. Feedback → bubble with 6 s auto-dismiss and a dismiss control (DET-55). Loops & modes → none.
+- Copy: "Public holiday reminder! Check the calendar of the selected city." → "Corpus Christi today · Bavaria only".
+- Measure: We believe fewer wrong plans if scope is stated. Signal: 5-user test with a Bavarian city on a regional holiday, "are shops closed everywhere?"; pass = 5/5 answer "only in Bavaria".
+- Dev checklist: fixtures for global and regional entries; test the 5-min failure retry; grep for the two "Holiday" caches and unify.
+- Not covered by: UX-D-22 (pulse, hue, naming the holiday), UX-D-23 (label contradictions); D-H1/H2/H3 are the functional register items.
+
+### ☐ UX-D-36 · Currency results: format by currency and locale, show the code, accept "12,50" · *new in v2*
+- Severity: Medium
+- Lens: Conventions
+- Principle: Familiarity
+- Flow: Part D › Currency converter  · Register: D-C7 (overflow and invalid input), new for formatting
+- Evidence: `_fmtAmount` picks decimals from the size of the number, not from the currency: any value ≥ 1 gets exactly two decimals, so 163.4 JPY prints "163.40" and 15,000 JPY prints "15,000" but 1,500 JPY prints "1,500.00"; a 3-decimal currency (KWD, BHD) is cut to two (`aap.js:5613-5620`). It calls `toLocaleString(undefined, …)` with no `style: 'currency'`, so symbol placement, spacing and separators for the currency come from nowhere; the code sits in a separate element. Input is `parseFloat(inputEl.value)` on a number field (`aap.js:5789`), so "12,50" depends on the browser (D-C7, UX-D-16 proposes text + inputmode decimal). Overflow shows "0" (D-C7).
+- Why: UXH-78 (format currency via `Intl`, always show the code), UXH-79, cultural-ux › Currency (symbol position, decimal and thousands separators, be clear which currency), RUI-90 and WT-46 (consistent precision, tabular figures), DET-41 (accept flexible formats and normalise).
+- Proposal: Format the result with `new Intl.NumberFormat(navigator.language, {style:'currency', currency: toCode, currencyDisplay:'narrowSymbol'})` which applies the right decimals per currency automatically (JPY 0, KWD 3). Display the ISO code beside the amount ("¥16,340 JPY") in `--v6-text-2` so symbol ambiguity ($ for USD/CAD/AUD) disappears. Parse input with a helper that accepts "12,50", "1.234,50" and "1,234.50" by taking the last separator as the decimal one when 1–2 digits follow it. Show an inline error "Enter an amount, like 12.50" for non-numbers and clamp absurd values with "Amount is too large" instead of "0". Use `font-variant-numeric: tabular-nums` and right-align the amount column (RUI-90).
+- Acceptance: EUR to JPY 100 shows "¥16,340 JPY" (no decimals); EUR to KWD shows three decimals; typing "12,50" on a device with a dot locale converts 12.50; 1e15 shows "Amount is too large".
+- Effort: S
+- Skills: `UXH-78`, `UXH-79`, `DET-41`, `RUI-90`, `WT-46`
+- Heuristic: H2 Match between system and real world · Nielsen severity 2 (every conversion for some currencies / mild, can mislead / persistent)
+- Edge cases: very small amounts (0.0004 of a strong currency, keep significant digits); currencies Intl does not know (fall back to the code); locale where the symbol follows the amount ("100 €"); RTL; the quick-amount chips (10/50/100) must use the same formatter; pasted values with spaces or currency symbols.
+- Microinteraction: Trigger → typing. Rules → parse on each keystroke, format result, no network. Feedback → result within 100 ms, inline error below the field on invalid input (MI-16). Loops & modes → none.
+- Copy: (silent "—" or "0") → "Enter an amount, like 12.50".
+- Measure: We believe fewer misread conversions if the code and right decimals show. Signal: 5-user test, "how many yen is 100 euros?" with comma-locale devices; pass = 5/5 read the right figure and currency.
+- Dev checklist: error message checklist (DET-62); test KWD, JPY, INR (lakh grouping appears via `en-IN`), TND; compare against `Intl` output for 10 pairs.
+- Not covered by: UX-D-16 (blank result, stale rate, announcements), UX-D-15 (header pair), UX-D-17 (picker panel); UX-D-27 covers weather units and times only.
+
+### ☐ UX-D-37 · Show moonrise and moonset as estimates, or leave them out · *new in v2*
+- Severity: Low
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part D › Tonight's sky › Moon card  · Register: D-S8
+- Evidence: Moonrise is derived by interpolating the phase between the day's sunrise and sunset and "sets" is always rise + 12 h (`aap.js:3686-3695`); it prints "~9:00 PM" style times (`aap.js:3692`). The "~" is the only qualifier, at the same size as a real time. The score's moon penalty also assumes no moonrise data (flows §3.3), and the best-window sentence proposed in UX-D-30 will quote "moon sets at 1 AM". A real moonrise can differ by hours and on some nights there is none.
+- Why: DET-77 (qualify information that may be wrong), SJ-46 (status honesty), UXH-13 (do not omit critical caveats), SJ-10 (deletion pass: cut what cannot be trusted).
+- Proposal: Preferred: get rise and set from a source (SunCalc is client-side, about 3 KB, no network) and show real minutes, or drop both lines until then. If kept: label "Moon rises about 9 PM" with "about" in words and no minutes (":00" implies precision), and omit the line when the phase is under 3 % (new moon, irrelevant) or when no value is reliable. Do not feed the estimate into the verdict sentence (UX-D-30) unless it comes from a real calculation.
+- Acceptance: No Moon card shows a clock time with minutes derived from interpolation; if values are real they are within ±15 min of a reference (e.g. timeanddate) for 5 test dates and cities.
+- Effort: S
+- Skills: `DET-77`, `SJ-46`, `UXH-13`, `SJ-10`
+- Heuristic: H2 Match between system and real world · Nielsen severity 1 (every Moon card, low consequence / mild / persistent)
+- Edge cases: moon up all night or not at all (high latitudes: "Up all night"); rise after midnight belongs to the next calendar date; destination zone (UX-D-12); 12/24 h (UX-D-27).
+- Microinteraction: not interactive.
+- Copy: "Rises ~9:00 PM" → "Rises about 9 PM" (or removed).
+- Measure: Not an experiment: five date-and-city reference checks.
+- Dev checklist: data-quality check against a reference; delete the "+12 h" rule; update footnote claims in UX-D-23.
+- Not covered by: UX-D-23 (other contradictory labels; does not list the moon times), UX-D-12 (zone of overlay times).
+
+### ☐ UX-D-38 · Replace sky jargon with plain words and a one-tap explanation · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Simplicity
+- Flow: Part D › Tonight's sky, planner, overlay  · Register: D-S1, D-S3 (related); the vocabulary is new
+- Evidence: Terms a casual traveller does not know appear unexplained: "Seeing conditions" (`index.html:705`), "Seeing by hour" (`index.html:2568`), "Seeing score across the map" (`index.html:2575`), mini-chips "Transparency —" and "Seeing —" (`index.html:2539-2540`), "7Timer ✓" with a hover-only `title` (`index.html:2541`), "Bortle 3" (`aap.js:3643`, "Rural Sky (Bortle 3) — Milky Way plainly visible"), the gauge sub-label "SEEING" at 6.3 px (UX-D-06). A `title` tooltip does not exist on touch.
+- Why: UXH-34 (test labels, avoid jargon), UXH-18 (real-world words), UXH-02 (clear names over clever), DET-84 (teach models with hints in context, not manuals), SJ-09 (a tooltip is an apology: prefer renaming first), UXH-66 (inline hints for non-obvious fields).
+- Proposal: Rename with a plain first word and keep the technical term as a second line only in the detail view: "Seeing" → "Steadiness" (is the air calm), "Transparency" → "Clarity" (haze, cloud), "Bortle 3" → "Dark sky: rural (Bortle 3)", "7Timer ✓" → "Cross-checked with 7Timer". Each term gets a ⓘ button (44 px hit area) that opens a 2-line inline explanation below it ("Steadiness: how still the air is. Calm air gives sharper stars."), `aria-expanded`, not a hover title. Add a "Sky terms" row in Settings › Help with the six definitions. Use the same words in `aria-label`s (UX-D-06) and in the verdict sentence (UX-D-30).
+- Acceptance: No screen shows "Seeing", "Transparency" or "Bortle" without a plain-language word beside it; each ⓘ opens on tap and is announced by VoiceOver; a 5-user test passes (below).
+- Effort: S
+- Skills: `UXH-34`, `UXH-18`, `UXH-02`, `DET-84`, `SJ-09`, `UXH-66`
+- Heuristic: H2 Match between system and real world · Nielsen severity 2 (every Tonight's sky use for non-astronomers / delays the decision / persistent)
+- Edge cases: astronomy users who want the real terms (keep them as the second line); localisation (words that do not translate: keep short, test with 30 % expansion, UXH-77); copy used inside the planner result and saved cards; explanation open state when the panel refreshes (keep it open).
+- Microinteraction: Trigger → ⓘ tap. Rules → toggle inline explanation, only one open at a time. Feedback → expand 200 ms, focus stays on the ⓘ. Loops & modes → show the hint dot only for the first 3 opens (MI-74), then plain icon.
+- Copy: "Seeing" → "Steadiness"; "Transparency" → "Clarity"; "Rural Sky (Bortle 3)" → "Dark sky: rural (Bortle 3)".
+- Measure: We believe non-astronomers understand the score drivers if the words are plain. Signal: 5-user test, "what makes tonight's score low?"; pass = 4/5 name the factor correctly (baseline estimate 1/5).
+- Dev checklist: label test with 5 users (UXH-34); check every ⓘ has a 44 px target and `aria-expanded`; grep for the old terms across `index.html` and `aap.js`.
+- Not covered by: UX-D-02 (Bortle undefined bug and "B4" wording only), UX-D-06 (gauge alternative text and deleting the sub-label), UX-D-19 (casing and naming of the planner).
+
 ### What works in Part D (keep)
 - The V6 calendar sheet (`_sgpOpenCalendar`): modal semantics, Esc, focus in/return, per-day aria-labels including ", no forecast", disabled out-of-range days, `Back to this week`, month nav limited to months that contain selectable days (aap.js:4592-4673).
 - The Today / Tonight's sky segmented control: two equal segments, clear selected state (inset accent ring, style.css:2150-2151), short labels. This is the right component for the choice.
@@ -1346,6 +5498,38 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Score labels with a dark halo on the canvas (map.js:3252-3260) give a non-colour channel for the overlay.
 - Error copy in the planner names the query and suggests an example (aap.js:3904), which is the right shape; only the coordinate case contradicts itself.
 - The daylight note on the overlay ("Daylight now – scores apply after dark", ui_v6.js:507) explains why scores look odd.
+
+### Part D scorecard (10 skills)
+
+Estimates from the code and docs, not from device testing. Each skill's own scoring method from its digest is used. Item references include items in `out_D.md`.
+
+| Skill | Score /10 | Failing diagnostic rows (short) | Top fix (item IDs) |
+|---|---|---|---|
+| Apple design (HIG) | Fair (3 High, about 10 Medium findings) | 6.3–9 px text across gauge, planner and strip; sheets without dialog semantics; hit areas below 44; failure states hidden (silent AQI, grid defaults) | UX-D-01, UX-D-04, UX-D-13 |
+| design-everyday-things | 4 | Evaluation (stale and fabricated data shown as fresh; missing "as of"); error tolerance (silent evictions, wrong fallbacks); constraints (picker and date edge cases). Pass: mapping (segmented Today/Tonight, calendar), recovery partly (undo in some flows) | UX-D-34, UX-D-32, UX-D-11 |
+| ios-hig-design | 4 | Fail: 44 pt targets, Dynamic Type, VoiceOver of gauge and chips; units/locale not native (12 h only, °C only). Pass: Dark Mode, modal sheets pattern. Safe areas unverified | UX-D-14, UX-D-13, UX-D-27 |
+| lean-ux | 3 | No hypotheses, baseline or analytics for the sky and currency features; first Measure lines added in `out_D.md` and here (rows 1–4 unmet, a few 5-user tests proposed) | Measure lines in UX-D-25, 30, 34, 38 |
+| microinteractions | 4 | Triggers not discoverable or without state (overlay switch, small controls); feedback not honest (Syncing forever); no progressive reduction; modes unclear (overlay "Colour layer" turns everything off). Pass: gauge and calendar feedback proportionate | UX-D-07, UX-D-05, UX-D-34 |
+| refactoring-ui | 6 | Fail: grayscale hierarchy (key value vs metadata at 6.5–7.5 px), contrast (slate-600/700 on dark), data viz (red-to-green ramp, UX-D-09). Pass: blur test on gauge and Today hero, spacing in V6 sheets, shadows, text width | UX-D-01, UX-D-25, UX-D-09 |
+| steve-jobs-design-review | 5 | Slowest moments unreviewed (cold open offline, first overlay load); plywood in the planner template and footnotes; weather sheet answers "what is it" but not "should I go" (no verdict). Pass: one primary action in sheets, undo preferred in some flows | UX-D-30, UX-D-05, UX-D-26 |
+| top-design | 5.4 (Competent; [MKT] rules not applied) | Typography 4 (sub-9 px sizes), Composition 6, Motion 6 (infinite pulses, UV and holiday), Color 6 (red/green ramp), Details 5 (loading/empty/error states weak). Weighted: 0.25×4 + 0.25×6 + 0.2×6 + 0.15×6 + 0.15×5 = 5.35 | UX-D-22, UX-D-05, UX-D-25 |
+| ux-heuristics | 4 | Start 10: minus 2 jargon and mislabelled values (severity 3), minus 2 for silent failure states and fabricated defaults, minus 1 each for locale and units, contrast and target sizes, stale data. Cultural-ux checklist fails on units, 12 h clock, English-only dates, currency formatting | UX-D-27, UX-D-36, UX-D-38 |
+| web-typography | 4 | 6.3–9 px sizes remain in planner and gauge (min 12 needed in UI); no tabular alignment rule in the planner; 200 % zoom blocked (UX-0-03); line length fine in sheets. Pass: single family, system fallback | UX-D-01, UX-D-25, UX-D-28 |
+
+### Part D merge and duplicate notes
+
+- UX-D-25 and UX-D-01: same template (`aap.js:4373-4398`, `4400-4900`). Do D-25's content decisions (what each card shows) first, then apply D-01's type scale to the reduced content; one pull request.
+- UX-D-26 and UX-D-16 (rate date): one footer component; D-16 supplies the rate date, D-26 the source name. Keep separate in the backlog.
+- UX-D-27 and UX-B-37 and UX-0-12: one `fmt` module (time, date, temperature, wind, distance) with D-27 owning time/date/temperature/wind and B-37 distance. Merge the implementation, keep two backlog items because the surfaces differ.
+- UX-D-27 and UX-D-12: D-12 converts overlay and spot times to the place's zone; D-27 formats them. Implement together so the overlay does not get a second formatter.
+- UX-D-36 and UX-D-16 (comma decimals, blank result): ship together; D-16's input change (`type=text inputmode=decimal`) is a prerequisite of D-36's parser.
+- UX-D-30, UX-D-37 and UX-D-38: the verdict sentence consumes the plain-word labels (D-38) and must not quote the estimated moon times (D-37). Order: D-38, D-37, D-30; D-33 (share) only after D-30.
+- UX-D-31 and UX-D-18/UX-D-19: naming ("night of", "Selected") is one naming pass with the calendar sheet and the sentence-case sweep; D-31 also fixes the data side of D-P2.
+- UX-D-32 and UX-D-21: the same saved-places list; ship D-32's cap message with D-21's Undo so both use one snackbar model (UX-0-07).
+- UX-D-34 absorbs the register's D-W8 (minutes-only age) and D-S6; keep UX-D-24 for layout only, and move its stale-cache bullet here.
+- UX-D-35 and UX-D-22: same button and bubble; ship together, with D-22 doing visual/motion/naming and D-35 the scope and error-caching behaviour.
+- UX-D-29 overlaps UX-0-11 only in theory (contrast modes); keep separate as it is a mode for one use case. Candidate for removal if the sky feature is not core (SJ-57).
+
 
 ---
 
@@ -1363,8 +5547,30 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: In airplane mode, tap a row star: the snackbar text differs from the online one and a Retry/queued state is visible; after reconnect the state clears and survives a reload.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-66`, `MI-67`, `MI-42`, `DET-64`, `UXH-57`, `SJ-45`, Apple `feedback.md › Feedback`, `undo-and-redo.md › Show the results`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every star/visited tap / the user believes a write landed that may not / persistent, because the list re-renders from a cache that never learned about the change)
+- What the skills add:
+  - Optimistic UI is allowed only when success is above 99 %, the action is reversible and low stakes, and a failure reverts with an error (MI-67). Star/visited qualifies on the first two, but today there is no revert path at all (DET-66 "silent failures must not exist"). Define the failure rule up front: on failed write, flip the star back, and replace the snack with a persistent error + Retry (MI-85: errors persist with Retry/Dismiss, `role=alert` per MI-87).
+  - Queue the write offline and say so in the snack text, "Saved on this device. Will sync when online" (MI-42). Pair it with a small sync-state line in the list header ("Last updated 14:05" / "3 changes waiting") because background sync needs a visible timestamp (DET-64, DET-80).
+  - Persist the change locally: `compass_cache` is only written on a successful sync (USER_FLOWS Part E data table; aap.js:531), so after an offline reload the star silently reverts. Write the optimistic value into the cache and a pending-queue key in the same tick, or the "queued" promise is false.
+  - Make the pending dot a text-backed state for VoiceOver (DET-28: no bare dots): the row's accessible name gets ", saving" until confirmed (links to UX-E-14).
+  - The action is repeatable: one pending write per row id, last-wins, so rapid star/unstar does not send two out-of-order POSTs (MI-41, MI-09).
+- Edge cases:
+  - Airplane mode, then reload: star state reverts (cache not updated). Reconnect while the app is backgrounded on iOS: the queue must flush on `visibilitychange`/`online`, not only on a timer.
+  - `mode:'no-cors'` returns an opaque response, so success cannot be read without switching that POST to `cors` (the AI path already uses `cors`, aap.js:912). Needs an Apps Script response header check before building.
+  - Two devices starring the same spot: last write wins with no notice (E-12); Retry must not overwrite a newer remote value without re-sync.
+  - 360 px phone: the persistent error snack must not cover the bottom tab bar (tabs stay reachable); VoiceOver: announce failure assertively once, not on every re-render.
+  - First use vs 100th use: after the first "Saved on this device" explanation the text can shorten to "Queued" (MI-74).
+- Microinteraction: Trigger → star tap on a row (48 px column, spots_v6.js:274). Rules → flip instantly; one in-flight write per row; failure reverts the star and keeps an error snack; offline queues. Feedback → star fill < 100 ms, snack "Starred Café Kitsuné · Undo" for success, "Couldn't save · Retry" for failure, tiny pending dot until confirmed. Loops & modes → queue flushes on `online`/focus; no modes.
+- Copy: "Starred X" (silent on failure) → "Starred X" on success · "Couldn't save the star. Retry" on failure · "Saved on this device. It will sync when you're online" offline.
+- Measure: We believe users trust star/visited state if a failed write is visible and recoverable. Signal: Apps Script log counting `toggle_priority`/`update_status` requests vs rows whose value differs on the next `get` (silent-loss rate) plus a local counter of Retry taps. Pass: silent-loss rate under 1 % of writes, and 5/5 test users in airplane mode can say "this one did not save" within 5 s.
+- Dev checklist: run microinteractions Rules-and-State edge cases (offline, repeated triggers, interruption; MI-44 boundary list); error checklist DET "says what went wrong, how to fix, preserves work"; reload offline and confirm the star persisted; throttle to "offline-hang" and confirm the snack does not claim success.
+- Severity review: keep High. It is the only silent data-loss path in the tab and touches the two most frequent actions.
+
 ### ☐ UX-E-02 · AI Assist progress state has no exit and no cancel
-- Severity: High
+- Severity: High → **Critical** (skill review)
 - Lens: Interaction
 - Principle: Agency
 - Flow: Part E › AI Assist (panels, errors)   · Register: E-3 (UX angle: no cancel, no timeout feedback)
@@ -1373,6 +5579,27 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Keep a visible "Cancel" text button (44 pt tall) on the progress panel during Steps 1–2; abort via AbortController. After 20 s swap sub-line to "Still working — this can take up to a minute." and after 60 s show the error panel "Taking too long" with Retry / Close. Step 3 (write) may disable Cancel but must still time out.
 - Acceptance: Throttle network to offline-hang; Cancel is visible within 1 s of Submit, tapping it returns to the form with the draft intact; at 60 s the error panel appears automatically.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `MI-28`, `MI-42`, `DET-51`, `RUI-61`, `SJ-31`, `DET-59`, Apple `modality.md › Best practices`, `progress-indicators.md`
+- Heuristic: H3 User control and freedom · Nielsen severity 4 (each AI submit / a full-screen modal with 0 exits when the network hangs / persistent until the app is force-quit)
+- What the skills add:
+  - A hung modal is a catastrophic state, not a High annoyance: the user cannot leave without killing the PWA. Treat as Nielsen 4 (UXH-27: severity 4 = fix immediately).
+  - Use time-tiered feedback (DET-51, MI-63): 0–1 s spinner only; 1–10 s spinner + "Reading your text"; after 20 s add reassurance and keep Cancel; 60 s hard timeout. Because duration is unknown, use an indeterminate spinner and never a fake bar (MI-28, MI-15).
+  - Cancel must leave a clean state: the draft text is untouched (it already lives in `localStorage`, aap.js:854), `_aiAssistRetryFn` and `_aiAssistParsedData` reset, and no write has happened. If the user cancels during Step 3 (write) the request may already be committed, so after Step 3 starts show "Saving… can't be cancelled" rather than a Cancel that lies (DET-59, SJ-45).
+  - Disable the Submit trigger once pressed so a second tap cannot start a second request (MI-41, MI-45).
+  - Add an offline pre-check: `navigator.onLine === false` at Submit shows the offline message immediately instead of spending 60 s (MI-42, SJ-31 slowest moment first).
+- Edge cases:
+  - Backgrounding the PWA for 30 s mid-request on iOS suspends the fetch; on return the panel can sit at "Sending to AI…" forever. Re-check state on `visibilitychange`.
+  - Cancel during Step 1 aborts the fetch but Apps Script may still run Gemini and bill it; unavoidable, so no claim of "nothing was sent".
+  - Long pasted text (4,000+ chars) makes Step 1 genuinely slow; do not time out the same way as a 200-char note (see UX-E-35).
+  - VoiceOver focus: when the progress panel replaces the form, move focus to the status line, not to a hidden button (RUI-80).
+- Microinteraction: Trigger → Submit, then Cancel text button. Rules → Cancel aborts Steps 1–2 and returns to the form with text intact; 60 s hard timeout. Feedback → spinner at once; sub-line changes at 20 s; error panel at 60 s. Loops & modes → one mode "processing"; Cancel is the always-visible escape (MI-78).
+- Copy: "Sending to AI…" → "Reading your text…" · 20 s: "Still working. This can take up to a minute." · 60 s: "This is taking too long. Your text is saved. Try again."
+- Measure: We believe users recover from slow AI requests if Cancel is always visible. Signal: local counter of progress-panel sessions longer than 20 s and how many end in Cancel vs completion vs app kill (inferred from a `started` flag with no `finished` flag next launch). Pass: 0 sessions ending without finish/cancel/timeout.
+- Dev checklist: run microinteractions Quick Diagnostic rows 6 and 7 (modes visible, escape); throttle to "offline-hang" and verify the three time thresholds; confirm focus returns to the textarea on cancel.
+- Severity review: raise to Critical. Nielsen 4 on a state with no exit; Apple skill severity rule: a modal with no dismissal is a blocker.
 
 ### ☐ UX-E-03 · Add a review step before AI-extracted spots are written to the shared sheet
 - Severity: High
@@ -1385,6 +5612,27 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: After Submit the user sees the extracted items and must tap Save; Cancel at this point writes nothing to the sheet.
 - Effort: L
 
+**Skill review (10 skills)**
+
+- Skills: `DET-71`, `DET-88`, `SJ-16`, `UXH-61`, `MI-15`, Apple `generative-ai.md › Best practices`
+- Heuristic: H5 Error prevention · Nielsen severity 3 (each AI add / writes unreviewed data into a shared sheet / persistent, and there is no delete, see UX-E-28)
+- What the skills add:
+  - Interrupt at the decision point with context, not a generic confirm (DET-71): the review list is that interruption. Because the sheet has no delete action (backend supports only append / status / priority; google_sheet_appscript.gs.txt:575-604, 740), prevention is the only defence layer (DET-74 Swiss-cheese: constraints + warnings + undo + recovery; today there are zero).
+  - Show complete status and a consequence preview (DET-88): "3 spots will be added to Paris and Lyon" with per-row include checkboxes defaulting on, so one bad extraction does not force Cancel-all.
+  - Honest wording: Step 2 currently claims "verifying" with a 900 ms delay (aap.js:932-938). Fake work violates MI-15/MI-28 and erodes trust in every later message; remove it.
+  - Mark inferred fields: where the AI guessed a city or category, show them as editable text (tap to fix) so the user can correct instead of rejecting the whole batch.
+  - Keep the extra step fast for the 100th use: if every extracted row has a location and the user has confirmed 5 batches without edits, keep the review but make Save the autofocus primary (SJ-17 audit the 100th use). Do not auto-save, because the one wrong write is irreversible.
+- Edge cases:
+  - 0 spots extracted; 1 spot; 12 spots (list must scroll, Save N sticks to the bottom); same place twice in one paste (fold within the batch); a spot already in the library (see UX-E-30).
+  - Spot extracted with no coordinates: label "Location not found" in amber and explain it will land in "No location yet" (links UX-E-08).
+  - Keyboard open while editing a card: Save must stay reachable (IOS-28).
+  - 360 px width: category + city must wrap, not truncate the name (RUI-49: never truncate important info).
+- Microinteraction: Trigger → Submit → result cards appear. Rules → nothing is written until "Save N spots"; each row editable/excludable; Back returns to the text. Feedback → cards stagger in under 300 ms, "Saving…" spinner in the button, success panel. Loops & modes → three explicit steps (write, review, saved), current step named in the title (MI-78).
+- Copy: "Response received · verifying data structure…" → "Found 3 spots. Check them before saving." Button "Save 3 spots"; footnote "AI can get details wrong."
+- Measure: We believe fewer bad rows reach the sheet if users review before saving. Signal: Apps Script counter of rows per `ai_assist_write` batch and rows edited/excluded in review (local counter sent with the write). Pass: at least 10 % of batches have an edit or exclusion in the first month (proves the step catches something) and 0 complaints about "wrong rows".
+- Dev checklist: error audit checklist (human-error.md Prevention + Recovery rows); verify Cancel at review writes nothing (network tab shows no `ai_assist_write`); test with a deliberately mangled AI response.
+- Severity review: keep High. Raise to Critical if UX-E-28 (no delete) is not shipped with it, because the combination is irreversible.
+
 ### ☐ UX-E-04 · Error copy exposes developer text and raw responses
 - Severity: High
 - Lens: Content & writing
@@ -1395,6 +5643,27 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Map errors to 4 plain messages: offline ("You're offline. Your text is saved — try again when you're connected."), busy/429 ("The AI is busy. Try again in a minute."), unreadable result ("The AI couldn't read that. Try adding the place name."), other ("Something went wrong on our side."). Log raw text to console. Raise body text to 14 px `--v6-text-2` (7.7:1).
 - Acceptance: Force each server error; no visible string contains "Gemini", "gemini-1.5", "Raw:", "SyntaxError" or "AI_ASSIST_CONFIG".
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-62`, `UXH-25`, `UXH-04`, `SJ-44`, `SJ-51`, `MI-36`, Apple `writing.md › Write clear error messages`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 3 (any AI error / user sees developer text and cannot act / persistent)
+- What the skills add:
+  - Use the four-part template (DET-62 and DET error formula): what happened, why if helpful, how to fix, alternative. Each of the 4 mapped messages needs a fix verb; add the alternative "Add the spot manually" as a text link so AI failure never dead-ends (DET-76).
+  - Keep the user's work in the sentence (SJ-44: what it means for the user's stuff): "Your text is still here."
+  - Unify the add-spot failure text: `fetch` with `no-cors` only rejects on true network failure, so "connection timed out" is right in that one case, but the same string must not appear for validation (aap.js:644). Reserve it for the real offline/network case.
+  - Move the raw message to `console.error` and, for support, a small "Copy details" link (hidden by default) because a developer will still need it (SJ-68 open the invisible surface).
+  - Size: 14 px minimum at `--v6-text-2`; the panel title stays above it (RUI-03: one lever of hierarchy).
+  - Add `role="alert"` on the error panel so VoiceOver reads it once (MI-87, RUI-82).
+- Edge cases:
+  - HTTP 429 vs 503 vs a JSON `error` string from Gemini: the mapper needs a default bucket so unknown text still shows a friendly line.
+  - Error arrives while the user has navigated away (closed modal): do not pop the modal back open; keep a pending-result snack instead.
+  - Non-English device text: strings in one place for later translation (UXH-77 30 % expansion).
+- Microinteraction: Trigger → error panel appears. Rules → one of 4 mapped messages; Retry re-runs the failed step only. Feedback → `role=alert`, icon + text, no shake. Loops & modes → Retry and Close always visible.
+- Copy: "…try switching to gemini-1.5-flash in AI_ASSIST_CONFIG" → "The AI is busy. Try again in a minute." · "A server error occurred: …" → "Something went wrong on our side. Your text is saved." · add-spot "The connection timed out" → "Couldn't reach the server. Check your connection and try again."
+- Measure: Content fix, no hypothesis. Verify by the acceptance grep and a 5-user read-aloud test (SJ-51): all 5 can say what to do next.
+- Dev checklist: DET Error message checklist (human language, how to fix, no blame, preserves work, alternative path); force 429, 500, malformed JSON and offline; grep for "Gemini" in user-visible strings.
+- Severity review: keep High. Developer config names in an end-user error also leak implementation (SJ-50 back-of-the-fence).
 
 ### ☐ UX-E-05 · Spot-adds give no success confirmation and no way to see the new spot
 - Severity: Medium
@@ -1407,8 +5676,28 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: After Save, within 3 s a snackbar names the spot and its row is visible/highlighted without manual refresh.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-56`, `DET-87`, `MI-58`, `MI-69`, `UXH-12`, `UXH-57`, Apple `feedback.md › Feedback`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every add / user cannot tell it worked until ~1 s later / not persistent once the row shows)
+- What the skills add:
+  - Name the thing in the confirmation and scroll/highlight the off-screen change (DET-56 "3 items deleted" not "Done"; DET-87). UXH-57 anchors "save with no saved confirmation" at severity 1; with the row also missing for ~1 s plus network time it becomes 2.
+  - Scale feedback: a manual add is a medium event, snack + highlight (MI-58). The AI batch is a major event, so keep the success panel (it is already the result) but swap the dev text for outcomes.
+  - Show the new row at once as a local "saving" row (optimistic insert with a pending dot) instead of waiting for `syncData` after 1000 ms (aap.js:643). The delay is a guess; replace it with refresh-on-success.
+  - After Show, the highlight is a 1.2 s violet tint using opacity/background only (RUI-67), skipped under `prefers-reduced-motion` (RUI-65).
+- Edge cases:
+  - The new spot is hidden by current filters (city filter, hide visited, quick chip): the snack must say so ("Saved. Hidden by your filters · Show anyway") or the user concludes it failed.
+  - Added while on the Map tab (FAB path): Show should switch tabs only on tap, not automatically.
+  - AI batch of 5: "5 spots added · View"; Show scrolls to the first.
+  - Sync fails after the write succeeded: the row stays as pending, snack changes to "Saved. We'll refresh when you're online".
+- Microinteraction: Trigger → Save. Rules → close the sheet, insert a pending row, refresh on server ok. Feedback → snack with name + Show, row tint. Loops & modes → one closed loop; no modes.
+- Copy: (no toast today) → "Saved Café Kitsuné · Show" · AI: "Spot added! Saved to Database (Row #812)" → "2 spots added" + "View in Saved spots".
+- Measure: We believe users trust adds if confirmation names the spot. Signal: 5-user test, task "add this café, then tell me whether it saved" (time to certainty). Pass: under 3 s and 0 re-adds (duplicates in the sheet created within 60 s by the same device, see UX-E-30).
+- Dev checklist: microinteractions Feedback audit (tier by significance, MI-70); verify highlight is skipped with reduced motion; test with a filter that hides the new spot.
+- Severity review: keep Medium. Raise to High only together with UX-E-30 if re-adds are observed.
+
 ### ☐ UX-E-06 · Add-spot form: sub-16 px inputs, unassociated labels, no field hints
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Accessibility
 - Principle: Craft
 - Flow: Part E › Add spot manually (4.1, 4.3)   · Register: E-27, E-16
@@ -1417,6 +5706,27 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Wrap in `<form>`; `<label for>` on each; inputs 16 px (stops iOS focus-zoom, Judgment: WebKit behaviour); `autocapitalize="words"` on name/city, `enterkeyhint="next"`, final `done`; visible 2 px accent focus ring; labels sentence case 13 px `--v6-text-2`.
 - Acceptance: Tapping a field on iPhone Safari does not zoom the page; tapping a label focuses its input; Tab shows a visible ring.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `WT-18`, `UXH-53`, `IOS-24`, `IOS-27`, `IOS-26`, `RUI-43`, `RUI-78`, `DET-21`, Apple `entering-data.md › Best practices`
+- Heuristic: H4 Consistency and standards · Nielsen severity 3 (every add / iOS zooms the page on every field focus and fields are unlabelled to AT / persistent)
+- What the skills add:
+  - 16 px is a hard floor for inputs on iOS (UXH-53 body at least 16 px; WT-18). Fix on the inputs themselves, not by setting the wrapper to `text-base`, because the labels and helper lines should stay 13 px (RUI-17 labels 12–14 px).
+  - Field-specific input hints beyond the original: `inputmode="url"`, `autocapitalize="none"` and `autocorrect="off"` on both links (IOS-27: none for URLs); `autocapitalize="words"` on name/city/category; `enterkeyhint="next"` and last field `done` (IOS-26). `autocomplete="off"` on name to stop the autofill bar covering fields (UXH-70 allows only meaningful tokens).
+  - Label / placeholder roles: keep a real label above each field and use placeholders only for the example (RUI-43, DET-21). The `e.g.` placeholder text must be at least 4.5:1 or it reads as a value (IOS-61 uses tertiary label for placeholder, still a mid-contrast; check `#475569`-type slate-600).
+  - Optional vs required: mark the optional ones "(optional)" and flag only what is required (UXH-32, DET-23).
+  - Keyboard avoidance: the sheet scrolls (`max-h-[90vh]`), but Save sits at the end; add `scroll-padding-bottom` and `scrollIntoView({block:'center'})` on focus so the focused field and Save stay visible with the keyboard up (IOS-28, IOS-29).
+- Edge cases:
+  - iOS standalone PWA with the keyboard open: the visual viewport shrinks, and a `100vh` sheet pushes Save behind the keyboard. Use `visualViewport` height (unverified on device).
+  - Password-manager/autofill bars appear above the keyboard on URL fields; `autocomplete="off"` plus a proper `name` reduces it.
+  - External keyboard: Tab order must follow the visual order and Enter in a text input must move next, not submit (IOS-30).
+  - Landscape: the notes textarea needs `rows` reduced or the sheet scrolls under the keyboard (UXH-70).
+- Microinteraction: Trigger → field focus. Rules → correct keyboard per field, label focuses input, Enter = next. Feedback → 2 px violet focus ring (MI-52), no zoom. Loops & modes → none.
+- Copy: "Reference Link" → "Link (Instagram or website)" · "Maps Link" → "Google Maps link" (labels only; the sentence-case work is UX-E-24).
+- Measure: We believe fewer abandoned adds happen if iOS does not zoom on focus. Signal: 5-user iPhone session, count of "why did the screen jump" remarks and time to complete 6 fields. Pass: 0/5 remark on zoom; median time under 45 s with the link pre-pasted.
+- Dev checklist: ios-hig-design Quick Diagnostic rows 2 (targets) and 5 (VoiceOver); on an iPhone, focus each field and check no zoom; tap each label and check focus moves; WCAG 1.3.5 autocomplete check (UXH-70).
+- Severity review: raise to High. Nielsen 3: zoom on every focus is every session and the missing labels block screen-reader users.
 
 ### ☐ UX-E-07 · Validate inline next to the field instead of interrupting with dialogs
 - Severity: Medium
@@ -1429,8 +5739,28 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: Tapping Save with empty name shows an inline message under Spot name, no dialog, focus moves to the field; "   " is rejected.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `MI-16`, `MI-37`, `MI-38`, `UXH-88`, `UXH-31`, `DET-32`, `DET-42`, `RUI-44`, `RUI-80`
+- Heuristic: H5 Error prevention · Nielsen severity 2 (every incomplete submit / the dialog is dismissible and recoverable / not persistent)
+- What the skills add:
+  - Inline, near the source, red border + specific text + icon (MI-16, RUI-75: never colour alone; aria-invalid + aria-describedby). Validate on blur for format (URL) and on submit for required (MI-37, UXH-88), never per keystroke.
+  - After a failed Save, move focus to the first invalid field and scroll it into view above the keyboard (RUI-80, IOS-28); give a one-line summary above Save only when 2+ fields fail (DET-32).
+  - Constrain rather than punish (DET-40, DET-41): normalise a pasted URL (add `https://`, trim, strip tracking `?igsh=`), and accept either link so only name is mandatory in the UI copy. The backend already prepends `https://` to a Maps URL (google_sheet_appscript.gs.txt:625-627), mirror it client-side so the preview is true.
+  - Prefer "either link is enough" as a single rule shown under the two link fields instead of an alert after the fact (DET-43 explain why: "Add at least one link").
+  - Keep Save enabled while explaining, never greyed-out without a reason (DET-43).
+- Edge cases:
+  - Whitespace-only name; name > 100 chars; a URL typed as "instagram.com/abc" with no scheme (valid after normalising); an `ftp://` or `javascript:` string (reject: also a safety check).
+  - Both links filled but only the Maps one is long: fine; only the short `maps.app.goo.gl` is the warning in UX-E-08.
+  - Error present, user edits the field: clear the error on input (MI-36), not on next submit.
+- Microinteraction: Trigger → Save tap. Rules → validate all; first invalid field gets focus; errors clear when fixed. Feedback → 1 px `--v6-bad` border, 13 px message with icon, `aria-live` polite. Loops & modes → none.
+- Copy: "Add a name" dialog → inline "Add a name so you can find this spot" · "Add a link" → "Add a link or a Google Maps link" · URL → "That doesn't look like a link. Check it and try again."
+- Measure: We believe fewer failed saves happen with inline errors. Signal: local counter of validation failures per field per submit. Pass: second-attempt success rate above 95 %.
+- Dev checklist: DET error checklist; microinteractions Rules-and-State "Error State Principles" (preserve work, next to field, forward path); VoiceOver reads the error when focus lands.
+- Severity review: keep Medium.
+
 ### ☐ UX-E-08 · Link intent and "no location" consequence are hidden at entry time
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Purpose
 - Flow: Part E › Add spot manually (4.3), Saved spots rows   · Register: E-17, E-1
@@ -1439,6 +5769,25 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Helper text under Maps link: "Paste a full Google Maps link to place it on the map." On blur, if the host is maps.app.goo.gl show "Short links can't be placed on the map. Open it in Maps and copy the full link." in amber.
 - Acceptance: Pasting a short link shows the warning before Save; pasting a full link shows none.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-23`, `DET-42`, `UXH-22`, `UXH-62`, `MI-35`, `SJ-12`, Apple `entering-data.md › Best practices`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 3 (any share via short link, which is the common Maps share format / the spot silently loses map placement / persistent in "No location yet")
+- What the skills add:
+  - The deeper fix is to remove the recall burden (UXH-22): resolve the short link server-side (Apps Script `UrlFetchApp` with `followRedirects:false`, read `Location`) so the user never has to know the difference. Keep the warning as the fallback only (SJ-11: remove the need, not the control).
+  - Where the user does have to act, give the two-step route verbatim and make it a visible helper line rather than a tooltip (DET-43 no tooltip on touch): "Open the link in Maps, tap Share, copy the long link."
+  - Label for the field should say what it buys: "Google Maps link (puts it on the map)" (DET-17 signifier states the benefit).
+  - Make the consequence visible after saving too: the snack from UX-E-05 can say "Saved. Not on the map yet. Add a full link to place it" (MI-39 recovery pattern).
+- Edge cases:
+  - `google.com/maps/place/...` long links (OK), `goo.gl/maps/...` legacy (short), `share.google/...` newer short forms: detect by "not containing `@lat,lng` or `!3d`/`!4d`" rather than by host list, which will go stale.
+  - Link pasted into the Reference field by mistake: if host is a Maps host, offer "Move to Maps link" chip.
+  - Apple Maps `maps.apple.com` links: also coordinate-bearing; do not warn.
+- Microinteraction: Trigger → paste/blur in Maps link. Rules → classify link (full, short, other, empty). Feedback → neutral helper for empty, green check "Location found" for full, amber note for short. Loops & modes → none.
+- Copy: placeholder "http://maps.google.com/?q=…" → "https://www.google.com/maps/…" (https, current format) · helper as in the original item plus "Location found" success line.
+- Measure: We believe fewer spots end up without a location if the short link is resolved or flagged at entry. Signal: Apps Script count of `append_new_spot` rows with `latitude = 0` per week. Pass: share of no-location adds drops by at least half within 4 weeks (baseline: take the current ratio from the sheet).
+- Dev checklist: test each link shape from the list above; confirm the helper is visible without hover; backend path returns coordinates or a flag the UI can show.
+- Severity review: raise to High. Nielsen 3: the common share format loses the core value (map placement) with no warning.
 
 ### ☐ UX-E-09 · City and category are free text — offer existing values
 - Severity: Medium
@@ -1450,6 +5799,25 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Add `<datalist>` (or suggestion chips) from existing cities/categories, case-insensitive match and trim on save; default city to the currently filtered single city or nearest city to GPS.
 - Acceptance: Focusing City shows ≥1 existing city; typing "paris" saves as "Paris" when "Paris" exists.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-21`, `DET-41`, `DET-73`, `MI-24`, `MI-35`, `IOS-35`, Apple `entering-data.md › Best practices`
+- Heuristic: H5 Error prevention · Nielsen severity 2 (each add / splits a city in the filter / persistent in the data)
+- What the skills add:
+  - Prevention over detection (DET-41, MI-35): choose from existing values as chips or a picker; free text remains possible but is the second path. A native `<datalist>` is weak on iOS Safari (shows only after typing and has no styling, unverified), so prefer 3–5 tappable suggestion chips under the field built from existing values, most used first.
+  - Smart defaults (DET-73, MI-24): City defaults to the single active city filter or the nearest city to the GPS fix; Category defaults to nothing (do not pre-fill "General"; the backend already falls back, aap.js:633-635). A default must never be a wrong silent guess, so show it as editable text with the chip set.
+  - Normalise on save, not on type: trim, collapse spaces, case-insensitive match to an existing value, and show the matched spelling back in the snack ("Saved to Paris").
+  - Cap the choice set at 5±2 suggestions (UXH-29) and sort by frequency.
+- Edge cases:
+  - First-ever add: no existing cities; show no empty chip row and a 16 px placeholder.
+  - 40+ distinct cities: only show the top 5 plus whatever matches the typed prefix.
+  - Accents ("Zürich" vs "Zurich"), trailing spaces, "NYC" vs "New York": normalise accents for matching only, keep the saved spelling of the existing value.
+  - Default city is wrong when travelling between two cities; the user must be able to clear it in one tap.
+- Microinteraction: Trigger → focus City/Category. Rules → chips filter as you type; tap fills the field; typed text is matched on blur. Feedback → chip press 100 ms, field fills. Loops & modes → remembers last-used values per session (MI-76 adaptive defaults).
+- Measure: We believe cleaner city data results if users pick from existing values. Signal: Apps Script/Sheet query of distinct `city` values differing only by case/accents. Pass: 0 new case-variants after release.
+- Dev checklist: test "paris", " Paris ", "PARIS" resolve to one value; check on iPhone Safari that suggestions are tappable with the keyboard up; confirm the default can be cleared.
+- Severity review: keep Medium.
 
 ### ☐ UX-E-10 · Close buttons are 28 px and red, for a neutral dismiss
 - Fix with: UX-0-05 (cross-cutting)
@@ -1463,6 +5831,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: Measured hit area ≥ 44×44; button colour is neutral; VoiceOver reads "Close".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `IOS-07`, `UXH-36`, `DET-27`, `DET-08`, `RUI-81`, Apple `modality.md`, `buttons.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every open of either modal / small, red, unlabelled target / persistent)
+- What the skills add:
+  - Fix the hit area, not the glyph (IOS-07): keep a 32 px visible circle (matches the V6 sheet close) and add a 44 px padded hit slop. This keeps the dark minimal look while meeting DET-08/UXH-36.
+  - Colour semantics: red means "destructive" (DET-27, IOS-58). The × here is reversible (draft kept), so use neutral. Where a close with typed text discards data, the discard confirmation (UX-E-11) is the only red element.
+  - `aria-label="Close"` and `type="button"` (RUI-81). Place it top-right where DET-27 expects it, and make sure it is the first focus stop after the title so Escape and × behave the same.
+  - Same X in Add spot and AI Assist so muscle memory carries over (UXH-20 internal consistency).
+- Edge cases:
+  - X sits 8 px from the sheet edge on 360 px phones: the 44 px slop must not extend under the rounded corner or the notch area in landscape.
+  - Tapping × with a dirty form: Add spot silently keeps the draft but AI Assist also keeps it; both need the same message (see UX-E-26).
+  - Closing while a save is in flight: disable × during Step 3 only, with a visible reason.
+- Microinteraction: Trigger → ×. Rules → closes; if dirty and not saved, draft retained and "Draft saved" shown on reopen. Feedback → pressed state in 100 ms, sheet slides down 200 ms ease-in (RUI-58). Loops & modes → none.
+- Dev checklist: measure the DOM rect ≥ 44×44; VoiceOver reads "Close, button"; tab order; run ios-hig-design Quick Diagnostic row 2.
+- Severity review: keep Medium. Fix together with UX-0-05 (shared close button).
+
 ### ☐ UX-E-11 · Add-spot and AI modals still use legacy styling and are not real dialogs
 - Severity: Medium
 - Lens: Visual & craft
@@ -1473,6 +5858,25 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Rebuild both on the V6 sheet shell: solid `--v6-accent` primary button, weight-500 sentence-case titles, `role="dialog" aria-modal="true" aria-labelledby`, focus trap, Escape and backdrop close consistent across both (confirm before discarding typed text).
 - Acceptance: Both sheets visually match the Weather/Currency sheets; Escape closes; backdrop behaviour identical.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-79`, `RUI-51`, `UXH-41`, `IOS-18`, `IOS-19`, `IOS-31`, `DET-20`, `TD-47`, `TD-52`, Apple `sheets.md`, `modality.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every use / looks like a different app, no keyboard or AT dialog semantics / persistent)
+- What the skills add:
+  - One primary filled button per sheet, in the accent (DET-20, IOS-31): Save and Submit become the same solid violet; gradients on a utility form are decoration (TD-21 gradient text only as a deliberate effect; TD-59 avoid the pink/purple "AI gradient"). Do not apply marketing-type rules here (TD-07 hero scale is [MKT]).
+  - Dialog semantics (RUI-79): `role="dialog"`, `aria-modal`, focus the first field (or the textarea) on open, trap focus, Escape closes, focus returns to the FAB/+ trigger.
+  - Back button behaviour: on Android and desktop the browser back should close the sheet instead of leaving the app (UXH-41). Push a history state when the sheet opens (check what the V6 sheets already do before adding).
+  - Close with unsaved content: backdrop and × both confirm only when the form is dirty, and the confirmation offers "Keep editing" (primary) / "Discard" (red) (IOS-39, IOS-40). Do not confirm on an empty form (DET-45).
+  - Replace the emoji glyphs (⚠, 🌅 in examples) with the icon set in UI chrome (TD-52).
+- Edge cases:
+  - Keyboard open + backdrop tap: dismiss the keyboard first, do not close the sheet (the touch lands on the backdrop).
+  - Sheet opened over the Map with the radial FAB (`toggleFabMenu(); openAIAssistNotepad()`, index.html:1299): closing must return the FAB to its closed state.
+  - Two modals can stack? (AI error + alert dialog); check z-index order against `v6Alert`.
+  - Reduced motion: no slide, fade only (RUI-65).
+- Microinteraction: Trigger → open from + / FAB. Rules → one sheet at a time, focus moves in, Escape/backdrop/× close with the same dirty-check. Feedback → 280 ms slide up ease-out, 200 ms down. Loops & modes → one modal mode, clearly titled (MI-78).
+- Dev checklist: accessibility RUI "Modal" row (trap, first focus, Escape, return focus); screen-compare against Weather/Currency sheets at 390 px; run IOS Quick Diagnostic rows 1 and 5.
+- Severity review: keep Medium. Raise to High if a screen-reader pass shows content behind the sheet is still reachable (no `aria-modal`).
 
 ### ☐ UX-E-12 · Quick filter chips are 30 px tall and sort control hit area is smaller than its pill
 - Fix with: UX-0-05 (cross-cutting)
@@ -1486,9 +5890,28 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: Tapping any point of the sort pill opens the picker; chip hit area ≥ 44 px tall.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-06`, `IOS-07`, `MI-46`, `MI-57`, `UXH-36`, `UXH-29`, `RUI-84`, Apple `accessibility.md`, `menus.md`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (every list session / mis-taps on small chips and a small-looking picker / persistent)
+- What the skills add:
+  - Visual size and hit size are separate: 36 px visible chips with a 44 px hit slop, 8 px gap (IOS-07, RUI-11 spacing scale 4/8/16). Check the slop does not overlap the neighbouring chip row (the row scrolls horizontally, so the 44 px vertical slop is safe).
+  - The sort control: a native `<select>` overlaying the pill is the most reliable PWA choice on iOS (opens the wheel picker, Apple `pickers.md`). Do not replace it with a custom menu; one tap, one result (RUI-84: a select must not navigate on change).
+  - "Open now / Open today 206": count semantic and "hide zero-count chips" are good; limit visible chips to 7±2 (UXH-29, currently 4 max, fine).
+  - Chip pressed state: scale 0.97 over 100 ms (RUI-60, MI-51) plus `aria-pressed` already present.
+  - Scroll hint for the chip row when it overflows on 360 px (DET-12 partial next chip visible, TD-71 affordance for horizontal scroll).
+- Edge cases:
+  - 360 px width with all 4 chips ("Open today 206", "Book ahead 18", "Has ticket 9", "No location 4"): the row overflows; verify horizontal scroll works and the last chip is not clipped by the screen edge padding.
+  - Chip toggled while a render is in flight: render is synchronous, no race.
+  - Sort picker disabled in day mode: show why (UX-E-19).
+  - Large text zoom 200 %: chip height 36 px cannot grow; use `min-height` and `padding` in rem (UXH-68).
+- Microinteraction: Trigger → tap chip / sort pill. Rules → chip toggles filter, list scrolls to top; sort opens native picker; choice persists. Feedback → chip fills violet immediately, count in the meta line updates ("14 of 206 spots"). Loops & modes → chips are a mode set (quick filters on/off) and the meta line is the mode indicator (MI-78).
+- Dev checklist: Trigger Audit (MI-57): reachable one-handed — the header sits at the top; the sort pill is the least reachable thing on a 6.7" phone; consider a second entry later. Measure hit areas with `getBoundingClientRect` including pseudo-elements; test at 200 % text size.
+- Severity review: keep Medium.
+
 ### ☐ UX-E-13 · Secondary row text and visited rows fall below 4.5:1
 - Fix with: UX-0-01 (cross-cutting)
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Accessibility
 - Principle: Craft
 - Flow: Part E › Saved Spots › Rows   · Register: new (area instance of the cross-cutting text-3 issue)
@@ -1497,6 +5920,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Sub-line `--v6-text-2` (≥7:1) at 13 px; keep the name and sub-line at full opacity for visited rows and signal "done" with the green check + "Visited" in `--v6-ok` instead of 0.55 opacity (or ≥0.8). Section headers 13 px text-2.
 - Acceptance: Computed contrast of sub-line ≥ 4.5:1 on normal and visited rows.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-39`, `IOS-62`, `IOS-63`, `RUI-23`, `RUI-76`, `UXH-69`, `WT-37`, Apple `color.md`, `accessibility.md`
+- Heuristic: H8 Aesthetic and minimalist design (legibility side) · Nielsen severity 3 (every row on every visit / secondary data, including opening status, is hard to read / persistent)
+- What the skills add:
+  - The worst case is visited rows: 0.55 opacity on the whole button (style.css:3024) drops both name and sub-line far below AA. Stop using opacity for state; use a state token set (DET-16 pair colour with icon + text): green check, "Visited" in `--v6-ok`, name at `--v6-text-2` (still ≥ 7:1).
+  - The "Closes 17:30" amber/red warnings in the sub-line carry meaning by colour; the words are there (good), keep the word first.
+  - Hierarchy lever rules (RUI-03, WT-22): name = size + weight + colour; sub-line = smaller + lighter, but light must still be 4.5:1 (RUI-24 three text levels; the third level is for non-essential text only).
+  - 13 px minimum for the sub-line is consistent with the `WT-37` (secondary text too small) note, and 12.5 px is a non-scale value (RUI-15 scale 12, 14); choose 13 px if the token scale allows, else 14.
+  - Increase-contrast mode (IOS-65): check `prefers-contrast: more` switches text-3 to text-2.
+- Edge cases:
+  - Sub-line with 4–5 bits ("Café · 450 m · Book ahead · Opens 10:00 · No location") is `white-space:nowrap; text-overflow:ellipsis` (style.css:3019), so at 360 px the tail is cut off and "Visited"/"Ticket" (last in order, spots_v6.js:267-268) disappear first; raising to 13 px makes this worse. See new item UX-E-32.
+  - Starred-and-visited rows: star colour vs dimmed row.
+  - `.v6-sl-end` line at 12 px text-3 is not essential, but "N duplicate saves folded in" carries information (UX-E-16): keep ≥ 4.5:1.
+- Dev checklist: compute contrast on both row states with a script; apply the iOS Quick Diagnostic row 3 (dark mode) and UXH 4.5:1 check; check text at 200 % (UXH-68).
+- Severity review: raise to High. Nielsen 3 and persistent: opening status and "Visited" are the primary scan signals in this list and they are the least legible. Fix with UX-0-01.
 
 ### ☐ UX-E-14 · Row VoiceOver label drops everything but the name
 - Severity: Medium
@@ -1509,6 +5949,24 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: VoiceOver on a row reads category, distance and visited state; a star tap does not re-read "140 spots in Paris".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-66`, `IOS-67`, `RUI-81`, `RUI-82`, `MI-43`, `UXH-75`, Apple `accessibility.md › VoiceOver`
+- Heuristic: H1 Visibility of system status (for AT users) · Nielsen severity 3 (every VoiceOver session / state and distance never announced / persistent)
+- What the skills add:
+  - Group each row into one accessibility element with label, state and hint (IOS-66, IOS-67): the main button text already contains the info visually, so drop `aria-label` and let content be the name, or compose label = name, value = state. Do not duplicate by nesting an `aria-label` and `aria-describedby` with the same text.
+  - Visited and starred state: expose them as text, "Visited" and "Starred" (UXH-69 not by colour alone). The star button already has `aria-pressed`; do not also add "starred" to the main button text or VoiceOver reads it twice.
+  - Hide decorative icons (`aria-hidden="true"` on `.fa` elements, IOS-68).
+  - Live region: restrict `aria-live="polite"` to count changes after filter, chip or sort actions, and not after star/visited (MI-43, RUI-82). Debounce 500 ms so consecutive changes read once.
+  - Section header gets `role="heading" aria-level="2"` so VoiceOver's heading rotor can jump between groups (WT-24 do not skip levels; the tab title is the H1).
+- Edge cases:
+  - Folded rows: "saved 2 times" must be in the label (exists) and the action "see saves" in UX-E-16 needs its own labelled button.
+  - Day mode: the stop number and time must read before the name.
+  - Dynamic Type/zoom: label length is not truncated for AT.
+  - Switch Control/Voice Control: visible names must match accessible names ("tap Sainte-Chapelle"), another reason to drop a divergent `aria-label` (WCAG 2.5.3, not in digest; paraphrased from Apple's Voice Control guidance, unverified).
+- Dev checklist: IOS-70 full VoiceOver pass on a 40-row list; check row count announcements; verify no double reads on star toggle.
+- Severity review: keep Medium. Raise to High if the app is promoted as accessible; today Apple's rule makes missing state a High (blocks a group of users) but the star/name path still works.
+
 ### ☐ UX-E-15 · Undo is a 5 s toast that is replaced by the next action
 - Severity: Medium
 - Lens: Interaction
@@ -1519,6 +5977,28 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Extend to 8 s and pause the timer while focused/touched; coalesce rapid actions into "Starred 3 spots · Undo" (undo reverts the batch); enlarge Undo to 44 px tall; briefly highlight (300 ms tint) the row that was restored. Snackbar is `role=status` — keep.
 - Acceptance: Star 3 rows quickly; one snackbar says 3 spots and Undo reverts all 3; row flashes on undo.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `MI-85`, `MI-69`, `MI-88`, `DET-55`, `DET-67`, `UXH-38`, `IOS-42`, Apple `undo-and-redo.md › Let people undo multiple times`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (several times per session when triaging / the earlier undo is lost / persistent loss of the earlier change)
+- What the skills add:
+  - Undo toasts run 8 s with Undo as the primary action (MI-85); the 4–8 s range in DET-55 puts 5 s at the floor. Pause the countdown while the finger is down, and on `visibilitychange` (MI-87: pause on hover/focus; translate to touch).
+  - Consolidate repeats: "Starred 3 spots · Undo" (MI-69); the batch holds a list of `{rowid, action, prev}` and Undo replays them in reverse. Cap the batch window (rolling 3 s after the last action) so unrelated actions are not merged.
+  - Accept Undo even if the fade has started (MI-88); on dismissal by timeout, the last-action state is final. This matters because the user taps Undo late because the toast moves.
+  - Enter 300 ms ease-out / exit 200 ms ease-in (RUI-59); reduced motion removes the slide.
+  - Do not stack toasts here (MI-84 allows 3, but a list of rows plus tab bar leaves no room on 360 px); one toast with a count is the pattern.
+  - Place the snack above the tab bar with the safe-area inset so Undo (44 px) is not under the home indicator (IOS-04). Confirm the 32 px current height at `style.css:2592-2600` is raised.
+- Edge cases:
+  - Undo of a batch that includes a spot whose write failed (UX-E-01): the text must say "Undid 2 of 3".
+  - User navigates tab while the snack is up: keep it for the remaining time, or dismiss and keep Undo reachable for the session? Keep it; undo on a tab where the row is not visible still works.
+  - Starring the same row twice quickly: coalesce to the final state; if equal to the original, show nothing.
+  - VoiceOver: the snack is `role=status` (keep), but its Undo button must be focusable without disappearing mid-focus; use the 8 s timer with a pause on focus.
+- Microinteraction: Trigger → star/visited tap. Rules → batch actions within 3 s, one Undo reverts the batch; Undo valid 8 s. Feedback → snack text with count, restored rows tint 300 ms. Loops & modes → the batch window is an open loop that closes after 3 s of inactivity (MI-17).
+- Copy: "Starred X · Undo" → unchanged for 1; "Starred 3 spots · Undo" for 2+; "Undone" confirmation is a row tint only (MI-29: no toast for the undo itself).
+- Measure: We believe users act more freely if undo survives rapid triage. Signal: local counter of Undo taps vs star/visited actions and of "lost undo" events (action within 5 s of a previous one). Pass: lost-undo events fall to 0.
+- Dev checklist: microinteractions Toast rules MI-84..88; test five rapid taps; tap Undo at 7.9 s; tab-bar overlap at 360×640.
+- Severity review: keep Medium.
 
 ### ☐ UX-E-16 · Folded duplicate rows act on a hidden twin; the "· 2 saves" label has no way to see or manage them
 - Severity: Medium
@@ -1531,8 +6011,28 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: Tapping "· 2 saves" shows both entries; marking the row visited keeps it visited after re-render.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-82`, `DET-79`, `DET-83`, `SJ-17`, `UXH-46`, `MI-19`, `MI-77`, Apple `feedback.md`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (users with imported duplicates, probably a minority / the tap looks ignored / persistent per duplicate)
+- What the skills add:
+  - Hidden automatic behaviour should be revealed (DET-82): the fold is a system decision the user never made, so the row needs a one-line explanation, not a tiny `· 2 saves` that looks like decoration (DET-03 false affordance if made tappable but not styled as such).
+  - Single source of truth for state (DET-79): a row represents N records; star/visited must apply to all, otherwise the list contradicts the sheet (the representative can change after a star, spots_v6.js:90).
+  - Metaphor check (DET-83): a "save" is a bookmark, and two bookmarks of the same place read as an error the user should be able to clean up. Offer "Merge" which keeps one row and marks the others (needs a backend action that does not exist, see UX-E-28).
+  - Progressive disclosure (UXH-42, DET-85): keep the default row clean; disclose twins in a sheet on tap of the "2 saves" pill (a real button, 44 px hit).
+  - Mode visibility (MI-77/78): a user-level toggle "Show duplicates" (off by default) is a second mode; prefer the sheet over a global toggle.
+- Edge cases:
+  - Twins in different cities (never folded, by key); twins with no coordinates (never folded, spots_v6.js:89), so the same café saved twice from short links appears twice; add this to the folding note (see UX-E-30 for entry-time prevention).
+  - Fold across the 400 m threshold boundary: a spot 410 m apart reappears as a second row after a coordinate update; explain nowhere.
+  - Twin has notes the representative lacks: the sheet must show them, or fold silently hides data.
+  - Day mode never folds, so the same spot shows twice in a plan. Verify against plan generation.
+- Microinteraction: Trigger → tap "2 saves". Rules → open a sheet listing each save (source link, date, notes); star/visited apply to all. Feedback → sheet slide 280 ms; row state updates immediately. Loops & modes → none.
+- Copy: "· 2 saves" → "2 saves" as a quiet pill with a chevron; end line "· 3 duplicate saves folded in" → "3 duplicate saves combined".
+- Dev checklist: fold unit test with twins (starred + done), differing city casing, no coordinates; star one, re-render, same representative; VoiceOver label for the pill.
+- Severity review: keep Medium.
+
 ### ☐ UX-E-17 · Empty-library spinner is a dead end; empty states need first-run guidance
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Interaction
 - Principle: Purpose
 - Flow: Part E › Empty states   · Register: E-4
@@ -1541,6 +6041,27 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Three states: loading (spinner ≤ 10 s, then timeout), empty ("No saved spots yet" + primary "Add a spot" button that opens the add sheet), failed ("Couldn't load your spots" + Retry; show cached list if present with a "Last updated" label).
 - Acceptance: With `[]` from the server the empty state with a button appears within 1 s; with network off and no cache, the failed state with Retry appears after the timeout.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-27`, `MI-40`, `RUI-38`, `SJ-40`, `SJ-31`, `DET-01`, `DET-84`, `UXH-11`, Apple `loading.md`, `onboarding.md`
+- Heuristic: H1 Visibility of system status · Nielsen severity 3 (every first-time user, plus every failed-sync launch / a spinner that never resolves / persistent)
+- What the skills add:
+  - First run is the unboxing (SJ-40): the empty state is the opening scene. It needs an icon, an explanation of what the list is for, one primary action ("Add a spot"), and a secondary route that works with the app's real strength ("Save from a link", "Ask AI to add from text"), per RUI-38 and MI-40 (empty state has a CTA).
+  - Map the six states for the tab (MI-27, MI-32): loading, empty, failed with cache, failed no cache, filtered-empty, populated. Currently only 2 are reachable.
+  - Loading rule: skeleton matching the final layout (3–5 row shapes) beats a spinner on a list, with a ≥ 400 ms delay (RUI-61, RUI-64, MI-83) and "never for cached content". Because `compass_cache` exists (aap.js:531), a returning user should see the cached list instantly, with the sync state in the header, and the skeleton is only for a cold install.
+  - Time limit: 10 s then failed state with Retry (DET-51 tiers; SJ-32 experience budgets).
+  - Tone (SJ-51): "No saved spots yet. Add your first, or save one from Instagram" reads as a travel app, not a database.
+- Edge cases:
+  - Library exists but is entirely filtered out by a persisted city filter: handled by the "Nothing matches your filters" branch, but the first-run user with a stale city filter sees it before any spots exist; verify `calculateSmartCityDefaultFilters` with 0 spots.
+  - Failed sync with cache present: show cached list + "Offline. Last updated Tue 14:05" strip (DET-64); no cache + offline: failed state; online but server returns `[]` after an error: distinguish `[]` from `error`.
+  - Shared device with a different user name (profile): empty state for a profile with no spots should not say "load failed".
+  - Pull-to-refresh on the empty state must work and show progress (UX-E-18).
+- Microinteraction: Trigger → open the tab. Rules → state machine loading → (populated | empty | failed); timeout 10 s; Retry reuses `syncData(true)`. Feedback → skeleton within 100 ms; crossfade 200 ms on load. Loops & modes → none.
+- Copy: "Loading your spots…" → skeleton (no text); empty: "No saved spots yet" + "Add a spot" + "Or share a link from Instagram" ; failed: "Couldn't load your spots" + "Check your connection and try again" + Retry.
+- Measure: We believe first-time users add a spot sooner if the empty state offers one clear action. Signal: local counter "first spot added within the first session" / 5-user cold-run task "save your first place" (time-to-first-win, SJ-42). Pass: 5/5 find the add action in under 10 s without help (DET-01).
+- Dev checklist: Quick Diagnostic MI row 8 (learnable without help); force `[]`, error, 11 s hang and cached-offline; check all three reachable.
+- Severity review: raise to High. Nielsen 3: a first-run dead end hits every new user.
 
 ### ☐ UX-E-18 · Pull-to-refresh is touch-only and gives no progress or result
 - Severity: Low
@@ -1553,8 +6074,27 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: After a pull the spinner stays until the response; failure shows a message in the list area.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `MI-82`, `MI-15`, `MI-63`, `DET-11`, `UXH-72`, `RUI-61`, Apple `progress-indicators.md`, `gestures.md`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every pull / no result shown / not persistent)
+- What the skills add:
+  - Match the pull-to-refresh spec (MI-82): only at scroll top (done), threshold 60–80, snap back if released early, minimum spinner time 500 ms, ignore if the last refresh was under 5 s ago, and show the result. The current handler fires at a raw `pullDelta > 40` (aap.js:297-302) while the visible indicator is damped to ≤ 50 px (aap.js:288-290), so the threshold is hit before the indicator looks "ready". Make the threshold match the indicator and add a "Release to refresh" text change at the threshold.
+  - The indicator collapses to 0 px at release and inside `syncData` (aap.js:520), so there is no spinner while the request runs. Hold it open (keep 48 px) until resolution (MI-15, RUI-62).
+  - Visible alternative (DET-11, MI-04): the header sync button already exists (`syncText` / "Checking cloud…", aap.js:522); surface "Refresh" in the Saved spots header too, so the gesture is never the only route (UXH-72).
+  - Result line: "Updated just now" for 2 s, and in failure "Couldn't refresh" with Retry. Use `aria-live` polite (MI-87).
+- Edge cases:
+  - Pull while the sheet/tray is open; pull when the list is shorter than the screen; overscroll bounce on iOS fights the custom indicator (the container has `overflow-y-auto` and `select-none`).
+  - Offline pull: show "You're offline" instead of "Checking cloud…" for a request that cannot work.
+  - Double pull in 2 s: ignore the second.
+  - Pull during an in-flight star write: the sync may return stale star state before the write lands; hold the refresh until the pending queue empties (links UX-E-01).
+- Microinteraction: Trigger → pull ≥ 70 px from top. Rules → snap back below threshold; release above runs sync; 500 ms minimum spinner. Feedback → "Release to refresh" → spinner → "Updated just now". Loops & modes → none.
+- Copy: "Refresh..." → "Pull to refresh" / "Release to refresh" / "Updated just now".
+- Dev checklist: MI-82 spec list; test fast flick, slow pull, release at 30 px; check indicator contrast 4.5:1.
+- Severity review: keep Low.
+
 ### ☐ UX-E-19 · Day mode silently renumbers and hides stops
-- Severity: Low
+- Severity: Low → **Medium** (skill review)
 - Lens: Content & writing
 - Principle: Simplicity
 - Flow: Part E › Itinerary-day mode   · Register: E-20
@@ -1563,6 +6103,25 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: In day mode ignore the two filters or show hidden stops dimmed, keep original stop numbers, and when a filter hides stops show "2 of 5 stops · 3 hidden by filters · Show". Replace the dimmed sort with a one-line "Plan order" label.
 - Acceptance: Day 2 with 5 stops shows 5 rows numbered 1–5 matching the trip tab.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-19`, `MI-78`, `DET-69`, `DET-43`, `UXH-14`, `UXH-15`, `SJ-03`, `MI-27`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (users who open a day from the Itinerary tab and also have filters on / numbers disagree with the plan / persistent while in the mode)
+- What the skills add:
+  - Day mode is a mode, and modes need a visible, unmistakable indicator and an always-visible exit (MI-78, DET-69). The mode band exists ("Day 2 · Tue 3 Mar · trip name · Show all spots"); add a distinct tint and keep "Show all spots" at 44 px.
+  - Source of truth (DET-79): the number belongs to the plan, not to the filter. Never renumber (the Itinerary tab and Map show the plan's numbers).
+  - A disabled control must say why (DET-43): do not just dim the sort; replace it with the "Plan order" label, which is also a one-sentence answer to "what order is this in?" (SJ-03).
+  - Trunk Test (UXH-14): in day mode the user must be able to answer "where am I" (Day 2 of the trip), "how do I get out" ("Show all spots"), and "why is something missing" (hidden-by-filters counter).
+- Edge cases:
+  - Day has 0 stops after filters: current empty state says "Nothing matches your filters" without saying a day is selected; empty copy for this mode must name the day.
+  - Plan stop whose spot was deleted/filtered (rowid not found, `byId.has`) silently disappears from the list; show "1 stop not found".
+  - Day with timeline times in the past/future relative to now: "Open now" logic switches to the day's date (`dc.day.date`), confirm times are shown as "planned" not "now".
+  - Back button or tab switch exits day mode? Unverified; state must persist or clear predictably.
+- Microinteraction: Trigger → open a day from Itinerary. Rules → show plan stops in plan order regardless of filters, dimmed if hidden by filters. Feedback → mode band tinted. Loops & modes → one extra mode; exit via the band.
+- Copy: "K stops in plan order" → "5 stops · plan order" · with filters: "2 of 5 stops shown · 3 hidden by filters · Show".
+- Dev checklist: MI Quick Diagnostic row 6 (mode visible, escape); compare numbering against the Itinerary tab for the same day.
+- Severity review: raise to Medium. A wrong stop number in a trip plan is a data-integrity error in the user's eyes, not a label nit.
 
 ### ☐ UX-E-20 · Sort and group naming: "Smart order" is opaque and group labels are mixed
 - Severity: Low
@@ -1575,6 +6134,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: With Smart order selected, the header states which mode is in effect without hovering.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-02`, `UXH-18`, `UXH-20`, `DET-81`, `IOS-35`, `IOS-36`, `WT-64`, Apple `menus.md`
+- Heuristic: H2 Match between system and the real world · Nielsen severity 1 (every user who opens the sort / the default is understandable once read / persistent but cosmetic)
+- What the skills add:
+  - Clear names over clever ones; a label that needs an explanation should change (UXH-02): "Smart order" explained only by a desktop `title` (spots_v6.js:282) is exactly that. Rename "Automatic" and state the effect in the meta line (DET-81 explain behaviour, not mechanism: "Nearest first because you're in Paris").
+  - One pattern for group labels (UXH-20): "Near <landmark>", "Elsewhere in <city>", "<Town> area · 75 km out", "Further out", "Spots" mix place-names with ranks. Pick "Near X" / "Elsewhere" / "<Place> · 75 km" and avoid the catch-all "Spots".
+  - The native picker (iOS wheel) is the right component for 5 mutually exclusive options (IOS-35); do not replace it with a custom pull-down menu on iOS where the wheel is already familiar (a menu is for 3–6 options needing no extra input, IOS-36; either works, do not do both).
+  - Section counts as a quiet badge (WT-64 variety via size/colour, RUI-05 de-emphasise metadata).
+- Edge cases:
+  - Persisted sort value `v6_spots_sort='near'` while the user is abroad: the "far from these spots" banner handles it; make sure the label also changes.
+  - Locale: "A–Z" is English-specific; use "Name" (UXH-77/78).
+  - Group label longer than the row (`overflow: ellipsis`) with a count on the right: both stay visible on 360 px.
+- Copy: "Smart order" → "Automatic"; "A–Z" → "Name"; meta "Automatic · nearest first".
+- Dev checklist: grep all group-label templates; read each aloud (SJ-51); check VoiceOver label of the sort select reads value + "Sort spots".
+- Severity review: keep Low.
+
 ### ☐ UX-E-21 · AI progress step labels contradict the step titles
 - Severity: Low
 - Lens: Content & writing
@@ -1585,6 +6161,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Reduce to two honest stages — "Reading your text" and "Saving" — at 12 px text-2, or drop the dots for a single determinate-less spinner with a single status line. Announce changes via `aria-live="polite"`.
 - Acceptance: Label under the active dot equals the title text; all text ≥ 11 px and ≥ 4.5:1.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-15`, `MI-28`, `DET-57`, `DET-68`, `UXH-17`, `RUI-62`, `UXH-75`
+- Heuristic: H2 Match between system and the real world · Nielsen severity 2 (each AI add / the labels contradict the title / not persistent)
+- What the skills add:
+  - A step indicator is only useful when its labels match what is happening (DET-25 expects "you are here"; DET-68 shows state change). Better: remove the 3-dot stepper and keep one honest status line, because the second step is cosmetic and the progress length is unknown (MI-28: indeterminate spinner when unknown; never fake).
+  - If UX-E-03 ships, the steps become real and meaningful: "Reading", "Review", "Saved". Then keep a stepper with those exact words, because the user has a decision in the middle (DET-25).
+  - Announce each state change politely (UXH-75, RUI-82) and keep the title as the single source of text for the live region.
+  - Text floor: 12 px, 4.5:1 for step labels (WT-37, UXH-39).
+- Edge cases:
+  - Step 3 failure after Step 2 "done": the stepper must show the failed step in an error colour with an icon (UXH-69), not just stop.
+  - Fast network: steps flash by in < 300 ms; show no intermediate title below 300 ms (MI-63).
+  - Step 2 is a fixed 900 ms delay (aap.js:932-938); delete the delay because added latency is a defect (MI-26 do not slow frequent actions).
+- Copy: "AI Analysis / Saving / Verified" → "Reading your text / Saving" (two-stage) or "Reading / Review / Saved" with UX-E-03.
+- Dev checklist: MI Feedback audit (honest progress; tier 2); check the active label equals the title at each step; VoiceOver reads the change once.
+- Severity review: keep Low.
 
 ### ☐ UX-E-22 · AI modal copy is tiny and low-contrast
 - Fix with: UX-0-01, UX-0-04 (cross-cutting)
@@ -1598,6 +6191,22 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: No text node in the modal below 12 px; all ≥ 4.5:1.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `WT-18`, `WT-37`, `UXH-39`, `UXH-53`, `IOS-52`, `RUI-17`, `RUI-24`, Apple `typography.md`, `accessibility.md`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 3 (every AI use, mostly older users or bright light / the helper text is the only instruction / persistent)
+- What the skills add:
+  - The 9–10 px text is below the 11 pt floor (IOS-52) and the Apple/Judgement floor of 12 px; the textarea at 12 px also triggers iOS zoom on focus (UXH-53, UX-E-06 same fix). Set: textarea 16 px, helper 13 px, labels 12–13 px (RUI-17).
+  - Remove, do not restyle, the "powered by Gemini AI Assistant" line and the info icon: they serve no user intent (SJ-08 element census, SJ-10 deletion pass); disclosure of AI use belongs in the review step (UX-E-03) where it informs a decision.
+  - Instruction text should be one sentence (UXH-09): "Paste a link or describe a place. We'll pull out the details." The "Gemini" brand name is an implementation detail (DET-81).
+  - Contrast tokens: text-3 for the helper is only acceptable if it passes (UXH-39); use text-2.
+- Edge cases:
+  - Placeholder examples at 12 px slate in a textarea: placeholders disappear on typing (RUI-43 allows for examples); make them 4.5:1 or the examples are unreadable.
+  - 200 % zoom: the sheet content and the Submit button must remain reachable (UXH-68).
+  - Long pasted URL strings overflow: `overflow-wrap:anywhere` on the textarea.
+- Dev checklist: web-typography Quick Diagnostic rows (body ≥ 16 px, hierarchy, 200 % zoom); compute contrast of each text node; Submit visible with keyboard open.
+- Severity review: keep Medium.
+
 ### ☐ UX-E-23 · Submit is only visually disabled; the empty-state error is a warning glyph banner
 - Severity: Low
 - Lens: Accessibility
@@ -1608,6 +6217,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Set `disabled` / `aria-disabled="true"` in sync with the textarea; message (if still needed) "Paste a link or describe a place first." with an icon from the icon set.
 - Acceptance: Screen reader announces "dimmed/unavailable"; Enter cannot submit while empty.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `MI-51`, `DET-43`, `UXH-75`, `UXH-71`, `RUI-46`, `UXH-10`, Apple `buttons.md`
+- Heuristic: H5 Error prevention · Nielsen severity 2 (users with an external keyboard or screen reader, and every blank submit by sighted users / persistent while the field is empty)
+- What the skills add:
+  - A disabled control needs a real disabled state (MI-51 disabled = 40 % opacity + not focusable) and a reason (DET-43). Because the reason is "type something" and obvious from the empty textarea, prefer enabling the button and returning an inline hint (MI-16) over a dead button with no explanation. Pick one; do not combine a dim look with the click returning an error.
+  - Prefer the helper line under the textarea ("Add a link or a few words about a place") that appears on a blank Submit tap and moves focus to the textarea (RUI-80).
+  - Replace the ⚠ glyph with an icon from the set and sentence case without "Please" (UXH-09, TD-52).
+  - Pointer events: `pointer-events:none` also removes the hover/active feedback; use the `disabled` attribute instead.
+- Edge cases:
+  - Whitespace-only text: treated as empty (already trimmed at submit, aap.js:893).
+  - Text restored from a draft: enable Submit on open (check that `_aiAssistOnInput` runs on restore, aap.js:871-873).
+  - Offline: Submit enabled but result is the offline message; or disable with reason "You're offline" (DET-43).
+- Copy: "⚠ Please paste or type some travel data before submitting" → "Paste a link or describe a place first."
+- Dev checklist: keyboard Enter on the empty form; VoiceOver announces "dimmed"; MI trigger states audit (MI-51).
+- Severity review: keep Low.
 
 ### ☐ UX-E-24 · Mixed capitalisation and punctuation in add/AI copy
 - Severity: Low
@@ -1620,8 +6246,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: grep shows 0 Title Case labels and 0 "..." in these modals.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `UXH-03`, `UXH-18`, `WT-64`, `MI-47`, `RUI-19`, Apple `writing.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (every open / cosmetic / persistent)
+- What the skills add:
+  - One term per concept (UXH-20): "Saved spots" tab, "Spot" in forms, "Database" in the success message. Say "Saved spots" for where it goes and avoid "database" entirely (DET-81 behaviour, not mechanism).
+  - Label buttons with an outcome verb (MI-47, UXH-03): "Save spot", "Add spots with AI" instead of "Save" / "Submit"; during the action "Saving…"; after "Saved".
+  - ALL CAPS labels are harder to read and conflict with sentence case (WT-64 use caps for short labels only; house style overrides); remove `uppercase tracking-wider`.
+  - "Prioritize?" is the app's own term; the list says "Star". One term: "Star" (UXH-20).
+  - Typographic ellipsis "…" and no "..." (TD-50 micro-typography).
+- Edge cases: the Spanish/French expansion of 30 % (UXH-77) for button labels in a full-width button: fine; the field labels in a 2-column grid (City / Category) may wrap.
+- Copy: see the item; add "Save spot" / "Add with AI".
+- Dev checklist: grep for Title Case strings and "..." across index.html and aap.js within the two modals; add the strings to `Save2Go_UI_Strings.xlsx` ahead of translation.
+- Severity review: keep Low.
+
 ### ☐ UX-E-25 · "Prioritize?" pill is a toggle with no switch semantics and stale state
-- Severity: Low
+- Severity: Low → **Medium** (skill review)
 - Lens: Conventions
 - Principle: Familiarity
 - Flow: Part E › Add spot manually (4.1)   · Register: E-15, E-27
@@ -1631,8 +6272,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: Saving a starred spot then reopening shows the switch off; VoiceOver reads "Star this spot, switch, off".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `MI-81`, `DET-73`, `MI-24`, `IOS-35`, `UXH-20`, `RUI-46`, Apple `toggles.md`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (stale state affects the next add silently / the starred value persists / persistent until reload)
+- What the skills add:
+  - A toggle should be a real switch: `role="switch"`, `aria-checked`, 44×44 hit, thumb animates in 150–200 ms (MI-81), Space/Enter toggles.
+  - The stale value is an error-prevention bug as much as a labelling one: the form resets all text fields but not `formPriorityState`, so the next add is silently starred (aap.js:637-643, 1263-1272). A smart default must serve the user and never pre-select an opt-in (MI-24): reset to off on every open.
+  - Simplify (SJ-12, SJ-14): a "Star this spot" switch inside Add spot duplicates the star on the list row; it is only worth keeping if it saves a tap, and it does (the new row would need a second tap to star). Keep as an unobtrusive switch below Notes.
+  - Show the current state, not only the setting (DET-78): the switch label stays static, the state is the thumb + "On/Off" for AT.
+- Edge cases:
+  - Save fails: keep the switch state (user input is not erased on error, DET-59).
+  - Open the form from the AI path (no star control there): the AI batch cannot be starred before saving; see UX-E-03 review step where "Star" per card is natural.
+- Dev checklist: MI toggle spec (MI-81); reopen after save → off; VoiceOver "Star this spot, switch, off".
+- Severity review: raise to Medium. Silent wrong data written on the next add is more than a Low convention issue.
+
 ### ☐ UX-E-26 · AI "Your result is saved" and "Retry" copy contradict behaviour; draft handling is invisible
-- Severity: Low
+- Severity: Low → **Medium** (skill review)
 - Lens: Content & writing
 - Principle: Responsibility
 - Flow: Part E › AI Assist › Errors   · Register: E-24, E-7
@@ -1641,6 +6297,23 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Proposal: Reword to "Your text is saved. Try again to add the spots."; add "Clear" link beside a restored draft with "Draft restored" note; do not claim results are preserved unless persisted.
 - Acceptance: After closing an error, copy never claims preserved results; reopening shows a "Draft restored" cue and a Clear action.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `SJ-45`, `SJ-46`, `DET-72`, `DET-81`, `UXH-48`, `MI-34`, `MI-36`, Apple `generative-ai.md`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 2 (users who hit a Step 3 error / the message makes a claim that is false / persistent until they retry)
+- What the skills add:
+  - Never claim what the system did not do (DET-81, SJ-46). Define state persistence deliberately (MI-34): the text draft is persistent (localStorage), the AI result is ephemeral, and the copy should only promise what is persisted. If you want the promise "your result is saved", persist `_aiAssistParsedData` in `sessionStorage` and reuse it on retry (this also stops the double-write ambiguity of E-7, which the Retry-after-lost-response path needs).
+  - Make draft restoration visible and controllable (SJ-45, DET-72): "Draft restored · Clear" so a stale draft is never a surprise 3 days later.
+  - Write-then-lost-response is the hard case: on Retry after Step 3 timeout, ask the sheet whether the rows were written (idempotency key per batch, e.g. a client UUID written in a `source_batch` column) before writing again.
+  - Draft expiry: discard after 7 days or after a successful submit (aap.js:982 already clears on success).
+- Edge cases:
+  - Draft contains 6 URLs and the app was reinstalled: localStorage gone, nothing to restore.
+  - Two tabs/PWA instances: last-write-wins draft; negligible.
+  - Retry with a changed text: do not reuse parsed data; compare the text hash.
+- Copy: "Your result is saved" → "Your text is saved. Try again to add the spots." · "Draft restored" · "Clear".
+- Dev checklist: error checklist "preserves work"; simulate Step 3 timeout then Retry and check the sheet for duplicates.
+- Severity review: raise to Medium. Retry-after-lost-response can create duplicate rows in a shared sheet with no delete (UX-E-28).
 
 ### ☐ UX-E-27 · Row density and star hit area are good; nested "far from these spots" banner and "Group by area" link are weak
 - Severity: Low
@@ -1653,6 +6326,241 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Acceptance: Action buttons ≥ 44 px tall; the location banner has a working action.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-07`, `DET-20`, `IOS-06`, `IOS-76`, `IOS-78`, `IOS-80`, `UXH-36`, `RUI-08`, Apple `buttons.md`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 2 (users away from home or with location off / an instruction without a control / persistent while the condition holds)
+- What the skills add:
+  - Banner pattern: one sentence, one real button (RUI-08 secondary/tertiary hierarchy: tertiary text button at 44 px height, icon + text), consistent for both banners (UXH-20).
+  - "Turn on location" must follow just-in-time permission rules (IOS-76/78/80): the button triggers `navigator.geolocation` with context; if denied, show how to enable in Settings and keep "Showing by area". Do not re-ask on every render (IOS-81: wait).
+  - Dismissibility: a dismiss × for the info banners (UXH-48 goodwill reservoir) remembered per session; a permanent banner on every visit becomes noise.
+  - Decision (DET-20): the banner suggests a mode switch; the control should be the toggle itself rather than a link in a sentence.
+- Edge cases:
+  - GPS permission "prompt" vs "denied" vs "unavailable" (desktop): three copies.
+  - Banner vs first group header spacing (RUI-12 group spacing > within-group).
+  - Landscape: banner + header + chips = three stacked bands; consider collapsing the chips (unverified).
+- Copy: "Turn on location to sort by distance. Showing by area for now." + "Turn on" button; "You're far from these spots. Grouping by area is more useful while planning." → "You're far from these spots. Showing by area." + "Sort by distance anyway".
+- Dev checklist: measure button ≥ 44 px; test denied/prompt/unavailable states; VoiceOver reads button label in context.
+- Severity review: keep Low.
+
+---
+
+**New items from the skill review (v2)**
+
+### ☐ UX-E-28 · Let people fix or remove a spot (edit, delete, undo for adds) · *new in v2*
+- Severity: High
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part E › Add spot manually, AI Assist, Saved spots rows  · Register: new
+- Evidence: The Apps Script backend handles only `update_status`, `toggle_priority`, `append_new_spot` and `ai_assist_write` for spots (google_sheet_appscript.gs.txt:575, 604, 740); the client has no edit or delete call (grep for rename/delete spot returns only user-rename code, aap.js:7587). A wrong city from the AI, a typo in the name, a test row or a retry duplicate stays in the shared sheet forever, and the only workaround is opening the Google Sheet.
+- Why: `DET-46` prefer undo; `DET-74` Swiss-cheese needs reversal and recovery layers; `DET-75` error tolerance needs reversibility; `UXH-58` soft delete + undo; `UXH-81` reversing must be as easy as adding; Apple `undo-and-redo.md`: undo should be available for data-changing actions.
+- Proposal: Add `update_spot` and `archive_spot` (soft delete: a `status = Removed` flag, hidden from lists, kept in the sheet) actions. In the spot card add "Edit details" and "Remove from list"; Remove shows the standard 8 s snackbar "Removed Café Kitsuné · Undo" (no confirm dialog, DET-45). After an add, the success snack offers "Undo" for 8 s that archives the just-created ids.
+- Acceptance: A spot added by mistake can be removed in 2 taps and restored from the snackbar within 8 s; an edited name/city appears in the list after the next sync; no hard delete exists in the client.
+- Effort: L
+- Skills: `DET-46`, `DET-74`, `DET-75`, `UXH-58`, `UXH-81`, `MI-10`, `SJ-45`, Apple `undo-and-redo.md`
+- Heuristic: H3 User control and freedom · Nielsen severity 3 (every AI batch carries risk / permanent pollution of a shared sheet / persistent)
+- Edge cases: Shared sheet used by several people (Remove must not hide another user's spot without a trace: show "Added by Sam" if available, unverified); spot referenced by an itinerary stop (archiving must warn "Used in Day 2 of Paris trip"); edit offline (queue, UX-E-01); undo after sync.
+- Microinteraction: Trigger → "Remove from list" in the spot card (secondary text button, red text per RUI-09). Rules → soft delete, row leaves list instantly, itineraries keep a placeholder. Feedback → snack with Undo 8 s. Loops & modes → none.
+- Measure: We believe people add more spots with AI if mistakes are fixable. Signal: local counter of AI batches per user per week before/after. Pass: AI batches per active user +20 % within 4 weeks (baseline from the sheet's `source` column if present).
+- Dev checklist: backend change reviewed first; DET Error audit "Recovery" rows; verify archived rows are excluded from `get` and from planner input.
+- Not covered by: UX-E-03 reviews before writing; UX-E-26 covers retry copy; no item covers editing or removing an existing spot (checked in_A..F; B and F cover map card and itinerary delete only).
+
+### ☐ UX-E-29 · Keep the Add spot form until the server confirms, and queue offline adds · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Responsibility
+- Flow: Part E › Add spot manually (4.2)  · Register: E-5 (new angle: data-loss on silent failure)
+- Evidence: Save does `fetch(..., {mode:'no-cors'})` and treats any resolved promise as success: it clears all 6 fields and closes the modal (aap.js:607-644). With `no-cors` the response is opaque, so a server-side error (Apps Script quota, a 500) still "succeeds" and the typed data is gone. Only a network exception reaches the catch (aap.js:644). No online check; no retry queue; the button text "Saving to database..." has no timeout.
+- Why: `DET-59` never erase input on error; `DET-72` preserve form state across errors and interruptions; `MI-42` offline: queue and say "will send when online"; `MI-36` preserve work on error; `SJ-45` failure must never lose user work.
+- Proposal: Switch the add POST to `cors` and read `{result}` (as the AI path does, aap.js:912); keep the field values in `localStorage` as a draft until success; if `navigator.onLine` is false, store the spot in an outbox, close the form and show "Saved on this device. It will sync when you're online" with a pending row in the list; flush the outbox on `online`/`visibilitychange`.
+- Acceptance: In airplane mode Save closes the form and a pending row appears; after reconnect it syncs once. With the server forced to return an error, the form stays open with the values intact and an error message.
+- Effort: M
+- Skills: `DET-59`, `DET-72`, `MI-42`, `MI-67`, `SJ-45`, `IOS-89`
+- Heuristic: H9 Help users recover from errors · Nielsen severity 3 (rare per add but total loss of typed text / persistent loss)
+- Edge cases: App closed with a non-empty outbox (persisted in localStorage); the same outbox item submitted twice (client UUID idempotency key, shared with UX-E-26); 6 queued adds flush in order; storage full.
+- Microinteraction: Trigger → Save. Rules → validate, disable button, send; success clears; failure keeps values; offline queues. Feedback → button "Saving…" (spinner), then close + snack. Loops & modes → outbox is an open loop that stops when empty (MI-17).
+- Measure: We believe adds are not lost if the form persists until confirmation. Signal: Apps Script log: count of `append_new_spot` requests vs client "success" counter; Pass: gap under 1 %.
+- Dev checklist: kill network mid-request; force a 500 from the script; reload with an outbox item; MI edge-case list (MI-44).
+- Not covered by: UX-E-01 (star/visited writes only); UX-E-05 (confirmation), UX-E-07 (validation).
+
+### ☐ UX-E-30 · Warn before adding a spot that is already saved · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part E › Add spot manually, AI Assist, Duplicate folding  · Register: E-8 (prevention side)
+- Evidence: Neither `append_new_spot` nor `ai_assist_write` checks for an existing name+city or link (grep for duplicate/dedup in google_sheet_appscript.gs.txt returns nothing). The list hides duplicates only after the fact, and only when both have coordinates within 400 m (spots_v6.js:89), so a spot saved twice from short links (no coordinates) shows as two rows.
+- Why: `UXH-21` prevent errors with autocomplete/constraints; `DET-40` make wrong actions impossible; `MI-45` prevent invalid or conflicting data; `DET-71` interrupt at the decision point with context.
+- Proposal: On blur of the name field (and for each AI review card, UX-E-03) look up the local list with the same normaliser as `fold()` (spots_v6.js:36, 85) plus an exact match on the reference link. Show an inline note "You already saved Café Kitsuné in Paris · View" with the primary action still "Save anyway" (not a blocking dialog).
+- Acceptance: Typing an existing name + city shows the note before Save; choosing View opens the existing spot; Save anyway still works.
+- Effort: S
+- Skills: `UXH-21`, `DET-40`, `DET-71`, `MI-45`, `DET-45`
+- Heuristic: H5 Error prevention · Nielsen severity 2 (users who import many spots / clutter, not loss / persistent)
+- Edge cases: Same name in different cities (not a duplicate); chain stores ("Starbucks") with different locations; accents and articles ("Le Procope" vs "Procope"); two reference links for the same place with different `?igsh=` query strings (strip query); near-duplicate typed with a typo (do not fuzzy-match in v1).
+- Microinteraction: Trigger → name/link blur. Rules → local match only (no network), soft warning. Feedback → inline note under the field, `aria-live` polite. Loops & modes → none.
+- Measure: We believe fewer duplicate rows are created if the user is warned. Signal: share of new rows whose normalised name+city already exists (Sheet formula weekly). Pass: below 2 % after release (baseline from current sheet).
+- Dev checklist: reuse the fold key function rather than writing a second normaliser; test accents and articles.
+- Not covered by: UX-E-16 (display and management of already folded twins), UX-E-09 (city normalisation).
+
+### ☐ UX-E-31 · Add a visible "mark visited" action to list rows · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Flexibility
+- Flow: Part E › Status changes, Rows  · Register: E-2 (adds the missing trigger)
+- Evidence: A row has only two triggers: open the card (button) and the star (spots_v6.js:268-275). "Visited" can only be set inside the spot card (map.js:1801) or the planner (aap.js:8957); the legacy button at aap.js:6713 belongs to old cards. The list's own end-state treatment (green check, 0.55 opacity, ranked last) rewards marking visited, but the list offers no way to do it. There is no swipe or long-press action either (the note long-press is wired to legacy cards only, aap.js:6698).
+- Why: `DET-11` never make a gesture the only route; `MI-04` pair invisible triggers with a visible alternative; `UXH-63` offer gestures and shortcuts for repeat tasks; `SJ-05` fewer steps (remove the step); `DET-86` bulk selection and undo for repetitive tasks.
+- Proposal: Add a visible check button next to the star (48 px column each, or one "⋯" menu with Star, Mark visited, Remove) and optionally swipe-left with a "Visited" action as the accelerator. Reuse the existing Undo snackbar ("Marked Louvre visited · Undo"). Hide visited rows only per the global hide-visited filter (not instantly under the finger: keep the row for the snack's duration so Undo does not teleport it).
+- Acceptance: A spot can be marked visited from the list in one tap with Undo; VoiceOver exposes "Mark visited" as a labelled button.
+- Effort: M
+- Skills: `DET-11`, `MI-04`, `UXH-63`, `SJ-05`, `IOS-45`, `IOS-43`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (every day of a trip, 2 taps and a screen change per spot / persistent)
+- Edge cases: Row under "hide visited" filter disappears on tap (keep it until the snack ends); swipe vs horizontal chip scroll; swipe vs iOS edge-back; folded twins (apply to all, UX-E-16); day mode (checking off stops in plan order is the main use).
+- Microinteraction: Trigger → check button (or swipe). Rules → toggles `status`; undoable 8 s. Feedback → green check fills in 150 ms, row text unchanged (not dimmed to 0.55, UX-E-13), snack. Loops & modes → none.
+- Measure: We believe users keep the visited list current if it takes one tap. Signal: visited actions per active user per trip week (Apps Script log). Pass: +30 % vs baseline; 5-user task "mark these two as visited" under 5 s each.
+- Dev checklist: MI Trigger audit (visible, 44 px, state distinct); IOS swipe rules (no override of system gestures); VoiceOver custom actions as fallback.
+- Not covered by: UX-E-15 (undo timing), UX-E-01 (write honesty), UX-E-14 (row label). None adds a trigger.
+
+### ☐ UX-E-32 · Row sub-line truncates the states that matter ("Visited", "No location", "Ticket") · *new in v2*
+- Severity: Medium
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: Part E › Saved Spots › Rows  · Register: new
+- Evidence: `.v6-sl-sub` is `white-space:nowrap; overflow:hidden; text-overflow:ellipsis` at 12.5 px (style.css:3019). The bits are ordered category · distance · Book ahead · opening status · No location · Ticket · Visited (spots_v6.js:262-268), so the rightmost, most state-like bits are cut first. A row in a 352 px column has roughly 40 characters of sub-line after the 40 px icon and 48 px star; "Café · 450 m · Book ahead · Opens 10:00 · No location" is 52. Name is also single-line ellipsis (style.css:3016) with "· 2 saves" appended after it, so a long name pushes "2 saves" out of view.
+- Why: `RUI-49` never truncate important info; `RUI-03` / `WT-22` rank information by priority; `SJ-08` element census, keep what serves the intent; `UXH-44` users scan, put the decisive word first.
+- Proposal: Order by decision value: opening status first ("Open until 18:00"), then warnings ("Book ahead", "No location"), then category and distance last. Move "Visited" to the left (it is the row's state) or into the icon's accessible name, and allow the sub-line to wrap to 2 lines (`-webkit-line-clamp:2`) when warnings exist. Put "· 2 saves" before truncation (flex-shrink 0).
+- Acceptance: At 360 px, a row with Book ahead + opening status + No location shows all three; "2 saves" is visible for a 40-character name.
+- Effort: S
+- Skills: `RUI-49`, `RUI-03`, `UXH-44`, `SJ-08`, `WT-22`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (many rows on small phones / state hidden / persistent)
+- Edge cases: Long non-Latin names; RTL; Dynamic text at 200 %; day mode with the time lead column (more width used); VoiceOver label (UX-E-14) must not depend on visual truncation.
+- Measure: We believe users scan faster if warnings are visible. Signal: 5-user test "find the spots that need booking" with 360 px phone; pass 5/5 without opening a card.
+- Dev checklist: web-typography squint test on 6 rows; test at 360, 390, 430 px and 200 % zoom.
+- Not covered by: UX-E-13 (contrast), UX-E-14 (VoiceOver), UX-E-20 (group names).
+
+### ☐ UX-E-33 · Make the Add spot sheet start from the thing the user already has: a link · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Flexibility
+- Flow: Part E › Add spot manually, AI Assist (entry)  · Register: new
+- Evidence: The empty state says "Use + to save a place from a link" (spots_v6.js:221) but the path is: FAB → satellite → empty 6-field form → switch app to Instagram, copy, switch back, paste into Reference link, then type name, city and category by hand. `manifest.json` has no `share_target` (grep returns nothing), and the form never reads the clipboard. The AI Assist notepad already extracts name/city/category from a link, so the manual form repeats work the other path automates.
+- Why: `SJ-04` core value in 3 steps or fewer; `SJ-05` remove, default, defer, combine; `UXH-06` effort per click; `MI-23` collapse steps into one action; `DET-73` default to the most common option.
+- Proposal: (a) Add a "Paste from clipboard" button on the link field (user tap, so no permission surprise) that fills the right field by host (Maps → Maps link, else Reference link) and prefills the name from the URL slug when possible. (b) Android/desktop Chrome: register `share_target` so sharing a link from Instagram opens Add spot prefilled; iOS Safari does not support Web Share Target for home-screen PWAs (unverified for the latest iOS, verify), so document that iOS relies on (a). (c) Offer "Let AI fill this in" as a secondary link inside the manual form that hands the pasted link to AI Assist.
+- Acceptance: Copy an Instagram link, open Add spot, tap Paste: the link is in the right field in one tap; on Android a share from Instagram opens the form prefilled.
+- Effort: M
+- Skills: `SJ-04`, `SJ-05`, `MI-23`, `UXH-06`, `IOS-87`, `DET-73`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (the main acquisition path for new spots / 8–10 manual steps / persistent)
+- Edge cases: Clipboard empty or contains non-URL text (button shows "Nothing to paste"); iOS prompts "Allow Paste" the first time (a system dialog, acceptable, unverified); both a Maps and an Instagram link in the clipboard text (split); share_target payload as `text` not `url`.
+- Microinteraction: Trigger → Paste button / OS share. Rules → classify link host, fill field, trigger UX-E-30 duplicate check. Feedback → field fills with a brief tint, chip "Link added". Loops & modes → none.
+- Measure: We believe more spots are saved per week if capture takes fewer steps. Signal: Apps Script count of `append_new_spot` per active user per week; time from sheet open to Save in a 5-user test (baseline vs new). Pass: median time to save drops by 30 %.
+- Dev checklist: SJ-04 count steps before/after; test iOS Safari PWA paste prompt; manifest validation for share_target.
+- Not covered by: UX-E-08 (link helper copy), UX-E-09 (city defaults), UX-E-06 (keyboards).
+
+### ☐ UX-E-34 · Add a "Newest first" sort so new and AI-added spots can be found and checked · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part E › Sort options, Add spot, AI Assist  · Register: E-5 (finding what you just added)
+- Evidence: Sort options are Smart order, By area, Nearest, By category, A–Z (index.html:819); none surfaces recency. A new row lands inside its area group among up to 206 rows (USER_FLOWS measurement) with no marker. Ids and `rowid` grow with each append (google_sheet_appscript.gs.txt:605-616), so recency is available without a new column.
+- Why: `UXH-22` show options instead of requiring recall; `DET-87` draw attention to what changed and scroll to off-screen changes; `UXH-63` recents as a shortcut; `SJ-43` daily use: let the core loop speed up with recents.
+- Proposal: Add "Newest" to the sort picker (rowid descending, one flat group "Recently added") and a 24 h "New" dot or pill on rows added this session. The success snack from UX-E-05 can deep-link to this sort when the Show target is hidden by grouping.
+- Acceptance: After adding 3 spots with AI, "Newest" lists them first; reload keeps the choice (it persists in `v6_spots_sort`).
+- Effort: S
+- Skills: `UXH-22`, `UXH-63`, `DET-87`, `SJ-43`, `IOS-35`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 2 (after every AI batch / the user cannot verify what the AI wrote / persistent until found)
+- Edge cases: Rows with equal id (none); sheet rows re-sorted manually by the owner (rowid no longer chronological; unverified, check whether `rowid` is the id column or the row index); folded twins (newest representative); day mode (sort disabled).
+- Microinteraction: Trigger → sort picker. Rules → flat list by newest; no groups. Feedback → meta "Newest first". Loops & modes → one more sort value, persisted.
+- Measure: We believe AI-added spots get checked if they can be found. Signal: taps on "Newest" within 10 min after an AI batch (local counter). Pass: at least 30 % of batches.
+- Dev checklist: unit-test sort with mixed numeric/string ids; add the label to the strings sheet.
+- Not covered by: UX-E-05 (snackbar Show), UX-E-20 (rename of existing sorts).
+
+### ☐ UX-E-35 · Order the Add spot form by what is required: name first, one link rule, optional marked · *new in v2*
+- Severity: Low
+- Lens: Content & writing
+- Principle: Simplicity
+- Flow: Part E › Add spot manually (4.1)  · Register: new
+- Evidence: Field order is Reference link, Maps link, City, Category, Spot name, Notes, Prioritize (index.html:1321-1348). Name is the only always-required field and it is fifth; "either link" is required but nothing says so until Save fails (aap.js:616-617); no field is marked optional; City/Category fall back to "Global"/"General" silently (aap.js:633-635). A user who knows the place name must scroll past two URL fields.
+- Why: `DET-36` order controls by task sequence; `UXH-32` mark optional, not required; `RUI-45` one column, labels above; `DET-23` mark required fields; `DET-73` defaults that serve the user.
+- Proposal: Order: Name (required) → Link ("Instagram or website link" or Google Maps link, one helper "Add at least one link") → City → Category (optional) → Notes (optional) → Star switch. Label optional fields "(optional)" and show the fallback ("Saved under General") only if left empty.
+- Acceptance: First field focused on open is Name; optional fields are labelled; the "either link" rule is visible before Save.
+- Effort: S
+- Skills: `DET-36`, `UXH-32`, `DET-23`, `RUI-45`, `SJ-07`
+- Heuristic: H6 Recognition rather than recall · Nielsen severity 1 (every manual add / mild friction / persistent)
+- Edge cases: Autofocus opens the keyboard at once, which covers the lower fields on 360 px; keep the first field visible; users who paste the link first still work because order is not enforced.
+- Microinteraction: Trigger → open sheet. Rules → autofocus Name, Enter moves next. Feedback → focus ring. Loops & modes → none.
+- Measure: Content fix; 5-user test "add a place you know", pass: no validation error on first Save in 5/5.
+- Dev checklist: tab order equals visual order; autofocus does not hide Save on 360×640.
+- Not covered by: UX-E-06 (input attributes), UX-E-07 (inline validation messages), UX-E-24 (capitalisation).
+
+### ☐ UX-E-36 · Long list orientation: sticky group headers and tap-the-tab to return to top · *new in v2*
+- Severity: Low
+- Lens: Conventions
+- Principle: Familiarity
+- Flow: Part E › Scroll, groups  · Register: new
+- Evidence: Group headers `.v6-sl-sech` are plain blocks (style.css:3006), not sticky (no `position:sticky` among the `.v6-sl-*` rules). With ~206 rows and 6–10 groups the user loses which area they are in. `switchMasterMenuDashboardTab` returns at once when the target tab is already active (aap.js:654), so tapping "Saved spots" while scrolled does nothing; iOS users expect the active tab to return to the root/top.
+- Why: `IOS-10` tapping the active tab returns to the tab's root; `IOS-15` navigation titles collapse on scroll; `UXH-14` trunk test: where am I; `UXH-30` highlight current section; `RUI-12` groups spaced more than items.
+- Proposal: Make the section header `position:sticky; top:0` with the V6 surface background (and a hairline when stuck) so the current group name always shows; on re-tap of the active Saved spots tab, scroll the list to top with a 250 ms ease-out (instant under reduced motion).
+- Acceptance: Scrolling through "Near Eiffel Tower" keeps its header pinned until the next header pushes it; tapping the active tab from row 150 returns to the top.
+- Effort: S
+- Skills: `IOS-10`, `UXH-14`, `RUI-12`, `MI-61`, `TD-73`
+- Heuristic: H4 Consistency and standards · Nielsen severity 1 (every long scroll / cosmetic / persistent)
+- Edge cases: Sticky header and the 2-line banners (z-index below the page header); pull-to-refresh at top with a sticky element (offset); VoiceOver rotor unaffected; the scroll container is `#gesture-touch-container` which also hosts the pull indicator.
+- Microinteraction: Trigger → scroll / re-tap tab. Rules → pinned header swaps at boundaries; re-tap resets scroll only if not already at top. Feedback → scroll animation, no toast. Loops & modes → none.
+- Dev checklist: iOS Safari standalone (sticky inside overflow containers works but check the `will-change` layers); test with 1 group and 12 groups.
+- Not covered by: UX-E-20 (group naming); UX-E-18 (pull-to-refresh).
+
+### ☐ UX-E-37 · Give the star and visited actions a small, honest acknowledgment on the row itself · *new in v2*
+- Severity: Low
+- Lens: Visual & craft
+- Principle: Craft
+- Flow: Part E › Status changes  · Register: new
+- Evidence: `.v6-sl-star` changes colour only (style.css:3022-3023, no transition, no scale), and the row re-renders the whole list (`render()` clears and rebuilds `.v6-sl`, spots_v6.js:196-199), so the tapped element is replaced rather than animated. The only acknowledgment is the snackbar 100+ px away at the bottom (UX-E-01, UX-E-15).
+- Why: `MI-12` least noticeable feedback, animate the existing element rather than adding a toast; `MI-25` immediate visual state change; `MI-21` 1–2 signature moments on frequent actions; `MI-81` toggle 150–200 ms; `RUI-54/60` animate for feedback, scale 0.97.
+- Proposal: On star tap, animate the glyph (scale 1 → 1.25 → 1 over 180 ms with a fill change; `transform` only) before the list re-renders, and patch the row in place instead of rebuilding the list so the animation survives and scroll jitter disappears. Reduced motion: fill change only. Once the row acknowledges the change, the "Starred X" snack can drop to the Undo-only chip (MI-29).
+- Acceptance: Tapping a star shows a 180 ms pop within 100 ms of the tap; the list does not re-layout or jump; with reduced motion there is no scale.
+- Effort: S
+- Skills: `MI-12`, `MI-25`, `MI-21`, `MI-81`, `RUI-60`, `TD-37`
+- Heuristic: H1 Visibility of system status · Nielsen severity 1 (every star tap / feedback exists but is distant / not persistent)
+- Edge cases: Starring a row that then moves to a different group or sorts to the top (animate move or leave it until next render, never mid-gesture); rapid double tap; 100th use should still feel fast (no delay for the animation, MI-26).
+- Microinteraction: Trigger → star button 48 px. Rules → optimistic toggle, in-place patch. Feedback → pop 180 ms ease-out. Loops & modes → none.
+- Dev checklist: MI Quick Diagnostic rows 3 and 4 (feedback under 100 ms, scaled to significance); profile with 200 rows for re-render cost.
+- Not covered by: UX-E-15 (snackbar behaviour), UX-E-01 (failure state).
+
+### ☐ UX-E-38 · Say what is being hidden: visited and filtered-out spots are invisible in "N of T" · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Purpose
+- Flow: Part E › Header meta, Filters, Empty states  · Register: new
+- Evidence: `paintHead` shows "N of T spots" where T is `items.length` after the global filters (spots_v6.js:213, 280): `getFilteredDatasetRows()` has already removed visited spots (hide visited defaults on and is forced on by Clear all, aap.js:6334, filter_v6.js:258) and city/star filters, so T never reveals them. A user who marks 10 spots visited sees the list shrink with no label saying "10 hidden". The only recovery is to find the filter sheet.
+- Why: `DET-82` reveal hidden states instead of silent automatic behaviour; `UXH-14` trunk test: what are the options and where am I; `DET-78` show current state and target; `MI-78` make the current mode unmistakable; `SJ-46` status honesty.
+- Proposal: Under the title add a single quiet summary of active global filters: "Paris · Visited hidden · Starred only", each as a removable chip or one "Filters (3)" button that opens the filter sheet, plus "· 18 hidden" for visited. Keep the existing quick chips (they filter within the result).
+- Acceptance: With hide-visited on and 10 visited spots, the header says "10 visited hidden · Show"; tapping Show clears only that filter with an Undo snack.
+- Effort: M
+- Skills: `DET-82`, `UXH-14`, `MI-78`, `SJ-46`, `DET-78`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (users who mark visited, every day of a trip / a spot seems lost / persistent)
+- Edge cases: Filters set from the map filter sheet (shared state) while on the list; day mode (filters still apply today, UX-E-19); zero results (empty state already names the filters); 360 px width (chips wrap or collapse into "Filters (3)").
+- Microinteraction: Trigger → tap a summary chip. Rules → remove that filter, re-render. Feedback → chip disappears, count updates, snack with Undo. Loops & modes → filters are a mode set; the summary is its indicator.
+- Copy: "14 of 206 spots in Paris" → "14 spots · Paris · 10 visited hidden".
+- Measure: We believe users stop thinking spots are lost if hidden filters are named. Signal: 5-user test "mark a spot visited, then tell me where it went"; pass 5/5 without opening the filter sheet blindly.
+- Dev checklist: MI "mode visibility" row; test each filter combination wording; VoiceOver reads the summary once.
+- Not covered by: UX-E-19 (day mode filters), UX-E-20 (sort naming), UX-0 filter items in other areas (checked in_0/in_C filter sheet items: they cover the sheet, not the list header).
+
+### ☐ UX-E-39 · One "Add a spot" entry instead of two sibling sheets · *new in v2*
+- Severity: Medium
+- Lens: Conventions
+- Principle: Simplicity
+- Flow: Part E › Add spot manually, AI Assist (entry)  · Register: new
+- Evidence: The radial FAB offers two separate satellites, "Add spot manually" and "AI Assist" (index.html:1292-1299), opening two sheets with different styling (UX-E-11), copy, validation and close behaviour. Both do the same job (save a place) and the AI sheet is the faster path for a link. The empty state says only "Use +". A new user must choose between the two before knowing what either does (the satellite labels are `aria-label`/`title` only, no visible text).
+- Why: `SJ-02` one thing in one sentence, "and also" means two things; `SJ-22` add-requires-kill; `SJ-18` one-sentence test per section; `DET-18` labels beside icons; `MI-23` collapse steps into one action; `SJ-19` one primary action per view.
+- Proposal: One sheet "Add a spot" with a default "Paste or describe" textarea (current AI path, with the review step from UX-E-03) and a text button "Fill in details yourself" that expands the manual fields in the same sheet. Keep a single satellite on the FAB (visible label), and keep the second route reachable for offline use where AI is unavailable (see UX-E-29: offline falls back to the manual form automatically).
+- Acceptance: The FAB shows one add action with a text label; offline the sheet opens on the manual fields with a note; the old two entry points are removed (kill list).
+- Effort: L
+- Skills: `SJ-02`, `SJ-22`, `SJ-18`, `DET-18`, `MI-23`, `SJ-19`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (every add; a choice with no information / persistent)
+- Edge cases: Users who prefer manual entry (the fallback link must stay one tap); AI quota exhausted (fall back to manual with a message); iPad/desktop keyboard flow; analytics gap: there is none today, so compare route usage with a local counter before deleting a route (SJ-27 review features by use).
+- Microinteraction: Trigger → FAB "Add a spot". Rules → default AI mode online, manual mode offline or on demand; draft persists across modes. Feedback → mode switch is an in-place expand (200 ms). Loops & modes → two modes (paste, manual) with a visible switch, within MI-79's limit of 2.
+- Measure: We believe more spots are saved per week if there is one entry. Signal: local counters of each route's opens and completions for 2 weeks before removal. Pass: completion rate of the merged sheet at least equals the better of the two old routes.
+- Dev checklist: SJ element census of the FAB menu; MI Quick Diagnostic row 2 (simple, predictable rules); keep the radial menu's other satellite (Directions) unchanged (area B).
+- Not covered by: UX-E-11 (visual rebuild of both sheets), UX-E-24 (copy), UX-E-33 (paste shortcut); IOS-13 FAB caution noted in the digest, this item does not remove the FAB.
+
 ### What works in Part E (keep)
 - Row layout: real `<button>` per row, 60+ px tall (rows 352×63-64 measured), separate 48 px-wide star with `aria-pressed` and per-spot label (spots_v6.js:274, style.css:3022).
 - Clear empty-state ladder with a matching recovery button for each cause ("Clear quick filters", "Show all spots", "Clear filters") and "Filters cleared · Undo" (spots_v6.js:215-223, filter_v6.js:254-262).
@@ -1661,6 +6569,36 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Scroll position preserved across re-renders (spots_v6.js:198, 256); stable, grouped list with section `aria-label`s.
 - Draft autosave for AI notepad, smart retry (Step 3 only reuses AI result), and the "Add a name / Add a link" validation exists (should move inline, UX-E-07).
 - `type="url"` on link fields brings up the URL keyboard.
+
+### Part E scorecard (10 skills)
+
+Scores are my estimates from code reading and the measurements file; rows needing a device are marked "unverified". Each score uses the skill's own method from its digest.
+
+| Skill | Score /10 | Failing diagnostic rows (short) | Top fix (item IDs) |
+|---|---|---|---|
+| Apple design (rating word) | Needs work (leaning Critical issues because of one modal with no exit) | Accessibility (targets 28–32 px, 10–12 px text, row labels), Responsibility (silent write failures), Agency (no cancel, no review, no edit/delete) | UX-E-02, UX-E-01, UX-E-03, UX-E-28 |
+| design-everyday-things | 4 | Discoverability (empty state, hidden visited, fold); Evaluation (silent writes, no sync state); Constraints (free-text city/category, no duplicate check). Pass: mapping (controls next to content), error recovery for list actions (Undo) | UX-E-01, UX-E-17, UX-E-30, UX-E-09 |
+| ios-hig-design | 4 | Targets ≥ 44 pt (chips 30, close 28, Undo 32); Dynamic Type (px sizes, 9–12 px text); VoiceOver (row label drops state). Pass: dark mode, native picker/sheet patterns. Safe areas unverified on device. | UX-E-06, UX-E-10, UX-E-12, UX-E-14 |
+| lean-ux | 2 | No hypotheses, baselines or instrumentation for any item (the app has no analytics); no experiment cadence. Pass: backlog is outcome-framed after this enrichment. | Add the local counters listed in each Measure line; start with UX-E-01, UX-E-17, UX-E-33 |
+| microinteractions | 4 (3 of 8 rows) | Feedback scaled to significance (uniform snack); long-loop/progression (no first-run, no day-100 reduction); modes visible (day mode, filters hidden); error and edge-case handling (offline, repeat, interruption). Pass: triggers visible for star, 100 ms feedback on star colour, simple rules. | UX-E-01, UX-E-15, UX-E-17, UX-E-38 |
+| refactoring-ui | 6 (5 of 8 rows; list alone 8) | Spacing scale (12.5/13.5/14.5 px off-scale; modals use arbitrary values); contrast (text-3 and slate-500/600 at 3.7–2.3:1); modals fail labels-vs-values (ALL CAPS labels) | UX-E-13, UX-E-22, UX-E-11 |
+| steve-jobs-design-review | 4 (3 of 7 rows) | One thing per screen (two add sheets, UX-E-39); cold-run first-run empty state; failure states (hung modal, silent writes); back-of-the-fence copy (developer error text). Pass: list core is simple, default sort is opinionated, undo over confirm. Verdict: NOT YET insanely great; cuts: second add sheet, fake "verifying" step, dev copy. | UX-E-39, UX-E-17, UX-E-02, UX-E-04 |
+| top-design | 4.6 (Typography 4, Composition 6, Motion 3, Colour 6, Details 4; weights 25/25/20/15/15) | Motion has no purpose language (star/visited, sheets); details: focus states removed on form inputs, empty/loading states not designed, two legacy gradient sheets. [MKT] rules (hero type, smooth scroll, magnetic buttons, custom cursor) not applied. | UX-E-37, UX-E-11, UX-E-17 |
+| ux-heuristics | 4 | H1 (silent writes, hidden filters), H3 (no cancel, no delete), H5 (no duplicate check, stale star), H9 (developer errors); one severity-4 issue (UX-E-02) caps the score. Pass: H4 mostly consistent labels, H7 chips + sort. | UX-E-02, UX-E-01, UX-E-28, UX-E-04 |
+| web-typography | 5 (estimated; zoom and font payload rows unverified) | Body/input size (12 px inputs, 9–11 px helper text); measure and hierarchy pass; fallbacks/`font-display` not examined in this area; 200 % zoom of the two modals unverified. | UX-E-06, UX-E-22, UX-E-13 |
+
+### Part E merge and duplicate notes
+
+- UX-E-10 and UX-E-12 are the area instances of UX-0-05 (touch targets): implement once in the shared control styles and tick both items; UX-E-13 and UX-E-22 are area instances of UX-0-01/UX-0-04 (text contrast and size tokens); keep them separate only because the visited-row opacity and the AI modal text have area-specific fixes.
+- UX-E-06, UX-E-10, UX-E-11, UX-E-22, UX-E-23, UX-E-24 and UX-E-25 all touch the same two modal sheets. Ship them as one "rebuild the add sheets on the V6 shell" work package (UX-E-11 as the parent). If UX-E-39 (one add entry) is accepted, build the merged sheet once and fold E-06/E-10/E-24/E-25 into it; E-22/E-23 then apply only to the AI half.
+- UX-E-02, UX-E-04, UX-E-21 and UX-E-26 are the AI error and progress path and should be one design pass (states: working, slow, failed, saved). UX-E-21 depends on UX-E-03: if the review step ships, the stepper labels change to Reading / Review / Saved and E-21 is mostly done.
+- UX-E-01, UX-E-15, UX-E-18 and UX-E-29 share one mechanism (a pending-write queue plus a sync-state line). Build the queue once; E-01 owns it, E-29 reuses it for adds, E-18 shows its state on refresh, E-15 owns the snackbar batching.
+- UX-E-16 (manage folded twins) and UX-E-30 (prevent duplicates at entry) are two ends of one problem and should share the normaliser from `fold()` (spots_v6.js:36, 85). UX-E-28 (edit/remove) is the backend prerequisite for the "Merge" and "Remove" actions in E-16 and for undoing adds in E-03/E-05.
+- UX-E-19 (day mode) and UX-E-38 (hidden filters) both change the header meta line; design the meta/summary line once.
+- UX-E-27 (location banners) overlaps the cross-cutting permission pattern (IOS-76/80); check against the Map and Settings location items in areas B and F before building a second pre-permission pattern.
+- UX-E-31 (visible visited action) and UX-E-37 (star acknowledgment) should be built together with the in-place row patch, which also removes the full-list re-render per tap.
+- Cross-area check: UX-E-33 (share/paste capture) and UX-E-39 (single add entry) affect the radial FAB owned by area B; coordinate with area B's FAB items and the IOS-13 caution, without removing the FAB here.
+
 
 ---
 
@@ -1679,6 +6617,27 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: With a suggested-days banner open, the control has an accessible name and a 44×44 target. Hide leaves `days` unchanged; "Add these days" and the menu Undo still work. Body text is at least 12 px and 4.5:1.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-83`, `DET-46`, `UXH-19`, `MI-10`, `DET-27`, `UXH-36`, Apple `undo-and-redo.md › Best practices`
+- Heuristic: H5 Error prevention (also H3 User control and freedom) · Nielsen severity 3 (every recalculation with overflow / silently reverts the whole plan / persistent until the banner is gone)
+- What the skills add:
+  - "X must close" (UXH-83): a glyph that reads as hide but runs an undo is a lie, and MI-10 says undo must never be harder or hidden compared with the action it reverses. Make Hide and Undo two different controls with two different labels, and never let one control do either depending on state (I-05).
+  - The revert path is worth a decision point, not a bare tap: DET-71 says interrupt with context. Use the existing v6Confirm with the consequence in numbers ("Restore your plan from before the recalculation? 6 moved stops go back. Anything you ticked or edited since is lost" ties to I-03), because this restore throws away later edits (DET-74, three layers: label, confirm, then Undo snackbar).
+  - Destructive and constructive actions must differ by distance and style (DET-70): "Add these days" is the filled violet primary (RUI-08), "Undo recalculation" is an outlined or text tertiary, "Hide" is a plain text button. One primary per banner (DET-20, SJ-07).
+  - Rebuild the two banners as V6 components rather than Tailwind inline styles plus `!important` (RUI-11 spacing scale, RUI-15 type scale). This also fixes the 10 px, 3.59:1 body copy (UXH-39, WT-18).
+- Edge cases:
+  - Banner shows on every non-suggested day (itin_tab_v6.js:408), so Hide must persist across days and across the 60 s auto refresh, or it comes back.
+  - Hide with suggested days still pending: "Add these days" must stay reachable (a "1 suggestion hidden" row in the menu).
+  - VoiceOver: banner needs `role="region"` plus a heading so it is not read as loose text; Hide must announce "Banner hidden" via the live region (UXH-75).
+  - 360 px phone: two text buttons plus Hide must wrap, not overflow; the banner must not push the first stop below the fold (check at 360×640).
+  - Repeated taps: second tap on the revert must not run on an already-restored plan.
+- Microinteraction: Trigger → "Hide" (text, 44 px) and "Undo recalculation" (text, 44 px). Rules → Hide only sets a flag; Undo asks to confirm, then restores the snapshot. Feedback → banner collapses 200 ms ease-out; undo shows the Undo snackbar plus "Day 3 restored". Loops & modes → banner has two states (visible, hidden), hidden state is reachable from ⋯ → Trip actions.
+- Copy: "✕" (no label) → "Hide"; add "Undo recalculation"; confirm title "Restore the plan from before?" with "Restore" / "Keep changes".
+- Measure: We believe people stop losing a recalculation by accident if the dismiss control only hides. Signal: 5-user task "close this banner but keep the new plan"; pass = 5/5 still have the recalculated plan afterwards (baseline from the current ✕: expect misses). Lightest instrumentation: local counter of banner Hide vs Undo taps.
+- Dev checklist: run microinteractions Trigger Audit rows (state, double-tap) on all three controls; measure 44×44 in the live target scan (UXH-36); run Error message checklist (DET) on the confirm copy; test with the banner open on a 3-day and a 12-day trip.
+- Severity review: keep High. Nielsen 3; the loss is silent, and I-03 means it takes later edits with it.
+
 ### ☐ UX-F-02 · Show what Recalculate will change before it runs and put Undo where people look
 - Severity: Medium
 - Lens: Interaction
@@ -1690,6 +6649,26 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: The confirm shows counts before running. After Recalculate completes, "Undo" is on screen without opening a menu, and tapping it restores the plan and shows the restored day.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-88`, `DET-87`, `DET-71`, `MI-58`, `UXH-17`, `SJ-46`, Apple `undo-and-redo.md › Best practices`
+- Heuristic: H1 Visibility of system status (also H3) · Nielsen severity 2 (each Recalculate run, mid-trip, when time matters / result is explained only in a sheet / persistent)
+- What the skills add:
+  - Stage 7 comparison (DET-88): the user must see a before/after, not "Plan updated". Reuse the Re-plan diff rows in the confirm (counts first, names on expand) so the same pattern teaches both features (UXH-20 one pattern per concept).
+  - Feedback tier by significance (MI-58, MI-70): Recalculate rewrites several days, so it is a "major" event: a user-dismissable 8-10 s snackbar with Undo, not a modal-ish sheet that only offers "Done". Keep the sheet only for the cases that need reading (stops that did not fit, suggested days).
+  - Draw attention to what changed (DET-87): after the run scroll to and briefly highlight the first moved stop on the current day and badge the day chips that changed ("2 moved"), because moved stops often land on a day the user is not looking at.
+  - Status honesty (SJ-46): when Recalculate finds nothing to move, say so before the loader, by disabling with the reason (already done in trip_form_v6.js:474-484), not after a 350 ms fake wait.
+- Edge cases:
+  - Today is nearly over ("Too late to fit more today"): the diff should say so, and the confirm button becomes "Move to later days".
+  - The error path restores `days` but not banners, and does not sync (I-16); the snackbar must not claim success then.
+  - Undo snackbar must survive the sheet-to-day transition, and Undo from the snackbar must also sync (I-02 is the root bug).
+  - Offline: the confirm can run (planning is local); show "Not synced yet" (links to UX-F-14).
+- Microinteraction: Trigger → ⋯ → Move unfinished stops (see UX-F-16 rename). Rules → confirm with counts; run; snackbar with Undo for 9 s. Feedback → loader only if over 300 ms (MI-63), then highlight changed day chips. Loops & modes → none; Undo remains in the menu as the long-lived path.
+- Copy: "Plan updated" + "Done" → snackbar "6 stops moved · 2 extra days suggested" + "Undo".
+- Measure: We believe more people trust Recalculate if they can see what it will change. Signal: 5-user task "your morning slipped, fix the plan, then tell me what moved"; pass = 5/5 name the moved stops without opening the menu again. Local counter: Recalculate runs followed by Undo within 30 s (target under 15 %).
+- Dev checklist: Seven-stages worksheet stages 5-7 on this flow; microinteractions Quick Diagnostic row 5 (feedback matches significance); verify Undo is on screen with no menu open; run with 0, 1 and 8 moved stops.
+- Severity review: keep Medium. Nielsen 2; I-02 and I-03 make it riskier, but those are code bugs tracked in the register.
+
 ### ☐ UX-F-03 · Give Undo more time, a larger target and a history that survives the next action
 - Severity: Medium
 - Lens: Interaction
@@ -1700,6 +6679,26 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Use 8–10 s for all re-timing or destructive actions and pause the timer while the snackbar is touched or focused. Make Undo at least 44 px tall. Keep a per-trip undo stack so consecutive ticks and moves are each reversible.
 - Acceptance: Tick two stops 2 s apart: Undo reverts the second, a second Undo reverts the first. Undo target is at least 44×44. The snackbar stays while a finger is held on it.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `MI-85`, `MI-87`, `MI-84`, `DET-55`, `DET-67`, `UXH-38`, `IOS-42`, Apple `undo-and-redo.md › Best practices`
+- Heuristic: H3 User control and freedom · Nielsen severity 3 (every itinerary edit / the only recovery path vanishes in 5 s / persistent bug while the global snackbar exists)
+- What the skills add:
+  - Use the skill's own durations: an Undo toast is 8 s with Undo as the primary action (MI-85); the floor for any toast is 4 s (DET-55). Set 8 s for every re-timing or destructive mutation, and keep 5 s only for plain confirmations without an action.
+  - The timer pauses on touch and focus and never steals focus (MI-87). Undo must still work once the fade has started (MI-88).
+  - Consolidate repeats instead of replacing (MI-69): ticking three stops in a row becomes "3 stops done · Undo", not three snackbars. This is cheaper than a full stack and fits one snackbar element (max 3 visible, MI-84).
+  - A per-trip stack of the last 5 mutations is what UX-0-07 proposes; keep this item to the itinerary specifics: each stack entry stores the whole-trip snapshot already used by `restore()`, and a second Undo must not undo another trip's action (I-12).
+- Edge cases:
+  - Undo after the user opened a different trip (snackbar is global): label must name the trip or the Undo must be dropped when the trip changes.
+  - Undo after Delete trip (I-12 cloud-only restore): hide Undo until the root bug is fixed, or fix it in UX-F-27.
+  - Snackbar over the day action row or the sheet's primary button: reposition above the sheet footer (MI-84 "must not cover critical UI").
+  - Reduced motion: 200 ms fade (MI-87).
+  - VoiceOver: message plus action in one live announcement ("Louvre moved to Day 3. Undo, button").
+- Microinteraction: Trigger → any mutation. Rules → merge same-type actions within 2 s; timer 8 s; pause while touched; Undo reverts the latest entry and the next Undo the one before. Feedback → slide in 300 ms ease-out, out 200 ms ease-in (RUI-59). Loops & modes → stack ends at 5 entries or on trip close.
+- Measure: We believe fewer accidents stay uncorrected if Undo lasts 8 s and can be used twice. Signal: local counter of Undo taps by seconds-since-action (histogram). Pass: under 10 % of Undo taps land in the last second of the window and at least one Undo is used per 20 sessions.
+- Dev checklist: microinteractions toast edge-case list (MI-88); run "10 rapid repeats" boundary (MI-44); verify the Undo hit area is at least 44 px in the live target scan; test the 360×640 layout.
+- Severity review: keep Medium for the duration and target; raise the "history lost on the next action" part to High if UX-0-07 ships without it (Nielsen 3).
 
 ### ☐ UX-F-04 · Enlarge and strengthen the primary agenda controls (done check, grip, day actions)
 - Fix with: UX-0-05 (cross-cutting)
@@ -1713,6 +6712,25 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: Check, grip and action buttons each measure at least 44×44 CSS px in the live scan. Ring and grip contrast is at least 3:1.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-36`, `DET-08`, `IOS-06`, `IOS-07`, `DET-16`, `RUI-46`, `MI-46`, Apple `accessibility.md › Vision`
+- Heuristic: H7 Flexibility and efficiency of use (accessibility of the core loop) · Nielsen severity 3 (daily, every stop / mis-taps and missed ticks / persistent)
+- What the skills add:
+  - Fix the hit area, not the glyph (IOS-07): keep the 28 px ring, add `min-width/min-height: 44px` via padding or a `::before` inset of -8 px. Adjacent targets (check, main row, grip) must not overlap: the row's three targets need 8 px gaps or the check steals the stop sheet tap.
+  - Unchecked ring and grip at 2.25:1 fail the 3:1 non-text rule (DET-16, UXH-67). Raise to about `#7a8397` for both; keep colour plus shape (the check mark on done) so state is not colour only (UXH-69).
+  - The done check is the highest-frequency control in the app (SJ-33, 100th use). It gets the pressed state (scale 0.97, 100 ms, RUI-60) and the check draws within 100 ms (MI-11) before the snackbar appears.
+  - Every row's action buttons Map / Route / Add / ⋯ must read as one group of equal 44 px buttons (RUI-08 tertiary style), not 38 / 38 / 38 / 44.
+- Edge cases:
+  - Gloves, one-handed outdoor use in sun: contrast at 3:1 minimum is more important than at a desk.
+  - Done stops hide the grip: no layout shift when a stop is ticked.
+  - The check in a skipped or "missed" day: state must still be exposed through `aria-pressed` (already there).
+  - Landscape: three 44 px targets plus time column must still fit at 640 px width.
+- Microinteraction: Trigger → tap the check. Rules → toggles done, not re-timed. Feedback → fill and tick in 100 ms, snackbar "X done · Undo". Loops & modes → none.
+- Measure: We believe mis-taps fall if the check has a 44 px target. Signal: 5-user outdoor task "tick off the three stops you have seen" on a real phone; pass = no mis-tap into the stop sheet in 15 attempts.
+- Dev checklist: IOS Quick Diagnostic row 2 (44 pt targets); live target scan; contrast scan on ring and grip; RUI states checklist (hover/pressed/focus/loading, RUI-46).
+- Severity review: keep High. Nielsen 3 as the daily control; folds into UX-0-05.
+
 ### ☐ UX-F-05 · Stop de-emphasising text below readable contrast (done stops, past trips, legs, meta)
 - Fix with: UX-0-01 (cross-cutting)
 - Severity: Medium
@@ -1725,6 +6743,25 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: Done-stop name, past-card sub text, leg and tag text all measure at least 4.5:1 in the live contrast scan.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-39`, `UXH-67`, `RUI-23`, `RUI-24`, `WT-18`, `IOS-52`, `IOS-62`, Apple `accessibility.md › Vision`
+- Heuristic: H8 Aesthetic and minimalist design (legibility) · Nielsen severity 2 (many rows daily / users squint, not blocked / persistent)
+- What the skills add:
+  - A done state is communicated by the check, a line-through and a calmer surface; never by dropping text below 4.5:1 (RUI-23, UXH-39). A dimmed row that still carries a time and a name users need to find ("did we eat there?") is a reading task, not decoration.
+  - Opacity multiplies every child, so use colour tokens per element instead of `opacity` on the container (RUI-24 three text levels: primary, secondary, tertiary). Past cards get a muted border and bar only.
+  - Floor for secondary text is 12 px at `--v6-text-2`, not 11 px at text-3 (IOS-52 allows 11 pt only for captions; WT-55 tests secondary at 12/13 px). Leg rows and tags carry decisions (tight, closed), so they are not captions.
+  - Hierarchy via two levers, not three (WT-22, RUI-03): done = lighter weight plus line-through, not smaller plus dimmer plus line-through.
+- Edge cases:
+  - "Increase contrast" setting and outdoor sunlight (UX-0-11).
+  - Line-through plus long Arabic/CJK names (strike over wrapped text still legible?).
+  - Skipped vs done must stay distinguishable without colour (tag "Skipped" exists).
+  - Past trip card inside "Past · N" list: 12 px sub text with 0.78 opacity currently under 3.9:1.
+- Microinteraction: none (static styling).
+- Measure: Standards fix; no hypothesis (LUX-70). Verify with the live contrast scan.
+- Dev checklist: contrast scan on `.v6-stop.is-done`, `.v6-leg`, `.v6-tag`, past cards; WT-55 sizes check; squint test (WT-23) that done stops still read as "completed" rather than "disabled".
+- Severity review: keep Medium. Nielsen 2; folds into UX-0-01.
+
 ### ☐ UX-F-06 · Give reorder a non-drag alternative and fix the drag engine's scroll bug
 - Severity: Medium
 - Lens: Interaction
@@ -1735,6 +6772,27 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Add "Move up", "Move down" and "Move to top of day" rows in the stop sheet. Keep the grip. Re-measure rects on scroll or drive edge scrolling from a `requestAnimationFrame` loop. After a keyboard move, restore focus to the same grip and announce "Moved to position 3 of 6" via the snackbar's `aria-live`.
 - Acceptance: On a 12-stop day, dragging the first stop to the bottom edge lands it on the last row. VoiceOver can reorder using the stop sheet alone. After a keyboard move, focus stays on the moved grip.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-15`, `DET-14`, `DET-60`, `MI-04`, `MI-06`, `UXH-72`, `RUI-83`, Apple `drag-and-drop.md › Best practices`
+- Heuristic: H7 Flexibility and efficiency of use (accessibility) · Nielsen severity 3 (every reorder, all assistive-tech users / blocks the task entirely for them / persistent)
+- What the skills add:
+  - A gesture can never be the only route (DET-11, MI-06). Add "Move up / Move down / Move to top of day" rows to the stop sheet. Cheaper: swap them for the arrow keys' meaning on a visible "Reorder" mode later if usage shows drag is rare (SJ-10 deletion pass).
+  - Drag feedback vocabulary (DET-60, DET-14): lift (shadow and 1.02 scale) on pick-up, a highlighted gap where it will land, animate in place on drop, and animate back on cancel (drag off-screen). Today only translateY exists.
+  - Hit-testing must be scroll-aware: recompute rects from `getBoundingClientRect()` on each frame, and run edge scrolling from `requestAnimationFrame` so holding still at the edge scrolls (MI-61 interruptible, MI-62).
+  - Announce (DET-65, UXH-75): "Moved to position 3 of 6" through the same live region as the snackbar; keep focus on the moved grip (RUI-80 focus follows the moved item).
+  - Long-press to lift on touch rather than drag-on-pointerdown, so a scrolling thumb that lands on the 32 px grip does not reorder (MI-45 accidental mode entry).
+- Edge cases:
+  - Day with 1 stop: grip should be hidden or disabled with no empty drag.
+  - Dragging a pinned/booked stop above a fixed one: drop result must warn, not silently re-time (undo already exists).
+  - "Cannot move before done stops" toast: show the barrier (a thin divider labelled "Done") so users can see the rule (DET-40 constraints visible).
+  - 12-stop list on a 360×640 phone: auto scroll speed proportional to depth into the 60 px zone.
+  - Pointercancel (call, notification): row must snap back (DET-60).
+- Microinteraction: Trigger → grip (long press 250 ms or drag), or Move rows in the stop sheet. Rules → one item moves, times re-flow, fixed stops keep times. Feedback → lift, gap, drop animation 200 ms, snackbar with Undo and warning count. Loops & modes → drag mode ends on release; no sticky mode.
+- Measure: We believe more stops get re-ordered when there is a non-drag path. Signal: 5-user task with VoiceOver on, "move the museum before lunch"; pass = 5/5 complete unaided. Local counter: reorder source (drag, key, sheet).
+- Dev checklist: Trigger Audit "visible alternative"; drag audit (DET-60 five feedback beats); keyboard test (RUI-83); 12-stop edge-scroll test on a real phone.
+- Severity review: keep Medium for sighted users; raise to High for the screen-reader and switch-control path, which is fully blocked today (Nielsen 3).
 
 ### ☐ UX-F-07 · Shorten the stop sheet and stop rebuilding it on every time edit
 - Severity: Medium
@@ -1747,6 +6805,25 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: Changing "Starts" keeps scroll position and focus on the field. The first-open sheet shows no more than about 8 rows.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `SJ-10`, `SJ-17`, `UXH-24`, `UXH-29`, `DET-85`, `MI-23`, `RUI-47`, Apple `modality.md › Best practices`
+- Heuristic: H8 Aesthetic and minimalist design (also H7) · Nielsen severity 2 (every stop open / extra scanning and a lost cursor / persistent)
+- What the skills add:
+  - Element census (SJ-08) of the stop sheet gives about 18 rows, of which 4 serve the daily job (Directions, Done, Skip, Details). Progressive disclosure (DET-85, UXH-23): Time, Booking and notes, Change each become one collapsed row with a one-line summary ("10:30 · 1 h", "Booked 19:30 · code saved", "Move, swap, remove"). The sheet then opens at about 8 rows (UXH-29, 7±2).
+  - Defaults beat controls (SJ-12): "Keep this time" pinning silently happening when Starts changes (itin_tab_v6.js:876) is a smart default, so remove the visible switch from the main state and show a "Time is kept" chip only after it pinned.
+  - Never rebuild the DOM under an editing field (MI-23 "complexity needs instructions", RUI-84 "no unexpected change"). Update only the changed rows; preserve scroll and focus (UXH-73).
+  - Make the placement conventional: destructive "Remove from trip" is last, red, separated (MI-48, DET-70).
+- Edge cases:
+  - Done stop: time, length, pin rows are disabled; collapse them entirely (DET-43 disabled controls should explain, or disappear).
+  - Booked stop: the booking section should be open by default.
+  - iOS keyboard open: field must stay visible (IOS-28) and sheet must not jump on re-render.
+  - Long notes (500 chars) and 5 "Change" rows on a 360×640 phone.
+- Microinteraction: Trigger → tap a time field. Rules → edit in place; re-time on change event (blur), not per keystroke. Feedback → only affected rows flash, "Time kept" chip appears. Loops & modes → each disclosure row is a visible mode with chevron (DET-24).
+- Measure: We believe people reach "Done" or "Directions" faster if the sheet opens short. Signal: 5-user time on task "open the stop and start directions" (baseline vs new); pass = median at least 30 % shorter and 0 reports of lost focus.
+- Dev checklist: Dev check "scroll and focus unchanged after a time edit" at 3 viewport heights; element census count; run Seven-stages stage 3 (can the user find Move to another day without hunting).
+- Severity review: keep Medium. Nielsen 2.
+
 ### ☐ UX-F-08 · Wire up the sheet grabber, or remove it
 - Severity: Medium
 - Lens: Conventions
@@ -1757,6 +6834,25 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Implement swipe-down dismiss on the grabber and header (keep the unsaved-changes confirm in `tryClose`) or remove the grabber. Make ✕ 44×44. Add `aria-modal` and Esc to the Trip actions drawer.
 - Acceptance: Dragging the grabber down 80 px closes the stop sheet. In the trip form with dates entered the same gesture shows "Discard this trip?".
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `DET-13`, `DET-11`, `MI-04`, `MI-54`, `IOS-18`, `IOS-19`, `IOS-44`, Apple `sheets.md › iOS, iPadOS`
+- Heuristic: H4 Consistency and standards · Nielsen severity 2 (every sheet / false promise, not a blocker / persistent)
+- What the skills add:
+  - A decorative grabber that does nothing is a false affordance (DET-03, DET-13). Either wire it or remove it; this item is the Itinerary instance of UX-0-06 and UX-B-02 and should ship with them as one shared helper.
+  - Gesture is an accelerator only (MI-54): X and Esc stay, and swipe-down starts only from the grabber and header (or from `scrollTop === 0` and a downward move) so it does not fight the sheet's own scrolling list (IOS-44 never override system gestures).
+  - Keep the dirty-form guard: swipe-dismiss in the trip form must route through `tryClose` and show "Discard this trip?" (DET-71, IOS-39).
+  - Rubber-band at half the finger travel and snap back under about 40 px; animate `transform` only (RUI-67, TD-37), release uses the existing sheet-down timing (RUI-55).
+- Edge cases:
+  - Add-stop sheet with an autofocused search field: dragging must blur the keyboard first.
+  - Drag during the 0.28 s open animation; drag while a snackbar overlaps the footer.
+  - Trip actions drawer has no Esc or `aria-modal` (I-27); fix in the same helper.
+  - Reduced motion: dismiss without the spring.
+- Microinteraction: Trigger → drag on grabber or header. Rules → at least 80 px or fast flick dismisses; otherwise springs back; dirty form asks first. Feedback → sheet follows finger, scrim fades with it. Loops & modes → none.
+- Measure: Convention fix, no hypothesis. Post-launch: watch whether 5 first-use testers try the grabber; if 0 of 5 do, lower the priority of the gesture and remove the pill.
+- Dev checklist: Invisible Trigger checklist (visible alternative, reliable, undoable); test drag from scrolled content; confirm ✕ is 44×44 in the live scan.
+- Severity review: keep Medium. Nielsen 2.
 
 ### ☐ UX-F-09 · Make the range calendar predictable: one tap should not have five outcomes
 - Severity: Medium
@@ -1769,6 +6865,28 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: Select 6–8 Dec then tap 20 Dec: the 6–8 selection is not silently lost. Range ends are distinguishable without colour. The grid starts on Monday in a Monday-first locale.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `DET-39`, `DET-41`, `DET-35`, `UXH-21`, `MI-35`, `MI-08`, `DET-49`, Apple `pickers.md › iOS, iPadOS`
+- Heuristic: H5 Error prevention (also H1) · Nielsen severity 2 (every trip creation / one wrong replace costs a re-pick of up to 21 days / persistent)
+- What the skills add:
+  - Constrain, do not punish (DET-40, MI-35): replacing a whole selection with one tap is a punishment. Ask only when it would destroy a multi-day selection ("Start a new range?" with "New range" / "Keep"); with a single anchor day, replace without asking.
+  - Make the result readable before it happens (DET-33 live preview): a summary line "6–8 Dec · 3 days" in 14 px text-2 above the grid, updated on each tap, plus `aria-label` on each day announcing "Selected, start of range".
+  - Distinguish range ends by shape (rounded caps) and keep a flat fill in the middle (DET-16 not colour only). The anchor ring stays for the in-progress state.
+  - Locale first weekday: use `Intl.Locale(...).weekInfo` (or a fallback) rather than `getDay()` Sunday start (UXH-78, UXH-79).
+  - The tip text "Tap a selected day to remove it" is an apology for an unclear model (SJ-09). Show it only once for the first selection and make a visible "Clear dates" text button (UXH-08 exit path).
+- Edge cases:
+  - Tap Today when today is in the middle of the evening (the planner starts from now + 15 min): show a hint "Today starts from now" in the summary.
+  - Gap dates (non-sequential): label as "6–8 and 12 Dec", not "5 days".
+  - Month change keeps selection; selection that crosses months; over 21 days toast should say what was kept (UXH-10).
+  - 360 px phone: 7 columns at 46 px is 322 px, so the gutters are tight; cells must reach 44 px tall (UX-0-05).
+  - VoiceOver: grid needs row structure and "disabled, past" on days.
+- Microinteraction: Trigger → tap a day. Rules → first tap anchors, second fills, tap on a selected day removes, non-adjacent tap with a range asks. Feedback → fill within 100 ms; summary line updates; end caps. Loops & modes → the anchor state is a mode: show "Pick the last day" text while an anchor is open (MI-78).
+- Copy: hint "Tap a selected day to remove it (for trips with a gap)" → summary "Pick the last day" (while open) / "6–8 Dec · 3 days" (done).
+- Measure: We believe fewer date re-selections happen if the calendar asks before replacing. Signal: 5-user task "plan 6–8 Dec, then change your mind to 20–22 Dec"; local counter: calendar resets per created trip (baseline vs after; pass = lower by a third).
+- Dev checklist: Constraint audit (DET); test at Monday-first locale; test 21-day limit and gap dates; targets 44 px.
+- Severity review: keep Medium. Nielsen 2.
+
 ### ☐ UX-F-10 · Make step progress and errors audible in the trip form
 - Severity: Medium
 - Lens: Accessibility
@@ -1779,6 +6897,26 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Remove `aria-hidden` from the step label, expose "Step 2 of 3, What to include" in the dialog name or a heading, move focus to that heading after Next/Back, and give each error `role="alert"` plus `aria-describedby` on its field. Validate the title on blur.
 - Acceptance: VoiceOver announces "Step 2 of 3, What to include" on Next. A blank title shows its error on blur and the field reports it.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-31`, `UXH-88`, `MI-37`, `MI-16`, `DET-25`, `DET-32`, `UXH-75`, Apple `entering-data.md › Best practices`
+- Heuristic: H1 Visibility of system status (also H9 Help users recover from errors) · Nielsen severity 2 (every new trip for VoiceOver users / the user is unaware of the step / persistent)
+- What the skills add:
+  - Step indicators are mandatory for multi-step flows (DET-25, UXH-07), and the text "Step 2 of 3" must be in the accessibility tree (UXH-75). Put the step in the dialog's accessible name or a visible heading; keep the bars `aria-hidden`.
+  - Move focus to the new step heading on Next/Back (RUI-80 "new content to heading"), and announce via live region "Step 2 of 3, What to include" (DET-65).
+  - Errors: field-level `role="alert"` plus `aria-describedby`, `aria-invalid` (RUI-75, UXH-74); error in the same colour as today but with an icon (UXH-69). Validate the title on blur (UXH-31) and cross-field (dates, categories) on Next (MI-37, UXH-88).
+  - Summary line near Next ("2 things to fix") for the multi-error case (DET-32 inline and summary).
+- Edge cases:
+  - Blank title uses the placeholder as the name (I-29): the error "You already have a trip with this name" appears for a name the user never typed; the blur check should name the placeholder text.
+  - Re-plan mode has "What changes" as step 3; label must change accordingly.
+  - Error appears while the keyboard is open: scroll the field above the keyboard (IOS-28).
+  - Back never clears entries (DET-49) — verify when changing the city (it resets categories and meals; tell the user).
+- Microinteraction: Trigger → Next / Back. Rules → validate step before advance; move focus to heading. Feedback → heading focus, announce, errors inline. Loops & modes → three states of one flow with visible progress.
+- Copy: error "Use at least 3 characters" stays; add the fix to the duplicate-name error: "You already have a trip with this name. Add a month or a year."
+- Measure: Accessibility is non-negotiable (LUX-70). Check: a VoiceOver pass reads step, field label, error.
+- Dev checklist: VoiceOver-only run of the full form (IOS-70); keyboard-only run; error-message checklist (DET); `aria-describedby` points to an element that exists.
+- Severity review: keep Medium (Nielsen 2).
 
 ### ☐ UX-F-11 · Protect re-plan edits on steps 1–2 and fix the "Keep the current plan?" prompt
 - Severity: Low
@@ -1791,6 +6929,25 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: In re-plan, change the pace and tap the overlay: a confirm appears. Step 3 confirm buttons name their outcome.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-61`, `UXH-21`, `DET-71`, `DET-72`, `DET-27`, `MI-45`, Apple `modality.md › Best practices`
+- Heuristic: H5 Error prevention · Nielsen severity 2 (each re-plan, rare / lose a few choices / persistent)
+- What the skills add:
+  - Confirm only when something is at stake (UXH-61, DET-45): track a dirty flag per mode and ask only when a value changed from the prefilled config, so opening and closing Re-plan costs nothing.
+  - The label must name the outcome (MI-47): "Discard changes?" with "Discard" / "Keep editing" (destructive first on the left in the iOS convention, IOS-41, but follow whichever order the app's other confirms use; consistency wins over platform nuance, UXH-60).
+  - At step 3 the plan has been previewed but not applied: say "Leave without re-planning?" with "Leave" / "Stay" (UXH-12 outcome wording).
+  - Persist while the sheet is open (DET-72): if the OS suspends the PWA mid-form, restore the draft on return (see UX-F-29).
+- Edge cases:
+  - Plan again at step 1 with no dates: no confirm (nothing to lose) — keep that.
+  - Dirty then reverting to the original value: should not count as dirty (compare to the snapshot).
+  - Esc and overlay tap and swipe-down must all route through `tryClose` (UX-F-08).
+- Microinteraction: Trigger → ✕ / overlay / Esc / swipe-down. Rules → clean = close, dirty = confirm. Feedback → confirm sheet or dialog. Loops & modes → none.
+- Copy: "Keep the current plan?" / "Keep current plan" → "Leave without re-planning?" / "Leave" / "Stay".
+- Measure: Copy fix; no hypothesis. Check with 3 users that "Stay" reads as continue.
+- Dev checklist: alerts checklist (title is a question, buttons are verbs, DET-27); test all five close routes at each step in each mode.
+- Severity review: keep Low. Nielsen 1-2; the loss is a handful of taps.
+
 ### ☐ UX-F-12 · Open the system share sheet directly and drop the duplicate Print row
 - Severity: Medium
 - Lens: Conventions
@@ -1801,6 +6958,27 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Add a Share button (arrow-up-from-square) to the trip header that calls `navigator.share({title, text, url})` with the read-only link. Keep the custom sheet as a fallback for browsers without Web Share and as an "Export" sheet holding the `.ics` and print/PDF. Show the "notes are not included" note once, as an inline caption.
 - Acceptance: From the trip header, one tap opens the system share sheet with the trip link. "Add trip to calendar" appears once in the trip's menus.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `IOS-87`, `DET-18`, `UXH-82`, `SJ-05`, `DET-28`, `MI-47`, Apple `activity-views.md › Best practices`, `collaboration-and-sharing.md › Best practices`
+- Heuristic: H4 Consistency and standards (also H7) · Nielsen severity 2 (every share / three taps instead of one / persistent)
+- What the skills add:
+  - Share flow in under 10 seconds with a preview and one clear success state (IOS-87). A header Share icon plus a text label on first use (DET-18 icon plus label while the meaning is not yet learned, UXH-28) opens the native sheet with title, text and read-only link at once.
+  - Reduce steps by removing, not reordering (SJ-05): the custom sheet only remains where it adds something the system sheet does not (file export, print).
+  - Explain behaviour not mechanism (DET-81): "Anyone with the link can see this plan, not your notes or codes" in one caption beside the link before sharing (see UX-F-26 for the privacy profile).
+  - One name for one action (UXH-20): "Add to calendar" appears in Trip actions and Share; keep it in Export only.
+- Edge cases:
+  - `navigator.share` unavailable (desktop Chrome, some in-app browsers): fall back to copy with the "Link copied" toast.
+  - User cancels the native sheet: `AbortError` must produce no error toast.
+  - Offline: the link works offline (it is generated locally), say so.
+  - Trip with no dates or no stops: Share disabled with a reason (DET-43).
+  - Header already holds Star and ⋯ at 360 px: three icons need 44 px each plus gaps.
+- Microinteraction: Trigger → header Share. Rules → builds link, opens system sheet; cancel is silent. Feedback → system sheet; on fallback a "Link copied" snackbar (no Undo needed). Loops & modes → none.
+- Copy: "Share trip" → "Share" (icon + label); sheet title "Share trip" → "Export" with rows "Calendar file (.ics)" and "Print or save as PDF".
+- Measure: We believe more trips get shared if sharing is one tap. Signal: 5-user task "send this trip to a friend" (taps and time); local counter of share-button taps vs completed shares. Pass = 1 tap to the system sheet.
+- Dev checklist: test on iOS installed PWA, Android Chrome and a desktop browser; Quick Diagnostic row on "native navigation patterns"; verify the aria-label includes the visible text.
+- Severity review: keep Medium. Nielsen 2.
 
 ### ☐ UX-F-13 · Fix the shared-link dead end for people who are not signed in
 - Severity: Medium
@@ -1813,8 +6991,29 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: Open a shared link with no profile, tap Save a copy, pick a profile: the trip is saved and opened without re-opening the link.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `IOS-88`, `DET-72`, `UXH-48`, `SJ-15`, `DET-62`, `UXH-04`, Apple `collaboration-and-sharing.md › Best practices`
+- Heuristic: H3 User control and freedom (also H9) · Nielsen severity 2 (every receiver without a profile / one extra round trip, and the link may be lost / one-off)
+- What the skills add:
+  - Deep link must show content at once, without login (IOS-88). The viewer already does; keep it, and make the save step finish where it started: the profile picker opens from the button, then saving resumes (DET-72 persist state across interruption; UXH-48 do not make users repeat themselves).
+  - Defer the account question until after first value (SJ-15): the receiver first reads the plan, only the "Save a copy" action asks for a profile.
+  - Name errors specifically (DET-62, UXH-04): split "This link looks incomplete" (truncated link: ask them to resend) from "This browser can't open shared trips" (no DecompressionStream: offer to open in Safari/Chrome) and give each an action.
+  - State what the person has: "Read-only · shared by link · notes are not included" under the title (DET-80 make the system visible; DET-81).
+- Edge cases:
+  - iOS: a link tapped inside Messages opens Safari, not the installed PWA, so the profile and spots of the installed app are not there. Say that the copy goes to the browser's storage, or offer "Copy link to open in Save2Go" (unverified on device).
+  - Saved stops that match no spot get `shared-*` ids: Directions does nothing for them (I-18); the viewer should say "These places are not in your saved spots".
+  - Receiver has 0 spots in that city: the copy has stops but cannot add or swap; mention it.
+  - Hash with an extremely long payload; hash survives profile selection (do not strip it before save).
+  - XSS in the viewer (I-01) is tracked in the register; no UX decision needed.
+- Microinteraction: Trigger → Save a copy. Rules → needs profile; if none, open the picker inline; after picking, save and open. Feedback → "Saved to your trips" with a link to the trip. Loops & modes → viewer is a read-only mode with a label.
+- Copy: "Pick your profile first, then open the link again" → picker opens with "Choose who this copy is for".
+- Measure: We believe more shared trips get saved if the profile step does not need a second tap on the link. Signal: Apps Script log of saved copies per shared link, or a 5-user test with a receiver who has no profile; pass = 5/5 save without leaving the viewer.
+- Dev checklist: test with no profile, with one profile, with a corrupt hash, with a link of 8,000 characters; check the focus order in the viewer; run the error-message checklist.
+- Severity review: keep Medium (Nielsen 2).
+
 ### ☐ UX-F-14 · Let people start a trip when the load failed or the device is offline
-- Severity: Medium
+- Severity: Medium → **High** (skill review)
 - Lens: Interaction
 - Principle: Agency
 - Flow: Part F › 1.1 Trips list states, 9 Sync/offline · Register: I-07 (UX angle)
@@ -1823,6 +7022,28 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Keep "New trip" enabled in every state. In the error state show an inline "Couldn't load your saved trips · Try again" row above it and mark new trips "Not synced yet" until the queue flushes. Remove the "Works offline" pill or make it true.
 - Acceptance: With the network blocked on a fresh load, New trip opens the form, a trip can be built, and the list shows "1 change waiting to sync".
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `MI-42`, `DET-75`, `DET-64`, `SJ-31`, `SJ-45`, `DET-43`, `UXH-17`, Apple `alerts.md › Best practices`
+- Heuristic: H1 Visibility of system status (also H3) · Nielsen severity 3 (every cold-start offline or failed load / the core job is blocked / persistent until network)
+- What the skills add:
+  - Review the slowest moment (SJ-31): the traveller at an airport with no signal is the real user for this app. "Works offline" in the same card that disables the create button is the headline conflict (UXH-60 buttons do what they say; DET-81 behaviour not mechanism).
+  - Offline rule (MI-42): queue the action and say "Will sync when you're online". Keep "New trip" enabled in loading, error and offline; the form already plans from local spots.
+  - Never lose work (SJ-45): a trip built offline is saved locally immediately, appears in the list with a "Not synced yet" tag, and flushes on the `online` event.
+  - Disabled controls explain themselves (DET-43). While loading, keep the button enabled but wait only at commit; the 3-second loading state of a fresh device should not freeze the main CTA.
+  - Show last sync time ("Updated 14:05") in the error row (DET-64, DET-77).
+- Edge cases:
+  - Fresh device with no spots loaded yet (sheet not fetched): the form has an empty city list, so "New trip" needs the guard in UX-F-30.
+  - Load error after local data exists: show local trips plus the inline "Couldn't refresh · Try again" row, not the landing card.
+  - Offline then a cloud merge brings the same trip name (title conflict check happens locally only).
+  - Pending queue shows the count in the list header (exists); the detail header should show the same.
+  - `online` fires but backend is down: queue stays, row says "Will retry".
+- Microinteraction: Trigger → New trip in any state. Rules → opens form; commit writes locally and queues. Feedback → trip card tag "Not synced yet", header "1 change waiting to sync". Loops & modes → sync state is a persistent indicator; retry button manual plus automatic.
+- Copy: "Fetching saved data…" (disabled) → inline "Checking for saved trips…" under an enabled "New trip"; error: "Failed to load. Tap to retry" → "Couldn't load your saved trips. Try again".
+- Measure: We believe more first trips get created offline if the button stays enabled. Signal: 5-user test with airplane mode on a fresh install; local counter of trips created while `navigator.onLine === false`. Pass = 5/5 build a trip.
+- Dev checklist: boundary tests (MI-44) for slow, offline, interrupted; throttle in devtools; check that the "Works offline" pill is true or removed.
+- Severity review: raise to High. Nielsen 3 (the traveller's main failure scenario, and the page contradicts itself); register I-07 rates it Medium.
 
 ### ☐ UX-F-15 · Stop labelling an unconfirmed save as "Saved"
 - Severity: Medium
@@ -1835,6 +7056,26 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: With the backend returning an error, the subline never shows a green "Saved". Offline edits show "Saved on this device · will sync".
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `UXH-57`, `UXH-17`, `DET-66`, `DET-64`, `DET-81`, `SJ-46`, Apple `feedback.md › Best practices`
+- Heuristic: H1 Visibility of system status · Nielsen severity 2 (every edit / the user believes data is safe when the server may have rejected it / persistent)
+- What the skills add:
+  - A false "Saved" is a silent failure (DET-66, SJ-46 status honesty). Until the backend returns readable JSON, claim only what is true: "Saved on this device" for the local write, then "Sent" (neutral icon, not green) (DET-81 behaviour, not mechanism).
+  - Put the timestamp in (DET-64): "Saved 14:05" tells a person on a train whether the last tap landed, and it is the cheapest signal to show.
+  - Ambient feedback tier (DET-57): it stays tiny in the subline, but a failure escalates to an inline banner (MI-70 tier 2).
+  - Pair with the backend fix (UX-A-04 shows sync dot elsewhere): one sync vocabulary app-wide (UXH-20).
+- Edge cases:
+  - Many quick edits: "Saving…" must not flicker; debounce the label by about 400 ms (RUI-61).
+  - Offline then online: label moves from "Saved on this device · will sync" to "Sent 14:07".
+  - The detail header subline is 12 px at text-3 (3.85:1 before fade): the sync state carries meaning and must pass 4.5:1.
+  - VoiceOver: the label changes are a live region, polite.
+- Microinteraction: Trigger → any edit. Rules → local write first, then POST. Feedback → subline text and icon update within 100 ms of the edit. Loops & modes → sync loop retries on the `online` event and every 4 s after boot (existing).
+- Copy: "Saved" → "Saved on this device" / "Sent 14:05"; "Offline · will sync" stays.
+- Measure: We believe fewer sync surprises happen with honest labels. Signal: 5-user test, airplane mode; ask "is this trip on your other phone yet?"; pass = 5/5 answer correctly. Local counter: how often "Sent" is followed by cloud copy missing (needs backend echo, so mark as proposal).
+- Dev checklist: Feedback audit checklist (DET) rows "background completion notice" and "timeout"; run with the backend returning an error body; contrast scan on the subline.
+- Severity review: keep Medium. Nielsen 2; I-13 root cause is backend.
+
 ### ☐ UX-F-16 · Rename the overlapping "re-do" actions so each name says what it changes
 - Severity: Medium
 - Lens: Content & writing
@@ -1845,6 +7086,27 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: "Recalculate" → "Move unfinished stops" (sub: "Fits what's left into today and later days"). "Re-plan trip" → "Change dates and places" (sub: "Rebuilds the plan, keeps done and booked stops"). Use "New trip" on the first-run button and "New trip" as the form title.
 - Acceptance: No two menu rows share a verb; every control that starts the form reads "New trip".
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-20`, `UXH-02`, `UXH-18`, `MI-47`, `DET-89`, `SJ-19`, Apple `alerts.md › Best practices`
+- Heuristic: H2 Match between system and the real world (also H4) · Nielsen severity 2 (every planner user / users pick the wrong action / persistent)
+- What the skills add:
+  - One term per concept (UXH-20): Recalculate and Re-plan and Plan again and Plan this day again are four verbs for rewriting a plan. Name them by the change the user sees: "Move unfinished stops" (shifts what is left), "Change dates and places" (rebuilds), "Plan this day again" (one day), "Plan again" on a past trip becomes "Copy to new dates".
+  - Buttons say the outcome (MI-47, UXH-03): "Move unfinished stops", not "Recalculate".
+  - A label that needs a subtitle to be understood is a weak label (UXH-02): keep subtitles as a second line but check each row's title makes sense alone (5-second test, DET-29).
+  - Same name for the same thing across screens (DET-89): trip creation is "New trip" on the first-run button, the header, the sheet title (not "New Itinerary" or "Plan a trip").
+  - Pair with SJ-19 (one intent per row): each menu row states one intent in the title.
+- Edge cases:
+  - Existing users have learned "Recalculate": show the old word in the subtitle for a release ("Was Recalculate").
+  - Translations (UXH-77 30 % text growth): titles stay under about 24 characters.
+  - The Undo row ("Undo recalculate") must follow the rename ("Undo move").
+  - The "itinerary" word appears in toasts and legacy dialogs; sweep for "itinerary" vs "trip" (UXH-20).
+- Microinteraction: none beyond label changes.
+- Copy: "Recalculate" → "Move unfinished stops"; "Re-plan trip" → "Change dates and places"; "New Itinerary" and "Plan a trip" → "New trip"; "Plan again" (past card) → "Copy to new dates"; "Undo recalculate" → "Undo moved stops".
+- Measure: We believe fewer wrong menu picks happen with outcome labels. Signal: 5-user first-click test (DET-29): "your morning ran late, which row?" and "move the whole trip to next month, which row?"; pass = at least 4/5 first clicks right on each (the signifier threshold is 70 %).
+- Dev checklist: grep all strings for the old verbs (itinerary.js, planner_v6.js, trip_form_v6.js, index.html, Save2Go_UI_Strings.xlsx); read each aloud (SJ-51); check sentence case.
+- Severity review: keep Medium. Nielsen 2.
 
 ### ☐ UX-F-17 · Use one undo model: pin, booking clear, day name/note and "Add as day" have no Undo
 - Severity: Low
@@ -1857,6 +7119,25 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: Each listed action produces a snackbar with Undo that restores the previous state.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `MI-69`, `DET-46`, `UXH-38`, `UXH-81`, `MI-10`, `SJ-16`, Apple `undo-and-redo.md › Best practices`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (weekly / small data changes, plus one large one / persistent)
+- What the skills add:
+  - Symmetry (UXH-81, MI-10): any action that is easy to do must be as easy to reverse. "Add as day" creates a day, stops and a note in one tap, so it is the biggest un-undoable action; give it priority.
+  - Do not over-toast (MI-29, MI-69): the day name and note save on blur ("Saved" toast, no Undo). Replace the toast with the status line already in the sheet ("Saved") and make the whole sheet undoable by one entry per edit session, not one per keystroke.
+  - Pin and Keep-this-time toggles are state switches, not commands: the switch itself is its own undo (MI-81 immediate state). Skip the toast, keep the switch, and announce through `aria-live` (MI-71).
+  - Route the rest through `mutate()` (the same path as done/move/swap) so they inherit 8 s, pause-on-touch and sync (UX-F-03, UX-0-07).
+- Edge cases:
+  - "Booking time cleared" also removes pin and anchor: Undo must restore all three.
+  - Day name edit followed immediately by "Remove this day": the Undo should restore the name too.
+  - Add as day with config.dates also updated (I-25 inconsistency).
+  - Offline: Undo queues locally (MI-88).
+- Microinteraction: Trigger → toggle / blur / confirm. Rules → each mutation is one stack entry. Feedback → snackbar with Undo for commands; in-sheet status for toggles. Loops & modes → none.
+- Measure: Part of the Undo model; no separate hypothesis. Local counter of Undo taps by action type shows which actions people regret (Add as day expected highest).
+- Dev checklist: run the action list and confirm each yields a restorable state (restore compares `JSON.stringify` before/after); check no double entries when blur and tap both fire.
+- Severity review: keep Low for pin/note; raise "Add as day" to Medium (largest un-undoable change, Nielsen 2-3).
+
 ### ☐ UX-F-18 · Add a reduced-motion path to the star burst and list FLIP
 - Severity: Low
 - Lens: Accessibility
@@ -1867,6 +7148,24 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Under `prefers-reduced-motion: reduce`, skip the burst and FLIP and re-render in place; replace the rotating spinner with a static icon plus the existing text.
 - Acceptance: With reduced motion on, starring a trip re-sorts the list with no transform animation.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `RUI-65`, `TD-35`, `TD-36`, `DET-65`, `MI-71`, `MI-60`, `IOS-49`, Apple `motion.md › Best practices`
+- Heuristic: H8 Aesthetic and minimalist design (accessibility of motion) · Nielsen severity 1 (occasional / motion-sensitive users only / persistent per use)
+- What the skills add:
+  - Every animation must answer "why does it move?" (MI-60, TD-28): the burst is decoration; the FLIP slide carries meaning (the trip moved to the top). Under reduced motion keep the meaning, drop the flourish: re-render in place and add a "Moved to top" `aria-live` note.
+  - Use the JS check from TD-36 (`matchMedia('(prefers-reduced-motion: reduce)')`) once, and share the helper across planner and star code; the CSS blocks elsewhere set durations to 0.01 ms (RUI-65).
+  - Spinner under reduced motion: static icon plus the existing text, with `role="status"` (MI-71); never a rotating image only.
+  - Animate only transform and opacity (RUI-67); the FLIP does this already, check the burst.
+- Edge cases:
+  - OS setting changes while the app is open (listen to the media query change).
+  - Card `:active` scale at 0.97 is a press cue, not decoration: keep it (MI-51).
+  - Low-power mode: FLIP on 30 cards; cap at the visible cards.
+- Microinteraction: Trigger → star. Rules → star toggles; sort changes. Feedback → normal: burst plus FLIP; reduced: icon fill plus instant re-sort. Loops & modes → none.
+- Measure: Accessibility fix (LUX-70); no hypothesis.
+- Dev checklist: toggle Reduce Motion in iOS Settings and in devtools, star three trips, confirm no transform animation; `.v6-spin` replaced; grep `matchMedia` finds the helper.
+- Severity review: keep Low. Nielsen 1.
 
 ### ☐ UX-F-19 · Fix the trip card's nested interactive controls and its overriding label
 - Severity: Low
@@ -1879,6 +7178,24 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: The accessibility tree shows no button inside a button role, and the card announces up-next and progress.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-81`, `IOS-66`, `IOS-67`, `UXH-75`, `DET-17`, `UXH-71`, Apple `lists-and-tables.md › Best practices`
+- Heuristic: H4 Consistency and standards (accessibility semantics) · Nielsen severity 2 (every card for screen-reader users / information missing and nested controls unreliable / persistent)
+- What the skills add:
+  - Use real elements (RUI-81): `button` for the open action, siblings for Star and Plan again; no `role="button"` on a div that contains buttons.
+  - Label, value, hint (IOS-66): label = trip title; value = "Day 2 of 5, up next Louvre 14:30, 3 of 12 done"; hint not needed. Group the text into one accessible element (IOS-67) and let Star carry its own name and `aria-pressed`.
+  - Do not let `aria-label` hide the visible text (UXH-72 accessible name contains the visible label). Better: no `aria-label` and a well-ordered DOM.
+  - A stretched-link pattern keeps the whole card tappable without nesting.
+- Edge cases:
+  - Long trip title truncated at 360 px: the full title must still be in the accessible name.
+  - Past card has "Plan again" and no star: the button order should be the same on all cards (consistent tab order).
+  - Weather line fills in asynchronously: use a live region politely, or just include it on next render, to avoid chatter.
+- Microinteraction: Trigger → tap card (open), tap Star, tap Plan again. Rules → three separate actions. Feedback → press state on each. Loops & modes → none.
+- Measure: Accessibility fix; no hypothesis. VoiceOver pass: swipe through one card = title/status, Star, (Plan again).
+- Dev checklist: Accessibility Inspector or axe "nested-interactive" 0 issues (UXH-76); VoiceOver reading order; 44 px targets for Star and Plan again.
+- Severity review: keep Low in frequency, but raise to Medium for VoiceOver users, since the up-next and progress information is unreachable (Nielsen 2-3).
+
 ### ☐ UX-F-20 · Label "Show all" honestly and do not change global filters from the trips list
 - Severity: Low
 - Lens: Interaction
@@ -1889,6 +7206,25 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Label it "Show trips in all cities" and clear a local list override, or add "(also clears the map's city filter)". Make the target 44 px tall.
 - Acceptance: Tapping it does not change the Map tab's chips, and the target is at least 44×44.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `UXH-60`, `UXH-20`, `UXH-18`, `DET-31`, `DET-62`, `UXH-36`, Apple `feedback.md › Best practices`
+- Heuristic: H4 Consistency and standards (also H1) · Nielsen severity 2 (people with a city filter on, each visit / unexpected change on another tab / persistent)
+- What the skills add:
+  - Same action, same result; no action with a side effect on another screen the user cannot see (UXH-60, MI-07 match mental models). A button inside the Itinerary list should only change the Itinerary list's view.
+  - Place the control next to what it affects (DET-31) and say what will happen (UXH-18 plain words): "Show trips in all cities".
+  - Hidden-state note should be a state, not a nag: "1 trip hidden by the city filter" with the action, sized to 44 px, on its own row (RUI-11 spacing, UXH-36).
+  - If the global filter has to be cleared, tell the user where else it shows (DET-71 context).
+- Edge cases:
+  - Both filters active (starred and city): the label must name which one a tap clears, or clear both in one with a count ("2 hidden").
+  - The map day filter on a trip is cleared when its trip disappears (I-11).
+  - 0 visible plus N hidden: the empty card must offer the same action.
+- Microinteraction: Trigger → "Show trips in all cities". Rules → local override only (sessionStorage). Feedback → list updates; note disappears. Loops & modes → local override resets when the city filter changes.
+- Copy: "Show all" → "Show trips in all cities"; starred variant "Show all trips".
+- Measure: Fix; no hypothesis. Check: map chips unchanged after tapping (test).
+- Dev checklist: compare `compass_active_cities` before and after the tap; 44×44 scan; read aloud (SJ-51).
+- Severity review: keep Low. Nielsen 2 for the surprise, but rare.
 
 ### ☐ UX-F-21 · Make interactive summary chips look different from static ones
 - Severity: Low
@@ -1901,6 +7237,24 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: In the day header only chips that act carry an icon and pointer affordance.
 - Effort: S
 
+**Skill review (10 skills)**
+
+- Skills: `DET-04`, `DET-03`, `DET-17`, `DET-30`, `RUI-34`, `SJ-08`, `RUI-05`
+- Heuristic: H6 Recognition rather than recall (affordance) · Nielsen severity 1 (every day view / a tap that does nothing visible, once learned it is fine / persistent)
+- What the skills add:
+  - Interactive and decorative elements must not look the same (DET-04, DET-03 false affordance). Static facts are plain text with dot separators (RUI-05 de-emphasise metadata); actionable chips carry a chevron or info glyph.
+  - Element census (SJ-08): the day header has five chips; 3 of them are only labels. Cutting the visual weight of 3 makes the remaining 2 and the 4 action buttons easier to see (DET-30 over-signifying).
+  - Hit areas of the actionable chips reach 44 px (UXH-36) without growing the visuals.
+  - Cost chip: the explanation toast belongs inside a small sheet or an inline expandable line (MI-12 least noticeable feedback), because a toast disappears before it can be read at 2-3 s on slow readers.
+- Edge cases:
+  - Day note chip with a 300-char note: truncation with an ellipsis, full text in Day options.
+  - No weather forecast: chip absent, not "—".
+  - Walking chip hidden under 0.3 km: the row should not jump in height.
+- Microinteraction: Trigger → the cost chip and note chip only. Rules → open an explanation or day options. Feedback → pressed state, then the destination. Loops & modes → none.
+- Measure: We believe taps on non-actionable chips fall with the new styling. Signal: 5-user task "tap what you can tap in this header". Pass = no taps on static facts.
+- Dev checklist: affordance audit (DET); grayscale test (RUI-01) that actionable chips still stand out; 44 px scan.
+- Severity review: keep Low. Nielsen 1.
+
 ### ☐ UX-F-22 · Make the preview show which stops change, and let people cancel planning
 - Severity: Low
 - Lens: Content & writing
@@ -1911,6 +7265,26 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Make each count row expandable to stop names with old and new times. Show "+3 more" when notes are capped. Add a "Cancel" text button under the spinner that returns to step 2.
 - Acceptance: Tapping "5 stops get a new time or day" lists those 5 stops. The spinner state has a Cancel.
 - Effort: M
+
+**Skill review (10 skills)**
+
+- Skills: `MI-15`, `MI-63`, `RUI-61`, `DET-88`, `DET-62`, `UXH-10`, `SJ-31`, Apple `progress-indicators.md › Best practices`
+- Heuristic: H1 Visibility of system status (also H3) · Nielsen severity 2 (each new trip and each re-plan / the user cannot judge or stop the plan / persistent per use)
+- What the skills add:
+  - Wait over 1 s needs an honest indicator (DET-53, MI-28): an indeterminate spinner is acceptable for a short unknown wait, but add a Cancel after about 3 s (RUI-61 "provide cancel for long operations", MI-42 slow connection: allow cancel). Cancel returns to step 2 with state intact (DET-49).
+  - Name the stage if there are stages (MI-15 honest progress): "Checking the forecast…" then "Placing stops…", not a fake bar. Open-Meteo or geocoding failures must degrade to "Planned without weather" instead of failing (DET-75 graceful degradation).
+  - Stage 7 comparison (DET-88): counts expand into the names with old and new times so the user can accept the diff knowingly (UXH-44 users scan: counts first, detail on demand).
+  - Do not silently cap lists: "+3 more" with an expand (UXH-13 brevity must not omit critical information).
+- Edge cases:
+  - Preview race (I-33): Back then Next quickly; a Cancel needs an abort token that ignores late results.
+  - Slow network: weather timeout at 4 s, then plan without.
+  - Zero stops placed: error with a fix (exists) plus a "Change dates" button back to step 1.
+  - Long names in the diff rows on 360 px.
+- Microinteraction: Trigger → Next to step 3. Rules → show spinner only after 300 ms; Cancel appears after 3 s; abort ignores late results. Feedback → progress text, then preview. Loops & modes → step 3 has Loading, Preview, Empty, Error as four explicit states (MI-27, MI-32).
+- Copy: "Planning N days…" stays; add "Cancel". Capped notes: "Good to know" + "Show 3 more".
+- Measure: We believe re-plans are accepted with more confidence if the diff names the stops. Signal: 5-user test "re-plan and tell me what changes"; pass = 5/5 name at least two affected stops. Local counter: Re-plan Undo rate within 9 s (lower is better).
+- Dev checklist: boundary test with network throttled to 3G and offline; run the quick Back/Next 10-times test (MI-44); verify state preserved after Cancel.
+- Severity review: keep Low for the notes cap; raise Cancel to Medium only if planning exceeds 5 s on real phones (unverified, measure first).
 
 ### ☐ UX-F-23 · Keep focus and give the day tabs and sheets proper keyboard behaviour
 - Severity: Low
@@ -1923,6 +7297,24 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Acceptance: Tab reaches the strip once; arrows move between days; closing a sheet returns focus to the element that opened it.
 - Effort: M
 
+**Skill review (10 skills)**
+
+- Skills: `RUI-83`, `RUI-79`, `RUI-80`, `UXH-71`, `UXH-73`, `IOS-30`, `MI-43`, Apple `accessibility.md › Interaction`
+- Heuristic: H7 Flexibility and efficiency of use (accessibility) · Nielsen severity 2 (every keyboard or screen-reader session / focus drops to the page top / persistent)
+- What the skills add:
+  - Tabs: roving tabindex, Left/Right/Home/End, `aria-selected`, `role="tabpanel"` with `aria-labelledby` (RUI-83). Update `aria-selected` and `tabindex` in place instead of re-creating the strip (UXH-73 no focus jumps); keep the DOM node so the focus stays.
+  - Sheets: trap focus, focus the first control or title on open, Esc closes, return focus to the opener (RUI-79). This is the shared helper of UX-0-06 and UX-0-08; do not build a second one.
+  - After actions that remove an element (delete stop, close sheet), move focus to the nearest remaining item (RUI-80).
+  - External keyboard on iPad/Android: Esc and Enter submit must work in the Add-stop search (IOS-30).
+- Edge cases:
+  - Add-stop search: the autofocus opens the iOS keyboard immediately; fine, but the focus return on close must not re-open it.
+  - Day strip scrolled out of view when a tab is focused: `scrollIntoView({inline:'nearest'})`.
+  - "All days" and "+ Day" are also in the tablist: "+ Day" is an action, not a tab; give it `role="button"`.
+- Microinteraction: Trigger → arrow keys / focus. Rules → arrows move and select; Tab leaves the list. Feedback → visible `:focus-visible` ring (2 px, offset 2, RUI-78). Loops & modes → none.
+- Measure: Accessibility fix; no hypothesis. Check with a keyboard-only pass and VoiceOver.
+- Dev checklist: keyboard-only run of Trips → Detail → Stop sheet → Close; axe/Lighthouse a11y over 90 (UXH-76); verify focus ring contrast 3:1.
+- Severity review: keep Low for daily phone use; raise to Medium for assistive-technology users (Nielsen 2).
+
 ### ☐ UX-F-24 · Say what is uncertain: unknown travel legs and very long share links
 - Severity: Low
 - Lens: Content & writing
@@ -1933,6 +7325,288 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Proposal: Show "~15 min · no location" in the warning colour for unknown legs. For long links add an action "Send as text" to the toast.
 - Acceptance: A stop without coordinates shows the "no location" wording; the long-link toast has an action.
 - Effort: S
+
+**Skill review (10 skills)**
+
+- Skills: `DET-77`, `DET-62`, `SJ-46`, `UXH-10`, `DET-81`, `MI-39`, Apple `alerts.md › Best practices`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors (also H1) · Nielsen severity 2 (stops without coordinates are rare, long links are common for 10+ days / the user plans around a guess / persistent)
+- What the skills add:
+  - Do not present a guess as a fact (DET-77, SJ-46). An estimate must look like an estimate: "~15 min · location missing" in warning colour with a "Fix" tap that opens the stop sheet (DET-62 offer the next step).
+  - Warning plus a path forward (MI-39): for long links add the actions "Send as text" and "Show QR"; say why ("Some apps shorten long links") once, not at every copy.
+  - Honest numbers: leg minutes already differ by mode; mark fallback minutes with a tilde and a dashed icon so it also works without colour (UXH-69).
+  - Keep it to one line per leg (UXH-09): do not add a paragraph.
+- Edge cases:
+  - Shared copy stops (`shared-*`) all lack coordinates if the receiver's spots differ (I-18): every leg would read "location missing". Group into one banner "5 stops have no location" instead of five lines.
+  - Offline: link generation works, so the message must not imply a network problem.
+  - 21-day trips produce very long links (over 6000 chars): suggest sharing a single day.
+- Microinteraction: Trigger → render leg / copy link. Rules → fallback value is marked; copy warns once. Feedback → text and icon; toast with an action (8 s, MI-85). Loops & modes → none.
+- Copy: "15 min by train or car" → "~15 min · no location" ; toast "Link copied — it's long, so some apps may shorten it" → "Link copied. It's long, so some apps may cut it off." + action "Send as text".
+- Measure: Copy fix; no hypothesis. 5-user check that the tilde reads as approximate.
+- Dev checklist: error-message checklist (DET); test a stop without lat/lng; test a 21-day trip link; read aloud.
+- Severity review: keep Low. Nielsen 2 but rare.
+
+---
+
+**New items from the skill review (v2)**
+
+### ☐ UX-F-25 · Turn stop warnings into a one-tap fix · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part F › 2.2 Warnings, 3 Stop sheet · Register: new
+- Evidence: Warnings such as "Closed on Mondays", "Open 10:00–18:00 — outside this time", "Not enough time to get here (N min short)", "Overlaps the stop before" are plain text in the row (itin_tab_v6.js:455-456, `v6-stop-warn`) and the stop sheet header (flows 3). Nothing in the row or the header offers a fix. The fixes already exist elsewhere in the same sheet: "Move to another day" chips, "Swap for something similar", "Starts" (itin_tab_v6.js:827, 895-908). The planner never moves stops silently, so the user must find the right row alone.
+- Why: `DET-62` (error = what happened, how to fix, alternative), `MI-39` (offer recovery patterns: suggestion, fallback), `DET-88` (Stage 7 comparison needs a next step), `SJ-58` (fix items must be specific). `alerts.md`: a warning should say what to do next (judgment, no quote).
+- Proposal: In the stop sheet, replace the plain warning header with a "Fix" row under it that depends on the cause: closed on that day → the first day on which the spot is open ("Move to Day 3 · Wed 5, open 09:00–18:00"); outside hours → "Start at 10:00" (the opening time, one tap sets the time and pins); not enough time → "Swap for something closer" opening the swap list. Keep the row warning as text only, but add a chevron so it opens the sheet (DET-17). One tap applies and shows the standard Undo snackbar.
+- Acceptance: A stop with "Closed on Mondays" shows a "Move to Day N" suggestion in its sheet; one tap moves it, shows Undo, and the warning disappears. Every warning type lists at least one action or is documented as "no fix".
+- Effort: M
+- Skills: `DET-62`, `MI-39`, `UXH-45`, `SJ-58`
+- Heuristic: H9 Help users recognize, diagnose and recover from errors · Nielsen severity 2 (every planned trip has some warning / user must hunt for the fix / persistent)
+- Edge cases: stop closed every day within the trip dates (no suggestion: say so and offer Swap); booked stop (fixed, so only "Edit booking time"); suggested day has the same warning (do not loop); offline (all local, fine); VoiceOver reads the fix as a button with the target day in its name.
+- Microinteraction: Trigger → Fix row. Rules → computes best candidate (reuse `bestSlot`); applies through `mutate()`. Feedback → snackbar "Louvre moved to Day 3 · 10:00" + Undo. Loops & modes → none.
+- Measure: We believe more warnings get resolved if the fix is offered. Signal: local counter of stops with a warning at the time the trip is closed (before/after); 5-user task "the museum is closed that day, fix it". Pass = 5/5 in under 15 s.
+- Dev checklist: boundary test for the three warning families (MI-44); verify the proposed day really clears the warning (run `retimeWarnOnly` on the candidate); Undo restores the warning.
+- Not covered by: UX-F-07 (shortens the sheet, does not add fixes), UX-F-24 (unknown legs only), UX-F-06 (reorder alternatives).
+
+### ☐ UX-F-26 · Say what each share format includes, and keep booking codes out by default · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part F › 8.3 Share sheet, 8.2 `.ics` · Register: new
+- Evidence: The three outputs carry different data. "Send as text" includes booking codes (`textSummary`, itin_tab_v6.js:1126-1131 appends "(booking CODE)"). The read-only link and the share text omit notes and ticket links. Print includes notes and booking codes (flows 8.3, itin_tab_v6.js:1192). The `.ics` includes confirmation code and ticket URL in `DESCRIPTION` (itin_tab_v6.js:1092). The only explanation is one footer hint in the share sheet. A person sending a plan to a friend or a group chat can leak a reservation code without being told.
+- Why: `UXH-82` (privacy-respecting defaults; share nothing sensitive by default), `DET-71` (interrupt at the decision point with context), `IOS-87` (share preview, minimal options), `DET-81` (explain behaviour). Apple `collaboration-and-sharing.md › Best practices`: let people see what they are sharing (judgment paraphrase).
+- Proposal: Show a one-line subtitle on each share row that names what goes out: "Times and places only", "Times, places and booking codes", "Everything, including notes". Make "Send as text" and the calendar file exclude confirmation codes and ticket links by default, with a switch "Include booking codes" (off) at the top of the Export sheet; Print keeps notes because it stays on the person's own paper. Move the footer hint into the row subtitles.
+- Acceptance: A trip with a booking code shared as text contains no code unless the switch is on. Each row states its contents. The `.ics` has no `Confirmation:` line when the switch is off.
+- Effort: S
+- Skills: `UXH-82`, `DET-71`, `IOS-87`, `UXH-85`
+- Heuristic: H5 Error prevention (also H2) · Nielsen severity 2 (every share / possible leak, low odds but high regret / persistent)
+- Edge cases: trip with no codes (hide the switch); a code in the note field is not parsed (say "notes are never included except in Print"); copy-to-clipboard fallback is the same text; group chats and Notes apps keep the text forever; the receiver's "Save a copy" gets `shared-*` stops with no codes (consistent).
+- Microinteraction: Trigger → Export sheet row. Rules → switch off by default, persists per session only (not remembered across trips, to stay safe). Feedback → row subtitle changes at once when the switch flips (100 ms). Loops & modes → none.
+- Copy: footer "Links and text don't include notes…" → row subtitles; switch label "Include booking codes".
+- Measure: We believe people share with more confidence if each row says what leaves the phone. Signal: 5-user task "send this to a friend without your booking code"; pass = 5/5 succeed unaided.
+- Dev checklist: unit test `textSummary` and `icsText` with and without the flag; read the three subtitles aloud; check the sheet still fits 8 rows on 360×640.
+- Not covered by: UX-F-12 (where the share entry sits, not what is included), UX-F-24 (long links), UX-F-13 (receiver side).
+
+### ☐ UX-F-27 · Make "Delete trip" reversible and tell the truth about "can't be undone" · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part F › 6 Trip actions (Delete), 9 Sync · Register: I-06, I-12 (UX angle is new)
+- Evidence: Delete shows `v6Confirm` ("N days and M stops will be removed from all your devices. This can't be undone.", itin_tab_v6.js:1291-1296), then splices, queues the cloud delete and toasts "Deleted “X”" with no Undo (itin_tab_v6.js:1297-1301). The copy is also not true in both directions: with no tombstones a deleted trip can come back from another device (I-06), and the existing Undo in other flows re-uploads to the cloud only (I-12). A whole trip can hold weeks of notes, codes and pins.
+- Why: `SJ-16` (confirmation for recoverable actions should become undoable), `DET-46` and `UXH-58` (soft delete plus undo), `UXH-89` (confirm only truly irreversible), `UXH-81` (symmetry). Conflict note from the digest: keep a confirm only where nothing can bring it back.
+- Proposal: Replace the confirm with a deferred delete: remove the trip from the list immediately, show an 8-10 s snackbar "“Paris in December” deleted · Undo", and queue the cloud delete only after the window ends (or on the next app start). Keep a plain confirm only when the trip has booked stops or codes ("This trip has 2 booked stops"). Fix the copy to "Removed from all your devices" once tombstones exist.
+- Acceptance: Delete then Undo within 8 s brings back the trip locally and in the cloud queue. If the app closes during the window the delete is still applied at the next start. The confirm appears only for trips with bookings.
+- Effort: M
+- Skills: `SJ-16`, `DET-46`, `DET-74`, `UXH-58`, `IOS-42`
+- Heuristic: H3 User control and freedom · Nielsen severity 2 (rare, but the loss is large / persistent)
+- Edge cases: delete the trip that is the map's day filter (I-11: clear only the itinerary filter); delete while offline (queue holds a pending "delete" that Undo must cancel); two quick deletes (consolidate or stack, UX-F-03); the starred trip; Undo after the user has opened the list and tapped another trip.
+- Microinteraction: Trigger → ⋯ → Delete trip. Rules → local removal now, cloud delete after the Undo window; booked trips ask first. Feedback → card leaves the list with a 200 ms fade, snackbar with Undo (8 s). Loops & modes → a "pending delete" flag in the queue.
+- Copy: "This can't be undone." → body "You can undo this for a few seconds." (no-booking case, no dialog at all).
+- Measure: We believe fewer regretted deletes (and fewer pointless confirms) occur with undo. Signal: local counter of Undo-after-delete taps and of delete confirms shown; pass = at least 1 recovery per 50 deletes with no increase in "deleted by mistake" reports.
+- Dev checklist: Swiss-cheese check (DET-74): constraint (booked warning), feedback, undo, recovery; test delete then reload within 8 s; test with the pending queue.
+- Not covered by: UX-F-03 (undo duration generally), UX-F-17 (actions that have no undo, but not trip delete), UX-A-06 (logout warning).
+
+### ☐ UX-F-28 · Let people build a trip in two taps with their last choices · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Simplicity
+- Flow: Part F › 7.4 Create a trip, 11 flow 1 · Register: new
+- Evidence: Creating a trip walks through three steps; `freshState()` hard-codes pace `max`, 09:00-21:00, meals lunch and dinner and all categories (trip_form_v6.js:56-62). Nothing is remembered between trips (no `localStorage` in trip_form_v6.js). Counting taps for the common case: open form, name (optional), city, first and last day (2), Next, Next, wait, Build = at least 7 steps with decisions on step 2 that most people never change.
+- Why: `SJ-04`, `SJ-05` (reach value in 3 steps; remove, default, defer, combine), `SJ-12` (opinionated default over a setting), `DET-73` (pre-fill the most common option), `MI-23`, `MI-30` (day 1 versus day 100).
+- Proposal: Step 1 gets a second primary "Plan with last choices" (or "Plan with defaults" the first time) that jumps to the preview with step 2 values taken from the last committed trip (stored in `localStorage` as `v6_trip_prefs`). Step 2 stays reachable by "Change what's included". Show the used values as one summary line ("Full days · 09:00–21:00 · lunch and dinner") above the button.
+- Acceptance: With city and dates picked, one tap reaches the preview. The second trip's step 2 shows the first trip's pace, hours and meals. No step is skipped without a visible summary.
+- Effort: M
+- Skills: `SJ-04`, `SJ-05`, `DET-73`, `MI-30`, `LUX-52`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 2 (every new trip / extra taps for expert users / persistent)
+- Edge cases: city changed (categories reset by design: keep pace and hours, drop categories); the previous trip was a Relaxed Night-owl trip, which may surprise a new traveller (show the summary); user has never created a trip (summary shows defaults); re-plan mode (unchanged, it is prefilled from the trip).
+- Microinteraction: Trigger → "Plan with last choices". Rules → validate step 1, plan with stored prefs. Feedback → straight to the preview spinner with the summary line. Loops & modes → first trip full flow; later trips collapse (progressive reduction, MI-74).
+- Copy: new button "Plan with last choices"; first time "Plan with defaults".
+- Measure: We believe more trips get built if repeat users can skip step 2. Signal: local timestamps for form open to Build; median time and tap count for the second and later trips. Pass = median under 40 s and no rise in Re-plan within 24 h of creation (which would mean the defaults were wrong).
+- Dev checklist: tap count audit with a before/after table; test with no stored prefs; test with a city that has no food spots (meals off).
+- Not covered by: UX-F-09 (calendar), UX-F-10 (form accessibility), UX-F-22 (preview), UX-F-16 (names).
+
+### ☐ UX-F-29 · Keep a draft of the trip form when the app is suspended or closed · *new in v2*
+- Severity: Low
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part F › 7.4 Create a trip, 7.6 Re-plan · Register: new
+- Evidence: The form state `st` lives only in memory (trip_form_v6.js:54-62). A home-screen PWA on iOS can be evicted from memory when the user switches to Maps for an address; on return the form is gone and the city, dates, categories and times must be entered again. The same applies to a refresh via pull-to-refresh or an app update.
+- Why: `DET-72` (persist form state across interruption), `MI-42` (interruption: save or warn), `SJ-45` (failure must never lose work), `UXH-48` (do not make users repeat themselves).
+- Proposal: Write `st` (dates as an array) to `sessionStorage` / `localStorage` as `v6_trip_draft` on each `paint()` and delete it on commit or on an explicit discard. On the next open of "New trip", show a one-line banner inside the form "Continue your Paris draft? · Start over" instead of auto-restoring.
+- Acceptance: Fill step 2, kill the app, reopen: "New trip" offers the draft with its dates and choices intact; "Start over" clears it; committing deletes it.
+- Effort: S
+- Skills: `DET-72`, `MI-42`, `SJ-45`
+- Heuristic: H3 User control and freedom · Nielsen severity 1 (rare but annoying / the cost is re-entry only / one-off)
+- Edge cases: draft dates now in the past (drop them with a note); draft city was removed from the saved spots; two profiles on one device (key per user); re-plan drafts (do not persist, the trip itself is the source).
+- Microinteraction: Trigger → opening New trip with a draft present. Rules → offer, do not force. Feedback → banner with two text buttons. Loops & modes → draft expires after 7 days (MI-17 long loops).
+- Measure: Low-cost fix; no hypothesis. Local counter of "Continue draft" taps tells whether it earns its place (SJ-27 review after 90 days).
+- Dev checklist: test iOS background kill (unverified without a device); storage key per user; clear on logout.
+- Not covered by: UX-F-11 (dirty close confirm only), UX-F-14 (offline create).
+
+### ☐ UX-F-30 · Do not open an empty form: guard "New trip" when there are no saved spots, and restyle the first-run card · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Purpose
+- Flow: Part F › 1.1 Trips list (0 trips), 7.4 · Register: new (UX angle of I-07)
+- Evidence: The first-run card is legacy markup: "New Itinerary" button in 10-12 px uppercase `font-black tracking-wider` with a pink-to-purple gradient (index.html:887, not the V6 violet filled button), three small feature pills "Real opening hours / Meals at meal times / …" at 10 px (index.html:870-883), and a "Works offline" pill. `openItineraryCreationDrawerForm` opens the form unconditionally (trip_form_v6.js:459, `openForm(freshState())`); with no saved spots `cities()` returns an empty list, so the City select is empty and step 2 shows "No saved spots in this city yet." (trip_form_v6.js:181). A new user can reach a blank form.
+- Why: `SJ-40` (first run is the unboxing; one obvious first action), `SJ-41` (offer exactly one suggested action), `SJ-09` and `SJ-08` (pills are apologies; cut elements serving no intent), `RUI-38` (empty state = icon, explanation, primary action), `MI-40` (empty state has a CTA), `UXH-11`.
+- Proposal: With 0 saved spots, replace the button with "Save your first spots" (primary; switches to the Map tab with the search focused) and one sentence "Trips are built from the places you save." With at least 1 spot but no trips, show "New trip" (V6 filled violet, sentence case) and drop the three feature pills; keep one short line. If the user has spots only in cities with fewer than 3, the form still opens but step 1 says "Trips work best with at least 3 saved places".
+- Acceptance: An account with no spots never sees an empty City select. The first-run card has one primary button in the V6 style, sentence case, 44 px high, with no 10 px text.
+- Effort: S
+- Skills: `SJ-40`, `SJ-41`, `RUI-38`, `MI-40`, `DET-84`
+- Heuristic: H1 Visibility of system status (also H8) · Nielsen severity 2 (every new user once / dead-end form / one-off but it is the first impression)
+- Edge cases: spots still loading (do not flash the "no spots" card, use the loading state from UX-F-14); filters hide all spots but the data exists; offline fresh install (no spots cached); user with spots in 5 cities (the default city is the biggest or the active filter).
+- Microinteraction: Trigger → first-run CTA. Rules → route by data state (0 spots, some spots, trips exist). Feedback → tab switch with a one-line hint on the Map ("Tap Save on a place to add it"). Loops & modes → card disappears after the first trip (first-run scaffolding removed, MI-18).
+- Copy: "Plan your first trip" / "New Itinerary" → "Plan your first trip" / "New trip"; 0 spots: "Save a few places first" / "Save your first spots".
+- Measure: We believe more new users reach their first trip if the first action matches their data. Signal: 5-user cold-start test on an empty account (SJ-54): time to first trip; local flag `v6_first_trip_at` for time-to-first-win (SJ-42). Pass = no one reaches an empty form.
+- Dev checklist: element census of the first-run card (SJ-08); test with 0, 1 and 40 spots; tone check against the sentence-case house style.
+- Not covered by: UX-F-14 (disabled button while loading/offline), UX-F-16 (button name only), UX-E-17 (Saved Spots empty library).
+
+### ☐ UX-F-31 · Stop showing borrowed or misleading status: gap-day numbers, "Up next" on a skipped stop, weather from another date · *new in v2*
+- Severity: Medium
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part F › 1.2-1.3 Trip card, 2.2 weather chip · Register: I-14, I-17, I-39 (UX angle is new)
+- Evidence: Weather falls back to the forecast of the same day index when the date is outside the forecast window (itinerary.js:2148-2151), so a trip two months away shows this week's weather as if it were that day's. `tripInfo.dayNo` is the index of the first day on or after today, so on a gap day the badge says "Day 3 of 5" when the user is between day 2 and 3 (itin_tab_v6.js:92). "Up next" on the card is chosen with `!s.isDone` only, so a skipped stop can be named as next (itin_tab_v6.js:89-90). The time-span chip uses the first stop even when skipped (itin_tab_v6.js:421).
+- Why: `DET-77` (mark information that may be outdated), `SJ-46` (status honesty), `DET-81` (the system image must be true), `UXH-57` (severity anchors for misleading status). `SJ-53` (test the claim against what the product shows).
+- Proposal: Show weather only when the date is inside the forecast window; otherwise show "Forecast not available yet" or nothing. Badge a gap day "Between days · next is Day 3". Filter skipped stops from "Up next" and the span chip. Add a "Forecast for 12 Dec" tooltip-free caption (small text) when the data is for a different day.
+- Acceptance: A trip 60 days away shows no temperature. A gap day shows the "Between days" badge. A skipped first stop is neither "Up next" nor the start of the span.
+- Effort: S
+- Skills: `DET-77`, `SJ-46`, `UXH-57`, `MI-27`
+- Heuristic: H2 Match between system and the real world · Nielsen severity 2 (the weather case is common for planning ahead / wrong packing decision / persistent)
+- Edge cases: forecast cache older than 3 h (show the time); non-sequential trips with several gaps; unknown timezone; "now" trip whose last day is already over; weather capsule setting turned off.
+- Microinteraction: none beyond text and state. Rules → conditions above. Feedback → chip appears only with valid data. Loops & modes → none.
+- Copy: weather chip for far dates → hidden; gap-day badge "Day 3 of 5" → "Between days"; empty slot → "Forecast opens 7 days before".
+- Measure: Fix; no hypothesis. Spot-check with 3 trips (past, in 3 days, in 60 days).
+- Dev checklist: unit tests for `tripInfo` and the weather matcher (flows suggestion 14); verify the `aria-label` of the card matches the visible badge.
+- Not covered by: UX-F-05 (text contrast), UX-F-19 (card semantics), UX-F-24 (leg estimates).
+
+### ☐ UX-F-32 · Total the trip cost in every currency, or say it is partial · *new in v2*
+- Severity: Low
+- Lens: Content & writing
+- Principle: Responsibility
+- Flow: Part F › 2.3 Overview · Register: I-31 (UX angle is new)
+- Evidence: `renderOverview` collects totals per currency and then shows only the first (`const cur = Object.keys(costs)[0]`, itin_tab_v6.js:563-566; shown as "≈ €X entry fees"). A trip with euro and pound entries therefore reads as if the total were smaller than it is, with no note. Day chips use the day's own main currency. Meals are excluded from the chip total and the overview does not say so.
+- Why: `SJ-47` (money surfaces must let people predict cost), `UXH-78` (always show the currency; locale format), `UXH-13` (brevity must not omit critical information), `DET-77`.
+- Proposal: Show "≈ €120 + £40 entry fees" for up to two currencies; with more, show the home currency estimate using the existing FX conversion and the label "≈ €210 in total, converted". Add "meals not included" as a small caption line.
+- Acceptance: A mixed-currency trip never shows a total that omits a currency; the caption says what is excluded.
+- Effort: S
+- Skills: `SJ-47`, `UXH-78`, `UXH-13`, `WT-46`
+- Heuristic: H1 Visibility of system status (also H2) · Nielsen severity 2 (trips across borders only / mis-budget / persistent)
+- Edge cases: FX fetch fails (show the unconverted list); free-only trip (hide the box); amounts in different decimals (tabular numbers, WT-46); long totals on 360 px.
+- Microinteraction: none (static).
+- Measure: Fix; no hypothesis.
+- Dev checklist: test a trip with EUR, GBP and CHF stops; confirm tabular figures; read aloud.
+- Not covered by: UX-F-21 (chip affordance), UX-F-31 (status truth in other places).
+
+### ☐ UX-F-33 · Let the system back gesture close the top layer instead of leaving the app · *new in v2*
+- Severity: High
+- Lens: Conventions
+- Principle: Familiarity
+- Flow: Part F › 2 Trip detail, 3-6 sheets, 7.4 form · Register: I-28 (not in the backlog yet)
+- Evidence: `grep` for `pushState` and `popstate` across all `*.js` finds only a `replaceState` in the shared viewer (itin_tab_v6.js:1236); there is no history entry for a trip, a sheet or the form. On an installed Android PWA the system Back closes the app; on Android in the browser it leaves the page. Opening a trip, a stop sheet, the add-stop sheet or the 3-step form all look like screens with a way back, but the hardware or gesture Back does not use it. On iPhone the edge swipe in a standalone PWA also does not navigate.
+- Why: `UXH-41` (never break back history; back must always work), `UXH-19` (every flow needs a working back), `IOS-44` (do not override system gestures, so use them), `IOS-18` (modal sheets dismissed by gesture), `DET-11` (do not make gestures the only route), `UXH-08`.
+- Proposal: Push one history state per layer when it opens (trip detail, sheet, form step) and close the topmost layer on `popstate`; on the root list, let Back exit as today. In the form, Back from step 2 goes to step 1; a dirty form still asks through `tryClose`. Use `history.state = {layer: 'sheet'}` and one shared helper (the same as UX-0-06) so every V6 sheet inherits it.
+- Acceptance: On Android: open trip, open stop sheet, press Back: the sheet closes; Back again: the trip list shows; Back again: the app exits. Back in the trip form step 3 shows step 2.
+- Effort: M
+- Skills: `UXH-41`, `UXH-19`, `IOS-44`, `DET-11`, `UXH-87`
+- Heuristic: H4 Consistency and standards (also H3) · Nielsen severity 3 (every Android session / users lose their place and sometimes the form / persistent)
+- Edge cases: the shared-trip hash (`#trip=`) uses the hash, keep it from fighting with `popstate`; map day filter "Open in trip" switches tabs, which should push or replace consistently; Back while the Undo snackbar is visible (do not undo); Back during planning (acts as Cancel, UX-F-22); iOS standalone has no Back at all, so the visible back arrow must remain.
+- Microinteraction: Trigger → system Back / Android gesture. Rules → pop the top layer; root exits. Feedback → same close animation as the ✕ (200 ms). Loops & modes → none.
+- Measure: We believe fewer accidental exits occur with layered Back. Signal: 5-user Android test "open a stop and go back"; local counter of `pagehide` events within 3 s of a sheet being open (before/after). Pass = 0 of 5 exit the app.
+- Dev checklist: manual test matrix of layers × (Back button, Esc, ✕, swipe); verify no history growth from repeated open/close; check deep link open.
+- Not covered by: UX-0-06 (one sheet behaviour: grabber, Esc, focus; does not mention history), UX-F-08 (grabber), UX-F-23 (keyboard).
+
+### ☐ UX-F-34 · Fix the dead end when "Add to trip" has no trip for that city · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Purpose
+- Flow: Part F › 4.1 From the map spot card · Register: I-35 (related)
+- Evidence: `addFromMap` shows `v6Alert('No trip for this city yet', 'Create a trip for Paris in the Itinerary tab first.')` and stops (itin_tab_v6.js:999-1000). Candidate trips exclude past trips but include past days of an ongoing trip, and every day is disabled if the spot is anywhere in that trip (I-35). The user has just found a place worth planning around; the message sends them to another tab with no shortcut, and the form will not know about the spot.
+- Why: `SJ-06` (core value = a day planned), `SJ-04` (≤3 steps), `DET-62` (alternative action), `MI-39` (recovery path), `UXH-06` (effort, not click count).
+- Proposal: Replace the alert with a two-button sheet: "New trip in Paris" (opens the trip form with the city set and this spot kept in the pool, or at least with the city preset) and "Not now". For ongoing trips show only today and later days. When the spot is already in a trip, say "Already on Day 2" as a status, not as a disabled chip wall.
+- Acceptance: With no Paris trip, the Add to trip button leads to the form with Paris selected in one tap. Past days of a running trip are not offered.
+- Effort: M
+- Skills: `SJ-04`, `DET-62`, `MI-39`, `UXH-06`
+- Heuristic: H3 User control and freedom (also H7) · Nielsen severity 2 (common from the map / dead end rather than data loss / persistent)
+- Edge cases: user has trips only in other cities; trip in the same city is entirely in the past (offer Plan again?); the spot lacks coordinates; the map day filter is on; offline.
+- Microinteraction: Trigger → Add to trip. Rules → candidates are future days of same-city trips; if none, offer to create. Feedback → sheet, then form. Loops & modes → none.
+- Copy: "No trip for this city yet / Create a trip for Paris in the Itinerary tab first." → "No trip for Paris yet" with buttons "New trip in Paris" and "Not now".
+- Measure: We believe more spots reach a trip if the map offers to create one. Signal: local counter of Add-to-trip taps that end in a created trip within 2 minutes. Pass = 60 % completion on the no-trip path.
+- Dev checklist: test 0 trips, 1 trip in another city, 1 past trip, 1 running trip; verify focus on the new sheet.
+- Not covered by: UX-B items (map spot card), UX-F-30 (first-run), UX-F-28 (defaults).
+
+### ☐ UX-F-35 · When another device's version replaces yours, say what changed and keep a way back · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Agency
+- Flow: Part F › 9 Sync, offline, multi-device · Register: I-06, I-38 (UX angle is new)
+- Evidence: `mergeAfterLoad` compares client `updatedAt` per trip; if the cloud copy is newer and the local trip had a pending save, a 4.5 s toast "“X” was changed on another device — showing the newer version" appears and the pending save is dropped (itin_tab_v6.js:166-177). If the local copy had no pending save, nothing is shown at all. The user's offline edits (done ticks, notes, a moved stop) are discarded without a record or a way back. The toast is over after 4.5 s and may fire while another sheet is open.
+- Why: `DET-82` (reveal hidden automatic behaviour), `DET-79` (single source of truth, fall back to simple), `DET-88` (before/after), `SJ-45` (never lose work), `MI-67` (optimistic UI needs a revert on conflict), `DET-66` (no silent failures).
+- Proposal: Keep the newer-wins rule but keep a "your version" copy for 7 days under ⋯ → "Earlier version from this phone"; show a persistent inline note in the trip header ("Updated from another device at 14:05 · See your version") instead of a 4.5 s toast; when the local copy had edits, name their count ("3 edits from this phone were replaced").
+- Acceptance: Edit on phone A offline, edit on phone B online, bring A online: A shows the persistent note and can restore its own version with one tap (which then syncs as the newest).
+- Effort: L
+- Skills: `DET-82`, `DET-88`, `SJ-45`, `MI-67`
+- Heuristic: H1 Visibility of system status (also H3) · Nielsen severity 2 (multi-device owners only / edits lost / persistent)
+- Edge cases: clock skew (I-38) decides the wrong winner: show times in the note so the user can spot it; three devices; the trip was deleted elsewhere (I-06); local copy equals cloud copy (no note); storage size: keep one copy per trip only.
+- Microinteraction: Trigger → load merge. Rules → newer wins; loser is stored once. Feedback → header note plus a snackbar only if the trip is open. Loops & modes → note clears after it is read or after 7 days.
+- Measure: Proposal: 5-user two-phone test with one offline edit; pass = 5/5 can tell their edit was replaced and recover it. Needs the backend `updatedAt` fix before any numeric target.
+- Dev checklist: two-device scenarios from the flows suggestion 14; test with equal timestamps; check storage use.
+- Not covered by: UX-F-15 (the Saved label), UX-F-14 (offline create), UX-A-04 (global sync dot), UX-A-06 (logout loses unsynced work).
+
+### ☐ UX-F-36 · Add a "Jump to now" pill and a scroll cue to the day strip · *new in v2*
+- Severity: Low
+- Lens: Interaction
+- Principle: Flexibility
+- Flow: Part F › 2.1 Day strip, 2.2 Agenda · Register: new
+- Evidence: On open the view scrolls to the now/next/overdue stop (itin_tab_v6.js:395-397) and the active day chip scrolls into view (itin_tab_v6.js:547), but nothing helps after the user scrolls away or taps another day. The strip hides its scrollbar and has no edge fade (`.v6-daystrip`, style.css:2828-2829), so a 7-day trip on a 360 px phone has chips off-screen with no cue. The sub-label is cut to 14 characters (itin_tab_v6.js:539).
+- Why: `SJ-43` (daily use: design the entry and speed up the core loop), `SJ-33` (100th use), `DET-12` (visual hints for scrollable content), `UXH-14` (trunk test: where am I), `MI-49` (discoverability tiers).
+- Proposal: When today's day is open and the "now/next" stop is out of view, show a small bottom pill "Up next · Louvre 14:30 ↓" (44 px) that scrolls to it, and hide it when visible. Add a 16 px edge fade on the strip's scrollable sides. Keep the day name truncated but expose the full name in `aria-label`.
+- Acceptance: Scroll a 12-stop day away from "Up next": the pill appears and one tap returns. The strip shows a fade at the clipped edge.
+- Effort: S
+- Skills: `SJ-43`, `DET-12`, `MI-49`, `UXH-14`
+- Heuristic: H7 Flexibility and efficiency of use · Nielsen severity 1 (trip days only / a short scroll / persistent)
+- Edge cases: all stops done (pill hidden or "All done for today"); overdue stops (pill points to the first overdue); the pill must not cover the footer "Add a stop" or the snackbar; reduced motion (instant scroll).
+- Microinteraction: Trigger → pill tap. Rules → scroll to target and flash its row. Feedback → 200 ms scroll, 600 ms highlight. Loops & modes → appears only in "now" state.
+- Measure: Proposal: local counter of pill taps per trip day; if under 1 per 10 trip-days after 90 days, remove it (SJ-27).
+- Dev checklist: 12-stop day on 360×640; check pill vs snackbar overlap; reduced motion.
+- Not covered by: UX-F-23 (keyboard on the strip), UX-F-04 (targets).
+
+### ☐ UX-F-37 · Expose the meal and pace controls as real switches and radio choices · *new in v2*
+- Severity: Low
+- Lens: Accessibility
+- Principle: Craft
+- Flow: Part F › 7.4 Step 2 · Register: I-27 (related)
+- Evidence: Meal switches are `<button class="v6-switch" aria-pressed aria-label="breakfast">` (trip_form_v6.js:186), so a screen reader hears "breakfast, toggle button, pressed" with no group name and a lowercase label; category chips use `aria-pressed` too (line 181), and the pace choice is a `v6-seg` of two buttons with `aria-pressed` (line 189), which reads as two independent toggles. Time presets (line 191) are chips with no group label. The disabled meal switch explains itself only in a hint under the group (line 187).
+- Why: `MI-81` (toggle: role="switch", `aria-checked`, 44 px target), `RUI-83` (tab and radio roles with arrows), `UXH-75` (custom controls need roles and programmatic state), `DET-43` (a disabled control explains itself), `IOS-66` (label, value, hint).
+- Proposal: Use `role="switch"` with `aria-checked` for meals and a visible label "Breakfast", `role="radiogroup"` with `role="radio"` for pace and time presets, and `role="group"` with a visible label for the category chips. Attach the "Save some food spots…" hint through `aria-describedby`.
+- Acceptance: VoiceOver reads "Lunch, switch, on" and "Pace, Full days, radio button, 1 of 2". The 44 px target scan passes for all three.
+- Effort: S
+- Skills: `MI-81`, `RUI-83`, `UXH-75`, `DET-43`
+- Heuristic: H4 Consistency and standards (accessibility) · Nielsen severity 2 (every VoiceOver trip creation / unclear state / persistent)
+- Edge cases: city with 0 food spots (switch disabled with the hint announced); Re-plan prefilled values must be announced on entry; debounce rapid toggling only on the compute, not the visual (MI-81 caution).
+- Microinteraction: Trigger → switch tap or Space. Rules → toggles; visual within 100 ms. Feedback → thumb moves 150-200 ms. Loops & modes → none.
+- Measure: Accessibility fix; no hypothesis.
+- Dev checklist: VoiceOver pass of step 2; axe for role/state mismatches; keyboard: Space toggles, arrows move in a radiogroup.
+- Not covered by: UX-F-10 (step and error announcements), UX-F-04 (targets), UX-A (settings toggles use `cd-toggle-track` with the same pattern but live in another area).
+
+### ☐ UX-F-38 · Keep one alarm per day by default in the calendar file · *new in v2*
+- Severity: Medium
+- Lens: Interaction
+- Principle: Simplicity
+- Flow: Part F › 8.2 Calendar `.ics`, 10 Reminders · Register: I-08, I-23 (related)
+- Evidence: `icsText` adds a `VALARM` with `TRIGGER:-PT30M` to every stop that is not done (itin_tab_v6.js:1096), including meals and short free stops, so a 9-stop day produces 9 phone notifications. The alarm lead time cannot be changed, the sheet row says "Every stop with a 30 min reminder" (itin_tab_v6.js:1167), and the only other reminder path (`notification.js`) is not loaded (see UX-A-22). Floating times mean that a trip in another timezone fires by the phone's clock, not the trip's (I-23).
+- Why: `MI-50` (system triggers must be relevant, not frequent), `MI-20` (never ramp notifications), `SJ-12` (a good default beats a setting), `UXH-23` (basics simple, detail behind disclosure), `DET-71`.
+- Proposal: By default add alarms only to booked or fixed stops (30 min before) and to the first stop of each day (60 min before). Add one row "Reminders: Booked stops and first stop of the day / Every stop / None" in the Export sheet, remembered for the session. Say in the row subtitle that reminders are created by the calendar app, not Save2Go.
+- Acceptance: A 9-stop day with one booking exports 2 alarms by default; the "Every stop" choice restores the old behaviour; "None" exports no `VALARM`.
+- Effort: S
+- Skills: `MI-50`, `SJ-12`, `UXH-23`, `MI-20`
+- Heuristic: H8 Aesthetic and minimalist design · Nielsen severity 2 (everyone who exports, on trip days / notification fatigue, users switch them all off / persistent)
+- Edge cases: stops past midnight (I-09, DTSTART wrong date); skipped stops are excluded (exists); done stops get no alarm (exists); importing twice duplicates events because UID is stable but many calendars still add copies; iOS opens the file in a preview that offers "Add all" (unverified on device).
+- Microinteraction: Trigger → Export sheet row. Rules → choice changes alarm generation. Feedback → toast "Calendar file with 12 stops · 2 reminders". Loops & modes → remembered for the session.
+- Copy: "Every stop with a 30 min reminder" → "Reminders only for booked stops and the first stop of each day".
+- Measure: We believe fewer people turn off calendar notifications for the trip if alarms are limited. Signal: 5-user follow-up after a trip day, "did the reminders help or annoy?"; pass = at most 1 of 5 say annoyed.
+- Dev checklist: unit test `icsText` alarm count per mode; import the file into iOS Calendar and Google Calendar and count alerts; check the sheet text length at 360 px.
+- Not covered by: UX-F-12 (where Share sits), UX-F-26 (what the file contains), UX-A-22 (whether in-app reminders exist).
 
 ### What works in Part F (keep)
 - Trip status in the list (Happening now / Upcoming / Past, badge "Day 2 of 5", "Up next" line, progress bar plus "x of y done") puts the next action on the card without opening the trip (itin_tab_v6.js:324-345).
@@ -1947,66 +7621,106 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - `.ics` export with GEO, notes and 30-min alarms; print layout via the system print dialog.
 - Auto refresh is skipped while a sheet is open or a drag is active, so the screen does not change under a finger.
 
+### Part F scorecard (10 skills)
+
+Scores come from code reading plus the first-pass measurements; nothing was run on a device, so rows that need a phone are counted as failing and marked "unverified".
+
+| Skill | Score /10 | Failing diagnostic rows (short) | Top fix (item IDs) |
+|---|---|---|---|
+| Apple design (rating word) | Needs work | 44 pt targets (28 px check, 32 px star, 27 px Plan again); no focus trap or Esc on the drawer; Dynamic Type and Increase Contrast unsupported; grabber not wired; Back not wired | UX-F-04, UX-F-08, UX-F-33, UX-F-23 |
+| design-everyday-things | 6 | Gulf of evaluation (green "Saved" without confirmation; Recalculate result in a sheet); error recovery (5 s single Undo, banner ✕ reverts silently, delete not undoable). Pass: discoverability, mapping, constraints | UX-F-15, UX-F-03, UX-F-01, UX-F-27 |
+| microinteractions | 4 | Trigger state (check ring 2.25:1, grip); simple rules (✕ does two things); feedback matches significance (Recalculate); evolves over time (no first-run hints that fade, no remembered choices); learnable without help (grip, pin, "tap a selected day"). Pass: immediate feedback, minimal modes, discoverable primary triggers | UX-F-01, UX-F-02, UX-F-28, UX-F-09 |
+| ux-heuristics | 6 | Status (false Saved, borrowed weather); undo/back (Android Back, 5 s Undo); labels on icons (✕, grabber); "huh" moments (Recalculate vs Re-plan); no severity 4 issues, so the band stays at 6-8 | UX-F-33, UX-F-16, UX-F-15, UX-F-31 |
+| steve-jobs-design-review | 4 (3/7 rows) | Core value in ≤3 steps (new trip needs 7+); nothing removed this cycle (backlog is additive; cut list below); error/empty/edge states below hero quality (first-run card, empty form, offline create); cold run on device not done (unverified). Pass: One Thing (turn saved spots into a day plan); daily loop; working build exists | UX-F-28, UX-F-30, UX-F-14 |
+| lean-ux | 2.5 (process score) | Assumptions not declared, no experiment log, no research cadence, no instrumentation; the backlog now carries hypotheses and signals per item. Rows 2 and 6 partly met by this document | Add the local counters named in UX-F-03, UX-F-28, UX-F-34 as the first outcome metrics |
+| ios-hig-design | 4 | 44 pt targets; Dynamic Type (fixed px); VoiceOver (nested buttons, step not announced, reorder drag-only). Pass: Dark Mode, safe areas (unverified), native-like sheets; idiom points: tokens +1, FontAwesome icons 0, custom calendar and `time` inputs mixed 0 | UX-F-04, UX-F-19, UX-F-06, UX-F-10 |
+| refactoring-ui | 6 | Spacing off the 4/8/16/24 scale (13.5 px, 38 px, 28 px); contrast (done rows 2.15:1, sublines, leg text 12 px at text-3); white space in the stop row with up to 6 tag types. Pass: blur test, grayscale, labels vs values, text width, shadows | UX-F-05, UX-F-21, UX-F-01 |
+| top-design | 4 (adapted: 3/8 usable rows) | Source rows 1, 5, 7, 8 are [MKT] and excluded. Failing: custom easing (unverified), micro-details (focus rings, reduced motion on star/spin), "does every animation say why" (burst is decoration), designed loading state (preview spinner only). Pass: blur test, colours owned (violet), one signature moment (star FLIP) | UX-F-18, UX-F-22, UX-F-23 |
+| web-typography | 6 | Body/secondary sizes (11-12 px for legs, tags, time `small`); 200% zoom blocked by `user-scalable` (UX-0-03) and fixed px (UX-0-04). Pass: measure, line height, level contrast, real-size testing | UX-F-05, UX-F-21 |
+
+### Part F merge and duplicate notes
+
+- UX-F-04 is already absorbed by UX-0-05 (targets), UX-F-05 by UX-0-01 (contrast) and UX-F-01 by UX-0-04 (which is the text-size item; the real overlap for UX-F-01 is UX-0-07 undo and UX-0-12 copy, so ask the lead to re-check the "Fix with: UX-0-04" label). Keep the F items for the itinerary-specific evidence and acceptance tests; build once.
+- UX-F-03 and UX-F-17 are two halves of UX-0-07 (one Undo model). Keep F-03 (duration, target, stack) and F-17 (which actions are missing) separate in the backlog, but build behind one `mutate()` and snackbar change. UX-F-27 (delete with Undo) and UX-F-35 (remote overwrite) are consumers of the same stack.
+- UX-F-08, UX-F-23 and UX-F-33 all belong to the shared sheet helper of UX-0-06 and UX-0-08: grabber drag, Esc, focus, `aria-modal`, and (new) one history state per layer. Implement the history hook inside that helper, not per sheet.
+- UX-F-02 and UX-F-16 touch the same menu rows (Recalculate) and should ship together: rename first, then add the diff and the snackbar Undo. UX-F-11 and UX-F-29 (draft) share the form dirty-state code.
+- UX-F-12, UX-F-26 and UX-F-38 are three changes to the same Share/Export sheet: header Share button, per-row "what is included" subtitles with the booking-code switch, and the reminder row. Design the Export sheet once with all three rows.
+- UX-F-14 and UX-F-30 are the same screen (trips list first-run/offline states): build the state matrix (loading, offline, error, 0 spots, 0 trips, some trips) once, with copy for each (MI-27).
+- UX-F-22 (preview Cancel) and UX-F-33 (Back closes) interact: Back during planning acts as Cancel.
+- Overlaps with other areas: UX-F-14 and UX-F-15 with UX-A-04/05/06 (global sync dot, boot sync, logout warning): keep one sync vocabulary ("Saved on this device", "Sent", "Not synced yet"). UX-F-38 depends on UX-A-22 (notification.js is not loaded, so the `.ics` file is the only working reminder). UX-F-34 is the Itinerary half of the map spot-card action (Area B); UX-F-20 shares the global city filter with Areas B and C.
+- Cut list for the Jobs-style review (SJ-22, SJ-57), paired with the additions above: drop the "Works offline" pill unless UX-F-14 makes it true; drop the three feature pills on the first-run card (UX-F-30); drop "Print or save as PDF" and the duplicate "Add trip to calendar" row from the share sheet (UX-F-12); drop the visible "Keep this time" switch in the default state (UX-F-07); drop the `Tap a selected day to remove it` hint (UX-F-09).
+- Not recommended: a custom note-only stop (considered, rejected under SJ-22 because it needs a new data type and no existing feature to retire); revisit only if testers keep asking for flights and check-ins.
+
+
 ---
 
 ## Cross-reference: USER_FLOWS register → backlog items
 
-For each register ID that a UX item builds on. Fix them together. Register IDs not listed here are purely functional bugs, with no separate UI/UX item.
+For each register ID that a UX item builds on. Fix them together. Register IDs not listed here are purely functional bugs, with no separate UI/UX item. v2 items are included.
 
 | Register ID | Backlog items |
 |---|---|
 | A-01 | UX-A-22 |
-| A-02 | UX-A-03, UX-A-12 |
-| A-03 | UX-A-03 |
-| A-04 | UX-A-01, UX-A-02 |
-| A-05 | UX-A-04, UX-A-05, UX-A-15 |
-| A-06 | UX-A-04 |
+| A-02 | UX-A-03, UX-A-12, UX-A-36 |
+| A-03 | UX-0-21, UX-A-03, UX-A-35 |
+| A-04 | UX-A-01, UX-A-02, UX-A-27 |
+| A-05 | UX-A-04, UX-A-05, UX-A-15, UX-A-35 |
+| A-06 | UX-A-04, UX-A-26, UX-A-28 |
 | A-07 | UX-A-04 |
 | A-08 | UX-A-05 |
 | A-09 | UX-A-21 |
-| A-10 | UX-A-07, UX-A-21 |
-| A-11 | UX-A-07, UX-A-21 |
-| A-15 | UX-A-23 |
+| A-10 | UX-A-07, UX-A-21, UX-A-32 |
+| A-11 | UX-A-07, UX-A-21, UX-A-32 |
+| A-14 | UX-0-24 |
+| A-15 | UX-0-15, UX-A-23 |
+| A-16 | UX-0-15 |
+| A-17 | UX-A-28, UX-A-30 |
 | A-18 | UX-A-06 |
 | A-19 | UX-A-13 |
 | A-20 | UX-A-13 |
 | A-21 | UX-A-13 |
 | A-22 | UX-A-24 |
-| A-25 | UX-A-01, UX-A-02 |
+| A-24 | UX-A-33 |
+| A-25 | UX-0-21, UX-A-01, UX-A-02, UX-A-27 |
 | A-26 | UX-A-11, UX-A-18 |
-| A-27 | UX-A-08 |
-| A-29 | UX-A-15 |
+| A-27 | UX-A-08, UX-A-29, UX-A-34 |
+| A-29 | UX-A-15, UX-A-29 |
 | A-30 | UX-A-19 |
 | A-31 | UX-A-10, UX-A-11, UX-A-17, UX-A-18 |
 | A-32 | UX-A-20 |
-| A-33 | UX-A-12 |
+| A-33 | UX-A-12, UX-A-26, UX-A-31, UX-A-36 |
 | A-34 | UX-A-25 |
 | A-36 | UX-A-20 |
 | A-38 | UX-A-16 |
 | A-40 | UX-A-03 |
 | A-41 | UX-A-17 |
+| B-1 | UX-B-26 |
 | B-2 | UX-B-17, UX-D-10 |
-| B-3 | UX-B-09 |
+| B-3 | UX-B-09, UX-B-38 |
+| B-4 | UX-B-38 |
 | B-6 | UX-B-01, UX-B-25 |
-| B-8 | UX-B-10 |
+| B-8 | UX-B-10, UX-B-27 |
 | B-9 | UX-B-11 |
 | B-10 | UX-B-17 |
-| B-11 | UX-B-06, UX-B-07 |
+| B-11 | UX-B-06, UX-B-07, UX-B-30 |
 | B-12 | UX-B-06 |
 | B-13 | UX-B-10 |
 | B-15 | UX-B-12 |
-| B-16 | UX-B-13 |
+| B-16 | UX-B-13, UX-B-31 |
 | B-17 | UX-B-14 |
 | B-20 | UX-B-21 |
+| B-23 | UX-B-29 |
 | B-24 | UX-B-09 |
+| B-25 | UX-B-39 |
 | B-26 | UX-B-02 |
 | B-27 | UX-B-03 |
-| B-31 | UX-B-06 |
-| C-01 | UX-C-15 |
+| B-28 | UX-B-28 |
+| B-31 | UX-B-06, UX-B-31 |
+| C-01 | UX-C-15, UX-C-30 |
 | C-02 | UX-C-01 |
 | C-05 | UX-C-01 |
 | C-07 | UX-C-26 |
-| C-09 | UX-C-17 |
+| C-09 | UX-C-17, UX-C-32 |
 | C-10 | UX-C-06 |
 | C-11 | UX-C-23 |
 | C-12 | UX-C-03, UX-C-04, UX-C-05, UX-C-10, UX-C-12 |
@@ -2016,15 +7730,18 @@ For each register ID that a UX item builds on. Fix them together. Register IDs n
 | C-18 | UX-C-26 |
 | C-19 | UX-C-21 |
 | C-20 | UX-C-09, UX-C-20 |
-| C-21 | UX-C-13 |
+| C-21 | UX-A-37, UX-C-13 |
 | C-23 | UX-C-18 |
 | D-C1 | UX-D-15 |
-| D-C2 | UX-D-16 |
+| D-C2 | UX-D-16, UX-D-34 |
 | D-C3 | UX-D-16 |
-| D-C7 | UX-D-16 |
+| D-C6 | UX-D-26 |
+| D-C7 | UX-D-16, UX-D-27, UX-D-36 |
 | D-C8 | UX-D-15 |
 | D-C9 | UX-D-13, UX-D-17 |
 | D-H1 | UX-D-22 |
+| D-H2 | UX-D-35 |
+| D-H3 | UX-D-35 |
 | D-I1 | UX-D-23 |
 | D-O1 | UX-D-10 |
 | D-O2 | UX-D-08 |
@@ -2033,38 +7750,43 @@ For each register ID that a UX item builds on. Fix them together. Register IDs n
 | D-O5 | UX-D-09 |
 | D-O6 | UX-D-07, UX-D-08 |
 | D-P1 | UX-D-20 |
+| D-P2 | UX-D-25, UX-D-31 |
+| D-P5 | UX-D-32, UX-D-34 |
 | D-P6 | UX-D-23 |
 | D-P7 | UX-D-18 |
-| D-P8 | UX-D-21 |
-| D-P9 | UX-D-01, UX-D-20 |
+| D-P8 | UX-D-21, UX-D-32 |
+| D-P9 | UX-D-01, UX-D-20, UX-D-25 |
 | D-P10 | UX-D-20 |
-| D-S1 | UX-D-02 |
+| D-P11 | UX-D-31 |
+| D-S1 | UX-D-02, UX-D-38 |
 | D-S2 | UX-D-23 |
-| D-S3 | UX-D-23 |
+| D-S3 | UX-D-23, UX-D-38 |
 | D-S4 | UX-D-05 |
 | D-S5 | UX-D-23 |
+| D-S6 | UX-D-34 |
 | D-S7 | UX-D-23 |
-| D-S9 | UX-D-05 |
+| D-S8 | UX-D-37 |
+| D-S9 | UX-D-05, UX-D-34 |
 | D-W1 | UX-D-03 |
 | D-W2 | UX-D-05 |
 | D-W3 | UX-D-12 |
 | D-W4 | UX-D-04 |
-| D-W8 | UX-D-24 |
+| D-W8 | UX-D-24, UX-D-34 |
 | D-W9 | UX-D-13 |
 | E-1 | UX-E-08 |
-| E-2 | UX-E-01 |
+| E-2 | UX-E-01, UX-E-31 |
 | E-3 | UX-E-02 |
 | E-4 | UX-E-05, UX-E-17 |
-| E-5 | UX-E-05 |
+| E-5 | UX-E-05, UX-E-29, UX-E-34 |
 | E-6 | UX-E-03 |
 | E-7 | UX-E-26 |
-| E-8 | UX-E-16 |
+| E-8 | UX-E-16, UX-E-30 |
 | E-9 | UX-E-16 |
 | E-10 | UX-E-01 |
 | E-11 | UX-E-09 |
 | E-12 | UX-E-01 |
 | E-14 | UX-E-15 |
-| E-15 | UX-E-25 |
+| E-15 | UX-0-15, UX-E-25 |
 | E-16 | UX-E-04, UX-E-06, UX-E-07 |
 | E-17 | UX-E-08 |
 | E-20 | UX-E-19 |
@@ -2077,20 +7799,62 @@ For each register ID that a UX item builds on. Fix them together. Register IDs n
 | I-03 | UX-F-02 |
 | I-04 | UX-F-01 |
 | I-05 | UX-F-01 |
-| I-07 | UX-F-14 |
-| I-12 | UX-F-03 |
+| I-06 | UX-F-27, UX-F-35 |
+| I-07 | UX-F-14, UX-F-30 |
+| I-08 | UX-F-38 |
+| I-12 | UX-F-03, UX-F-27 |
 | I-13 | UX-F-15 |
+| I-14 | UX-F-31 |
 | I-16 | UX-F-02 |
+| I-17 | UX-F-31 |
 | I-21 | UX-F-03, UX-F-17 |
 | I-22 | UX-F-24 |
-| I-27 | UX-F-01, UX-F-06, UX-F-07, UX-F-10, UX-F-23 |
+| I-23 | UX-F-38 |
+| I-27 | UX-F-01, UX-F-06, UX-F-07, UX-F-10, UX-F-23, UX-F-37 |
+| I-28 | UX-F-33 |
 | I-29 | UX-F-09 |
+| I-31 | UX-F-32 |
 | I-34 | UX-F-13, UX-F-24 |
+| I-35 | UX-F-34 |
 | I-37 | UX-F-20 |
+| I-38 | UX-F-35 |
+| I-39 | UX-F-31 |
 
 ---
 
-## Flows-doc discrepancies found during this review
+## Skill index: which items use which skill
+
+Use this when you pick up a skill for a piece of work. It lists the backlog items where the skill is cited, and the skill's most-cited rules in this backlog (rule text condensed from the digest; full rule and source in `ux-skills/digests/`).
+
+| Skill | Items citing it | Most-cited rules in this backlog |
+|---|---|---|
+| Apple design (HIG) | 153 |Cited as `page.md › Heading`; method in `Apple_SKILL.md` |
+| design-everyday-things | 220 |`DET-43` A disabled control must always explain why (tooltip or inline helper text). (39×)<br>`DET-81` Explain behaviour, not mechanism ("stored safely" not "uploaded to S3"). Same action alway… (39×)<br>`DET-62` Error message = what happened, why (optional), how to fix, alternative action; do not blam… (35×)<br>`DET-77` Version/timestamp rules and information that may be outdated, so users don't act on stale… (32×) |
+| ios-hig-design | 129 |`IOS-66` Every interactive element needs a label (noun), state as value, and hint (action phrase). (25×)<br>`IOS-06` Minimum touch target and list row height is 44 x 44pt ("non-negotiable"). (17×)<br>`IOS-07` Fix small hit areas with min-width/min-height 44 rather than enlarging the glyph. (17×)<br>`IOS-52` Minimum text size 11pt, only for captions/secondary; tab labels 10pt exception. (16×) |
+| lean-ux | 36 |`LUX-70` Never use Lean UX to skip accessibility, security or compliance; these are non-negotiable,… (16×)<br>`LUX-43` Style guide is living and code is source of truth; joint designer/developer ownership; add… (12×)<br>`LUX-55` Establish a baseline before any experiment; no baseline = cannot tell improvement. (6×)<br>`LUX-72` Smallest intervention first: a weekly summary email (2 hours) beat a 6-week feature; probl… (4×) |
+| microinteractions | 204 |`MI-42` Offline: queue the action and say "Will send when online"; slow connection: show progress… (26×)<br>`MI-85` Toast types: success 5s; info 5s; warning 8s; error persists with Retry/Dismiss; Undo 8s w… (21×)<br>`MI-81` Toggle: animate immediately; thumb and track 150-200ms ease-in-out; role="switch" with ari… (21×)<br>`MI-87` Toast accessibility: role="status" aria-live polite (info/success); role="alert" assertive… (20×) |
+| refactoring-ui | 128 |`RUI-81` Icon-only buttons need aria-label; decorative SVG aria-hidden; use real button not div rol… (19×)<br>`RUI-65` Respect prefers-reduced-motion (animation/transition ~0.01ms); don't convey info by animat… (18×)<br>`RUI-79` Modal: trap focus, focus first element on open, Escape closes, return focus to trigger. (17×)<br>`RUI-49` Truncate nav items, fixed-width table cells, card titles (reveal on hover); never body tex… (15×) |
+| steve-jobs-design-review | 138 |`SJ-46` Status honesty: when degraded, say so in-product before users discover it. (25×)<br>`SJ-45` Failure must never lose user work; autosave, drafts and retry queues are the floor, not fe… (23×)<br>`SJ-51` Read every string aloud; error messages should sound human and specific. (22×)<br>`SJ-10` Deletion pass: if removing an element breaks nothing, cut it; if only a 2% edge case, cons… (19×) |
+| top-design | 51 |`TD-35` Honour `prefers-reduced-motion`: set animation/transition durations to ~0.01ms, iteration… (9×)<br>`TD-36` In JS, check `matchMedia('(prefers-reduced-motion: reduce)')` and skip or simplify animati… (8×)<br>`TD-16` Use `font-variant-numeric: tabular-nums` for numbers that must align. (7×)<br>`TD-62` Use token systems: spacing scale 0.25/0.5/0.75/1/1.5/2/3/4/6/8rem and a named font-size sc… (6×) |
+| ux-heuristics | 228 |`UXH-20` Keep internal and external (platform) consistency; one term per concept ("Projects" everyw… (53×)<br>`UXH-75` Status messages use aria-live regions; custom controls have roles; states (expanded, selec… (32×)<br>`UXH-67` Text contrast: 4.5:1 normal, 3:1 large (18pt+) and UI components (WCAG 1.4.3, 1.4.11). (29×)<br>`UXH-69` Do not convey meaning by color alone; add icon or text. (26×) |
+| web-typography | 46 |`WT-46` Use tabular (equal-width) figures for tables and aligned numbers; lining for headlines/tab… (21×)<br>`WT-18` Body size minimum 16px; err toward 18px for reading-heavy screens; phones are held farther… (9×)<br>`WT-37` Body text too small: raise to 18px, test at real distance. (8×)<br>`WT-41` Page must work at 200% zoom: fix overflow and truncation. (7×) |
+
+Full per-skill item lists:
+
+- **Apple design (HIG)** (153): UX-0-01, UX-0-02, UX-0-03, UX-0-04, UX-0-05, UX-0-06, UX-0-07, UX-0-08, UX-0-09, UX-0-10, UX-0-11, UX-0-12, UX-A-01, UX-A-02, UX-A-03, UX-A-04, UX-A-05, UX-A-06, UX-A-07, UX-A-08, UX-A-09, UX-A-10, UX-A-11, UX-A-12, UX-A-13, UX-A-15, UX-A-16, UX-A-17, UX-A-18, UX-A-19, UX-A-20, UX-A-21, UX-A-22, UX-A-24, UX-B-01, UX-B-02, UX-B-03, UX-B-04, UX-B-06, UX-B-07, UX-B-08, UX-B-09, UX-B-10, UX-B-11, UX-B-12, UX-B-16, UX-B-17, UX-B-18, UX-B-19, UX-B-20, UX-B-22, UX-B-23, UX-B-27, UX-B-34, UX-C-01, UX-C-02, UX-C-03, UX-C-05, UX-C-06, UX-C-07, UX-C-08, UX-C-09, UX-C-10, UX-C-11, UX-C-12, UX-C-13, UX-C-14, UX-C-15, UX-C-16, UX-C-17, UX-C-18, UX-C-19, UX-C-20, UX-C-21, UX-C-22, UX-C-23, UX-C-26, UX-C-27, UX-C-30, UX-C-31, UX-C-35, UX-D-01, UX-D-02, UX-D-03, UX-D-04, UX-D-05, UX-D-06, UX-D-07, UX-D-08, UX-D-09, UX-D-10, UX-D-11, UX-D-12, UX-D-13, UX-D-14, UX-D-16, UX-D-17, UX-D-18, UX-D-19, UX-D-20, UX-D-22, UX-D-23, UX-D-24, UX-E-01, UX-E-02, UX-E-03, UX-E-04, UX-E-05, UX-E-06, UX-E-07, UX-E-08, UX-E-09, UX-E-10, UX-E-11, UX-E-12, UX-E-13, UX-E-14, UX-E-15, UX-E-16, UX-E-17, UX-E-18, UX-E-20, UX-E-22, UX-E-23, UX-E-24, UX-E-25, UX-E-26, UX-E-27, UX-E-28, UX-F-01, UX-F-02, UX-F-03, UX-F-04, UX-F-05, UX-F-06, UX-F-07, UX-F-08, UX-F-09, UX-F-10, UX-F-11, UX-F-12, UX-F-13, UX-F-14, UX-F-15, UX-F-16, UX-F-17, UX-F-18, UX-F-19, UX-F-20, UX-F-22, UX-F-23, UX-F-24, UX-F-26
+- **design-everyday-things** (220): UX-0-01, UX-0-02, UX-0-05, UX-0-06, UX-0-07, UX-0-09, UX-0-12, UX-0-15, UX-0-16, UX-0-17, UX-0-18, UX-0-20, UX-0-24, UX-0-25, UX-A-01, UX-A-03, UX-A-04, UX-A-05, UX-A-06, UX-A-08, UX-A-10, UX-A-12, UX-A-13, UX-A-14, UX-A-15, UX-A-16, UX-A-18, UX-A-19, UX-A-20, UX-A-21, UX-A-23, UX-A-24, UX-A-25, UX-A-26, UX-A-27, UX-A-28, UX-A-29, UX-A-30, UX-A-33, UX-A-34, UX-A-35, UX-A-36, UX-A-37, UX-B-01, UX-B-02, UX-B-03, UX-B-04, UX-B-05, UX-B-06, UX-B-07, UX-B-08, UX-B-09, UX-B-10, UX-B-11, UX-B-12, UX-B-13, UX-B-14, UX-B-15, UX-B-16, UX-B-17, UX-B-18, UX-B-19, UX-B-20, UX-B-21, UX-B-22, UX-B-23, UX-B-24, UX-B-25, UX-B-26, UX-B-27, UX-B-28, UX-B-29, UX-B-30, UX-B-31, UX-B-32, UX-B-33, UX-B-34, UX-B-37, UX-B-38, UX-B-39, UX-C-01, UX-C-02, UX-C-03, UX-C-04, UX-C-05, UX-C-06, UX-C-07, UX-C-08, UX-C-09, UX-C-10, UX-C-11, UX-C-12, UX-C-13, UX-C-15, UX-C-16, UX-C-17, UX-C-18, UX-C-19, UX-C-20, UX-C-21, UX-C-22, UX-C-23, UX-C-26, UX-C-27, UX-C-28, UX-C-29, UX-C-30, UX-C-31, UX-C-32, UX-C-33, UX-C-34, UX-C-35, UX-C-36, UX-C-37, UX-D-01, UX-D-02, UX-D-03, UX-D-04, UX-D-05, UX-D-07, UX-D-08, UX-D-09, UX-D-10, UX-D-11, UX-D-12, UX-D-13, UX-D-14, UX-D-15, UX-D-16, UX-D-17, UX-D-18, UX-D-19, UX-D-20, UX-D-21, UX-D-22, UX-D-23, UX-D-24, UX-D-25, UX-D-26, UX-D-27, UX-D-28, UX-D-30, UX-D-31, UX-D-32, UX-D-34, UX-D-35, UX-D-36, UX-D-37, UX-D-38, UX-E-01, UX-E-02, UX-E-03, UX-E-04, UX-E-05, UX-E-06, UX-E-07, UX-E-08, UX-E-09, UX-E-10, UX-E-11, UX-E-12, UX-E-13, UX-E-15, UX-E-16, UX-E-17, UX-E-18, UX-E-19, UX-E-20, UX-E-21, UX-E-22, UX-E-23, UX-E-24, UX-E-25, UX-E-26, UX-E-27, UX-E-28, UX-E-29, UX-E-30, UX-E-31, UX-E-33, UX-E-34, UX-E-35, UX-E-38, UX-E-39, UX-F-01, UX-F-02, UX-F-03, UX-F-04, UX-F-06, UX-F-07, UX-F-08, UX-F-09, UX-F-10, UX-F-11, UX-F-12, UX-F-13, UX-F-14, UX-F-15, UX-F-16, UX-F-17, UX-F-18, UX-F-19, UX-F-20, UX-F-21, UX-F-22, UX-F-24, UX-F-25, UX-F-26, UX-F-27, UX-F-28, UX-F-29, UX-F-30, UX-F-31, UX-F-32, UX-F-33, UX-F-34, UX-F-35, UX-F-36, UX-F-37, UX-F-38
+- **ios-hig-design** (129): UX-0-01, UX-0-02, UX-0-03, UX-0-04, UX-0-05, UX-0-06, UX-0-08, UX-0-10, UX-0-11, UX-0-13, UX-0-19, UX-0-20, UX-0-22, UX-0-23, UX-A-01, UX-A-02, UX-A-04, UX-A-06, UX-A-07, UX-A-08, UX-A-09, UX-A-10, UX-A-11, UX-A-12, UX-A-13, UX-A-14, UX-A-16, UX-A-17, UX-A-18, UX-A-19, UX-A-22, UX-A-23, UX-A-24, UX-A-27, UX-A-31, UX-A-36, UX-A-37, UX-B-02, UX-B-03, UX-B-04, UX-B-05, UX-B-07, UX-B-08, UX-B-09, UX-B-10, UX-B-14, UX-B-15, UX-B-16, UX-B-17, UX-B-18, UX-B-19, UX-B-21, UX-B-22, UX-B-23, UX-B-24, UX-B-25, UX-B-26, UX-B-35, UX-B-36, UX-B-38, UX-C-01, UX-C-03, UX-C-04, UX-C-05, UX-C-08, UX-C-11, UX-C-12, UX-C-13, UX-C-16, UX-C-18, UX-C-21, UX-C-22, UX-C-23, UX-C-24, UX-C-26, UX-C-31, UX-C-33, UX-D-01, UX-D-03, UX-D-04, UX-D-06, UX-D-07, UX-D-09, UX-D-10, UX-D-13, UX-D-14, UX-D-16, UX-D-17, UX-D-20, UX-D-21, UX-D-24, UX-D-25, UX-D-33, UX-E-03, UX-E-06, UX-E-07, UX-E-09, UX-E-10, UX-E-11, UX-E-12, UX-E-13, UX-E-14, UX-E-15, UX-E-20, UX-E-22, UX-E-25, UX-E-27, UX-E-29, UX-E-31, UX-E-33, UX-E-34, UX-E-36, UX-E-39, UX-F-03, UX-F-04, UX-F-05, UX-F-07, UX-F-08, UX-F-10, UX-F-11, UX-F-12, UX-F-13, UX-F-18, UX-F-19, UX-F-23, UX-F-26, UX-F-27, UX-F-33, UX-F-37
+- **lean-ux** (36): UX-0-02, UX-0-12, UX-0-13, UX-0-15, UX-0-19, UX-0-26, UX-A-07, UX-A-08, UX-A-11, UX-A-20, UX-A-22, UX-A-25, UX-A-29, UX-A-34, UX-A-37, UX-B-03, UX-C-02, UX-C-06, UX-C-10, UX-C-13, UX-C-17, UX-C-30, UX-C-31, UX-D-01, UX-D-02, UX-D-07, UX-D-08, UX-D-09, UX-D-13, UX-D-15, UX-D-19, UX-D-33, UX-F-05, UX-F-10, UX-F-18, UX-F-28
+- **microinteractions** (204): UX-0-02, UX-0-03, UX-0-05, UX-0-06, UX-0-07, UX-0-08, UX-0-09, UX-0-10, UX-0-12, UX-0-13, UX-0-15, UX-0-16, UX-0-17, UX-0-19, UX-0-21, UX-0-22, UX-0-24, UX-0-25, UX-0-26, UX-A-01, UX-A-02, UX-A-03, UX-A-04, UX-A-05, UX-A-07, UX-A-08, UX-A-10, UX-A-11, UX-A-12, UX-A-13, UX-A-14, UX-A-15, UX-A-16, UX-A-17, UX-A-18, UX-A-19, UX-A-20, UX-A-21, UX-A-22, UX-A-23, UX-A-24, UX-A-25, UX-A-26, UX-A-27, UX-A-28, UX-A-29, UX-A-30, UX-A-31, UX-A-32, UX-A-33, UX-A-34, UX-A-35, UX-A-36, UX-B-01, UX-B-02, UX-B-03, UX-B-04, UX-B-05, UX-B-06, UX-B-07, UX-B-08, UX-B-09, UX-B-10, UX-B-11, UX-B-12, UX-B-13, UX-B-14, UX-B-15, UX-B-16, UX-B-17, UX-B-19, UX-B-21, UX-B-22, UX-B-23, UX-B-25, UX-B-26, UX-B-27, UX-B-28, UX-B-29, UX-B-31, UX-B-32, UX-B-33, UX-B-36, UX-B-38, UX-B-39, UX-C-01, UX-C-02, UX-C-03, UX-C-04, UX-C-05, UX-C-06, UX-C-07, UX-C-08, UX-C-09, UX-C-10, UX-C-11, UX-C-12, UX-C-13, UX-C-15, UX-C-16, UX-C-17, UX-C-18, UX-C-19, UX-C-20, UX-C-21, UX-C-22, UX-C-23, UX-C-26, UX-C-28, UX-C-29, UX-C-30, UX-C-31, UX-C-32, UX-C-33, UX-C-35, UX-C-36, UX-D-02, UX-D-03, UX-D-04, UX-D-05, UX-D-06, UX-D-07, UX-D-08, UX-D-09, UX-D-10, UX-D-11, UX-D-13, UX-D-14, UX-D-15, UX-D-16, UX-D-18, UX-D-20, UX-D-21, UX-D-22, UX-D-23, UX-D-24, UX-D-29, UX-D-32, UX-D-33, UX-D-34, UX-D-36, UX-D-38, UX-E-01, UX-E-02, UX-E-03, UX-E-04, UX-E-05, UX-E-06, UX-E-07, UX-E-08, UX-E-09, UX-E-11, UX-E-12, UX-E-14, UX-E-15, UX-E-16, UX-E-17, UX-E-18, UX-E-19, UX-E-21, UX-E-23, UX-E-24, UX-E-25, UX-E-26, UX-E-28, UX-E-29, UX-E-30, UX-E-31, UX-E-33, UX-E-36, UX-E-37, UX-E-38, UX-E-39, UX-F-01, UX-F-02, UX-F-03, UX-F-04, UX-F-06, UX-F-07, UX-F-08, UX-F-09, UX-F-10, UX-F-11, UX-F-12, UX-F-14, UX-F-15, UX-F-16, UX-F-17, UX-F-18, UX-F-20, UX-F-21, UX-F-22, UX-F-23, UX-F-24, UX-F-25, UX-F-28, UX-F-29, UX-F-30, UX-F-31, UX-F-34, UX-F-35, UX-F-36, UX-F-37, UX-F-38
+- **refactoring-ui** (128): UX-0-01, UX-0-02, UX-0-04, UX-0-05, UX-0-06, UX-0-08, UX-0-09, UX-0-10, UX-0-11, UX-0-12, UX-0-13, UX-0-14, UX-0-15, UX-0-25, UX-A-07, UX-A-08, UX-A-10, UX-A-11, UX-A-15, UX-A-16, UX-A-17, UX-A-18, UX-A-19, UX-A-20, UX-A-23, UX-A-24, UX-A-33, UX-B-01, UX-B-02, UX-B-03, UX-B-04, UX-B-06, UX-B-07, UX-B-09, UX-B-10, UX-B-11, UX-B-13, UX-B-14, UX-B-15, UX-B-17, UX-B-18, UX-B-19, UX-B-20, UX-B-21, UX-B-22, UX-B-24, UX-B-27, UX-B-32, UX-B-33, UX-B-34, UX-B-39, UX-C-02, UX-C-03, UX-C-04, UX-C-08, UX-C-09, UX-C-10, UX-C-12, UX-C-14, UX-C-15, UX-C-16, UX-C-20, UX-C-23, UX-C-24, UX-C-30, UX-C-35, UX-D-01, UX-D-04, UX-D-06, UX-D-07, UX-D-09, UX-D-13, UX-D-14, UX-D-15, UX-D-17, UX-D-18, UX-D-20, UX-D-22, UX-D-23, UX-D-24, UX-D-25, UX-D-28, UX-D-29, UX-D-30, UX-D-36, UX-E-02, UX-E-03, UX-E-04, UX-E-05, UX-E-06, UX-E-07, UX-E-10, UX-E-11, UX-E-12, UX-E-13, UX-E-14, UX-E-15, UX-E-17, UX-E-18, UX-E-20, UX-E-21, UX-E-22, UX-E-23, UX-E-24, UX-E-25, UX-E-27, UX-E-28, UX-E-32, UX-E-35, UX-E-36, UX-E-37, UX-F-01, UX-F-03, UX-F-04, UX-F-05, UX-F-06, UX-F-07, UX-F-08, UX-F-10, UX-F-15, UX-F-18, UX-F-19, UX-F-20, UX-F-21, UX-F-22, UX-F-23, UX-F-30, UX-F-37
+- **steve-jobs-design-review** (138): UX-0-07, UX-0-12, UX-0-16, UX-0-17, UX-0-18, UX-0-19, UX-0-20, UX-0-21, UX-0-22, UX-0-24, UX-0-26, UX-A-02, UX-A-03, UX-A-06, UX-A-07, UX-A-09, UX-A-11, UX-A-12, UX-A-13, UX-A-14, UX-A-18, UX-A-21, UX-A-22, UX-A-23, UX-A-24, UX-A-25, UX-A-26, UX-A-28, UX-A-29, UX-A-30, UX-A-31, UX-A-32, UX-A-33, UX-A-35, UX-A-36, UX-A-37, UX-B-04, UX-B-05, UX-B-07, UX-B-11, UX-B-12, UX-B-13, UX-B-17, UX-B-20, UX-B-21, UX-B-23, UX-B-29, UX-B-30, UX-B-31, UX-B-32, UX-B-36, UX-B-39, UX-C-06, UX-C-08, UX-C-13, UX-C-14, UX-C-15, UX-C-17, UX-C-18, UX-C-20, UX-C-25, UX-C-27, UX-C-28, UX-C-30, UX-C-31, UX-C-32, UX-C-34, UX-C-36, UX-C-37, UX-D-02, UX-D-03, UX-D-05, UX-D-06, UX-D-07, UX-D-08, UX-D-10, UX-D-11, UX-D-15, UX-D-16, UX-D-17, UX-D-18, UX-D-19, UX-D-21, UX-D-23, UX-D-26, UX-D-29, UX-D-30, UX-D-33, UX-D-37, UX-D-38, UX-E-01, UX-E-02, UX-E-03, UX-E-04, UX-E-08, UX-E-16, UX-E-17, UX-E-19, UX-E-20, UX-E-22, UX-E-25, UX-E-26, UX-E-28, UX-E-29, UX-E-31, UX-E-32, UX-E-33, UX-E-34, UX-E-35, UX-E-38, UX-E-39, UX-F-01, UX-F-02, UX-F-04, UX-F-06, UX-F-07, UX-F-09, UX-F-12, UX-F-13, UX-F-14, UX-F-15, UX-F-16, UX-F-17, UX-F-20, UX-F-21, UX-F-22, UX-F-24, UX-F-25, UX-F-27, UX-F-28, UX-F-29, UX-F-30, UX-F-31, UX-F-32, UX-F-34, UX-F-35, UX-F-36, UX-F-38
+- **top-design** (51): UX-0-02, UX-0-04, UX-0-09, UX-0-10, UX-0-11, UX-0-13, UX-0-14, UX-0-21, UX-0-23, UX-A-03, UX-A-04, UX-A-09, UX-A-14, UX-A-15, UX-A-20, UX-A-22, UX-A-24, UX-A-25, UX-A-31, UX-A-34, UX-B-01, UX-B-02, UX-B-16, UX-B-21, UX-B-22, UX-B-24, UX-B-34, UX-B-35, UX-C-02, UX-C-14, UX-C-15, UX-C-20, UX-C-24, UX-C-25, UX-C-33, UX-C-36, UX-D-01, UX-D-02, UX-D-06, UX-D-12, UX-D-16, UX-D-22, UX-D-24, UX-E-11, UX-E-12, UX-E-23, UX-E-24, UX-E-36, UX-E-37, UX-F-08, UX-F-18
+- **ux-heuristics** (228): UX-0-01, UX-0-02, UX-0-03, UX-0-04, UX-0-05, UX-0-06, UX-0-07, UX-0-08, UX-0-09, UX-0-11, UX-0-12, UX-0-15, UX-0-16, UX-0-17, UX-0-18, UX-0-19, UX-0-20, UX-0-21, UX-0-22, UX-0-23, UX-0-24, UX-0-25, UX-0-26, UX-A-01, UX-A-02, UX-A-03, UX-A-04, UX-A-05, UX-A-06, UX-A-07, UX-A-08, UX-A-09, UX-A-10, UX-A-11, UX-A-12, UX-A-13, UX-A-14, UX-A-15, UX-A-16, UX-A-17, UX-A-19, UX-A-21, UX-A-22, UX-A-23, UX-A-24, UX-A-26, UX-A-27, UX-A-30, UX-A-32, UX-A-33, UX-A-35, UX-A-37, UX-B-01, UX-B-02, UX-B-03, UX-B-04, UX-B-05, UX-B-06, UX-B-07, UX-B-08, UX-B-09, UX-B-10, UX-B-11, UX-B-12, UX-B-13, UX-B-14, UX-B-15, UX-B-16, UX-B-17, UX-B-18, UX-B-19, UX-B-20, UX-B-21, UX-B-25, UX-B-26, UX-B-27, UX-B-28, UX-B-29, UX-B-30, UX-B-31, UX-B-32, UX-B-33, UX-B-34, UX-B-36, UX-B-37, UX-C-01, UX-C-02, UX-C-03, UX-C-04, UX-C-05, UX-C-06, UX-C-07, UX-C-08, UX-C-09, UX-C-10, UX-C-11, UX-C-12, UX-C-13, UX-C-14, UX-C-15, UX-C-16, UX-C-17, UX-C-18, UX-C-19, UX-C-20, UX-C-21, UX-C-22, UX-C-24, UX-C-25, UX-C-26, UX-C-27, UX-C-28, UX-C-29, UX-C-30, UX-C-31, UX-C-32, UX-C-34, UX-C-35, UX-C-36, UX-C-37, UX-D-01, UX-D-02, UX-D-03, UX-D-04, UX-D-05, UX-D-06, UX-D-07, UX-D-08, UX-D-09, UX-D-10, UX-D-11, UX-D-12, UX-D-13, UX-D-14, UX-D-15, UX-D-16, UX-D-17, UX-D-18, UX-D-19, UX-D-20, UX-D-21, UX-D-22, UX-D-23, UX-D-24, UX-D-25, UX-D-26, UX-D-27, UX-D-28, UX-D-29, UX-D-30, UX-D-31, UX-D-32, UX-D-33, UX-D-34, UX-D-35, UX-D-36, UX-D-37, UX-D-38, UX-E-01, UX-E-02, UX-E-03, UX-E-04, UX-E-05, UX-E-06, UX-E-07, UX-E-08, UX-E-09, UX-E-10, UX-E-11, UX-E-12, UX-E-13, UX-E-14, UX-E-15, UX-E-16, UX-E-17, UX-E-18, UX-E-19, UX-E-20, UX-E-21, UX-E-22, UX-E-23, UX-E-24, UX-E-25, UX-E-26, UX-E-27, UX-E-28, UX-E-30, UX-E-31, UX-E-32, UX-E-33, UX-E-34, UX-E-35, UX-E-36, UX-E-38, UX-F-01, UX-F-02, UX-F-03, UX-F-04, UX-F-05, UX-F-06, UX-F-07, UX-F-09, UX-F-10, UX-F-11, UX-F-12, UX-F-13, UX-F-14, UX-F-15, UX-F-16, UX-F-17, UX-F-19, UX-F-20, UX-F-21, UX-F-22, UX-F-23, UX-F-24, UX-F-25, UX-F-26, UX-F-27, UX-F-29, UX-F-30, UX-F-31, UX-F-32, UX-F-33, UX-F-34, UX-F-36, UX-F-37, UX-F-38
+- **web-typography** (46): UX-0-01, UX-0-03, UX-0-04, UX-0-13, UX-0-14, UX-0-18, UX-0-20, UX-0-21, UX-0-23, UX-A-19, UX-B-13, UX-B-15, UX-B-16, UX-B-19, UX-B-33, UX-B-34, UX-B-37, UX-C-09, UX-C-19, UX-C-24, UX-C-33, UX-D-01, UX-D-05, UX-D-07, UX-D-12, UX-D-15, UX-D-16, UX-D-17, UX-D-19, UX-D-24, UX-D-26, UX-D-27, UX-D-28, UX-D-31, UX-D-36, UX-E-06, UX-E-13, UX-E-14, UX-E-20, UX-E-21, UX-E-22, UX-E-24, UX-E-32, UX-F-01, UX-F-05, UX-F-32
+
+---
+
+## Flows-doc discrepancies found in v1
 
 These are places where `USER_FLOWS.md` and the current code disagree. Correct the flows doc, and fix the code too where the doc describes the intended behaviour.
 
@@ -2127,7 +7891,32 @@ These are places where `USER_FLOWS.md` and the current code disagree. Correct th
 
 ---
 
+## Corrections found during the skill review (v2)
+
+These change facts stated in v1 or in `USER_FLOWS.md`. Each was re-checked in the code by the lead.
+
+| # | What v1 or the flows doc said | What the code shows | Effect |
+|---|---|---|---|
+| 1 | Bottom-tab labels measured at 3.87:1 (`ux_measurements.md`, UX-0-01) | Inactive tabs carry Tailwind `opacity-50` as well as `text-slate-500` (index.html:1114, 1117). V6 resets opacity only on the active tab (style.css:1903). The effective colour is about `#3a4456` on `#0f1420`, roughly **1.9:1** (computed). The v1 scan counted text alpha but not element opacity. | UX-A-10 raised to High. Remove `opacity-50` and colour inactive tabs with `--v6-text-2`. |
+| 2 | UX-C-23: the snackbar action is "dark-violet on light grey" (implying low contrast) | `.v6-snack-btn` `#534ab7` on `#e6e9ef` is **5.70:1** (style.css:2600), which passes. | UX-C-23 is about position and duration only. |
+| 3 | UX-0-01: `--v6-text-3 #8c95a8` fixes tertiary text | It does on the sheet, surface and app background, but on the current chip fill `#283044` it is **4.37:1**, which fails. | The token proposal moves chips to surface 3 (`#232b3f`, 4.69:1) or uses `--v6-text-2`. |
+| 4 | UX-A-24: the bottom tab bar is lost in trip focus | The tab bar stays visible in trip focus. What is lost is the avatar hub, sync state and search. | UX-A-24 premise corrected in its skill review. |
+| 5 | UX-0-12: "update `Save2Go_UI_Strings.xlsx` first" | No code reads the workbook, so it drifts from the app. | UX-0-12 skill review: generate strings from it, or replace it with a lint check. |
+| 6 | (not in v1) | Planner day cards print only the first word of the quality label, so "Very Poor" shows as "Very" (`aap.js:4397`, `qual.label.split(' ')[0]`). | Covered by UX-D-25. |
+| 7 | (not in v1) | `env(safe-area-inset-*)` is used 9 times in `style.css`, but the viewport meta has no `viewport-fit=cover` (index.html:5), so iOS returns 0 for every inset. | UX-B-35, Viewport work package. |
+| 8 | (not in v1) | The spots-in-view sheet title counts all spots but lists at most 150. | UX-B-28. |
+| 9 | (not in v1) | Saving an 11th stargazing place silently drops the oldest. | UX-D-32. |
+| 10 | (not in v1) | The Apps Script backend can only append a spot or change its status and priority (`google_sheet_appscript.gs.txt:575-604`). There is no edit or delete action. | UX-E-28 (High). Prerequisite for UX-E-03 and UX-E-30. |
+| 11 | (not in v1) | No `pushState` or `popstate` anywhere in the code, so Android Back leaves the app from any sheet. | UX-F-33, UX-A-17 raised to High. |
+| 12 | (not in v1) | The app font comes only from the Tailwind CDN script's preflight, and no `font-family` is declared for the body in `style.css`. If the CDN fails, text renders in the browser's default serif. | UX-0-14. |
+| 13 | v1 UX-F-01 lists "Fix with: UX-0-04" | This is intentional: the banner copy is 10 px. The banner's Undo and copy problems also belong to UX-0-07 and UX-0-12. | No change. |
+
+
+---
+
 ## Review and verification log
+
+### v1 (Apple skill, 12 Dec 2026)
 
 | Check | Result |
 |---|---|
@@ -2137,8 +7926,24 @@ These are places where `USER_FLOWS.md` and the current code disagree. Correct th
 | Measurements | Contrast and target sizes come from a live scan at 390 px. Proposed token colours were computed, not estimated: `#8c95a8` gives 5.67:1 on the surface and 5.89:1 on the sheet, and white on `#6d5ae6` gives 4.93:1. |
 | Known gaps | Not tested on a physical iPhone or Android phone: safe areas, keyboard and focus-zoom, VoiceOver order, haptics. The trip detail view, spot card and stargazing planner were reviewed from code, not scanned. Some findings in Part B cite `typography.md` / `accessibility.md` numbers through the skill's distillation (Lens 1). |
 
+### v2 (10 skills, 17 Dec 2026)
+
+| Check | Result |
+|---|---|
+| Skill digests vs. sources | 9 digests with 775 rules, built from a full read of every `SKILL.md` and reference file (about 20,400 lines). All 775 "source file › heading" citations were checked by script against the real headings: 0 mismatches. |
+| Coverage of v1 items | 163 of 163 v1 items have a skill review block. None removed, renumbered or reworded (only the Severity line changes where the review re-rated, shown as `old → **new**`). |
+| New items | 91, with unique IDs that continue each area's numbering. Each has a "Not covered by" line naming the existing items checked, plus the full v1 fields and the skill review fields. |
+| Rule IDs cited | 579 distinct rule IDs are cited, and every one exists in a digest. One malformed ID (`UXH-9`) was corrected to `UXH-09`. |
+| Code references in v2 text | 518 `file:line` references, all within file bounds. Two numbers were corrected: border-radius (19 distinct values in `style.css`, not 37) and `!important` (367 lines, 785 uses). |
+| New High items and corrections spot-checked by the lead | Corrections 1–13 above. Also checked: no foreground refresh of spots (`aap.js:7767-7786` only re-fits the map and restarts GPS), no edit or delete in the backend, no `viewport-fit`, no history handling, the font only via Tailwind's `font-sans`. |
+| Token contrast numbers | Recomputed independently: `#8c95a8` on `#232b3f` 4.69:1; `#a89cf8` on `#232b3f` 5.89:1; white on `#c93c3c` 5.01:1; `#667290` on `#121826` 3.69:1; `#534ab7` on `#e6e9ef` 5.70:1. |
+| Known gaps | Same device gaps as v1. The scores are estimates. Some rules in the skills target native iOS or marketing sites; the cautions in each digest say how they were translated or excluded (for example top-design [MKT] rules, SF Symbols, `UIFeedbackGenerator`). |
+
 ## Keeping this file current
 
-- Work an item: change ☐ to ◐, and to ☑ when its **Acceptance** check passes. Add the commit hash after the title.
-- When an item changes behaviour, update the matching section of `USER_FLOWS.md` and close the linked register ID in the same commit.
-- Re-run the contrast and target scan after UX-0-01, UX-0-02 and UX-0-05. The method is described in "Method, sources and limits".
+- **Work an item:** change ☐ to ◐, then to ☑ when its **Acceptance** check and its skill review **Dev checklist** pass. Add the commit hash after the title.
+- **Use the Definition of Done:** it is in "How to use the 10 skills during development". A UX item is not done until every applicable line is checked.
+- **When an item changes behaviour:** update the matching section of `USER_FLOWS.md` and close the linked register ID in the same commit.
+- **When a hypothesis runs:** record the result in the Lean UX hypothesis log. Remove items whose hypothesis is invalidated (LUX-64), and record what was cut (SJ-22).
+- **Re-run the checks:** run the contrast and target scan after UX-0-01, UX-0-02 and UX-0-05. Re-score the area scorecards and repeat the Steve Jobs review on the date set there (14 Jan 2027).
+- **New items:** use the same fields, cite rule IDs from `ux-skills/digests/`, and check the Skill index and Work packages for duplicates first.
