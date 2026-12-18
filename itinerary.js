@@ -2625,91 +2625,71 @@ function _createRecalcMoveGuidanceBanner(itin, isSourceDay = true) {
         ? `${count} spot${count !== 1 ? 's were' : ' was'} moved from this day to upcoming days.`
         : `${count} spot${count !== 1 ? 's were' : ' was'} redistributed from past days to upcoming days.`;
 
+    // UX-F-01 / register I-05 (18 Dec 2026): same V6 card as the suggested-days banner.
+    // Before: an unlabelled red 28 px "✕" that tried to revert the recalculation from
+    // _recalcBaseSnapshot only. While suggested days were pending that snapshot is null, so
+    // nothing was restored but _preRecalcSnapshot was wiped: stops stayed moved, no Undo left.
+    // Now: "Hide" only dismisses the notice; "Undo recalculation" is its own confirmed action
+    // that restores from whichever snapshot exists, and is hidden when none does.
+    const canUndo = !!(itin._recalcBaseSnapshot || itin._preRecalcSnapshot);
     const wrap      = document.createElement('div');
-    wrap.className  = 'suggested-timeline-banner suggested-banner-float recalc-move-guidance-banner';
-    wrap.style.cssText = 'margin: 0 16px 20px; padding-top: 12px;';
-
+    wrap.className  = 'suggested-timeline-banner recalc-move-guidance-banner v6-sugg';
     wrap.innerHTML = `
-        <div style="
-            background: linear-gradient(135deg, rgba(236,72,153,0.07) 0%, rgba(15,23,42,0.95) 100%);
-            border: 1px solid rgba(236,72,153,0.22);
-            border-radius: 18px;
-            padding: 14px;
-            box-shadow: 0 8px 28px rgba(0,0,0,0.30), 0 0 0 1px rgba(236,72,153,0.05) inset;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        ">
-            <!-- Header row: icon · title · dismiss X -->
-            <div style="display:flex;align-items:center;gap:10px;">
-                <div style="
-                    width:34px;height:34px;border-radius:11px;flex-shrink:0;
-                    background:rgba(236,72,153,0.10);border:1px solid rgba(236,72,153,0.22);
-                    display:flex;align-items:center;justify-content:center;">
-                    <i class="fa-solid fa-arrows-turn-right" style="color:rgb(236,72,153);font-size:13px;pointer-events:none;"></i>
+        <div class="v6-sugg-card" role="region" aria-label="Stops moved by Recalculate">
+            <div class="v6-sugg-head">
+                <span class="v6-sugg-ic" aria-hidden="true"><i class="fa-solid fa-arrows-turn-right"></i></span>
+                <div class="v6-sugg-txt">
+                    <div class="v6-sugg-title">Stops moved to later days</div>
+                    <p class="v6-sugg-body">${bodyText}</p>
                 </div>
-                <div style="flex:1;min-width:0;">
-                    <p style="margin:0 0 2px;font-size:10px;font-weight:900;color:rgb(236,72,153);
-                               text-transform:uppercase;letter-spacing:0.07em;">
-                        Activities Redistributed
-                    </p>
-                    <p style="margin:0;font-size:10px;font-weight:500;color:rgb(100,116,139);line-height:1.45;">
-                        ${bodyText}
-                    </p>
-                </div>
-                <!-- Dismiss — same style as Suggested Extra Days X: red, Tailwind, tap feedback -->
-                <button onclick="_dismissRecalcMoveGuidanceBanner(event)"
-                        class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold shrink-0 active:scale-90 transition-transform"
-                        style="-webkit-tap-highlight-color:transparent;">
-                    <i class="fa-solid fa-xmark pointer-events-none"></i>
-                </button>
+                <button type="button" class="v6-sugg-hide" onclick="_dismissRecalcMoveGuidanceBanner(event)" aria-label="Hide notice">Hide</button>
             </div>
-
-            <!-- Divider -->
-            <div style="height:1px;background:rgba(236,72,153,0.10);border-radius:1px;"></div>
-
-            <!-- Action button -->
-            <button onclick="_jumpToRecalcMovedDay()" style="
-                width:100%;padding:11px 0;cursor:pointer;
-                background:linear-gradient(135deg, rgb(236,72,153) 0%, rgb(168,85,247) 100%);
-                border:none;border-radius:12px;color:#fff;
-                font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.07em;
-                display:flex;align-items:center;justify-content:center;gap:7px;
-                box-shadow:0 4px 14px rgba(236,72,153,0.22);
-                -webkit-tap-highlight-color:transparent;">
-                <i class="fa-solid fa-arrow-right" style="font-size:11px;pointer-events:none;"></i>
-                View ${dayLabel} — Redistributed Activities
+            <button type="button" class="v6-sugg-add" onclick="_jumpToRecalcMovedDay()">
+                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i> See the moved stops on ${dayLabel}
             </button>
+            ${canUndo ? `<button type="button" class="v6-sugg-undo" onclick="_s2gUndoRecalcFromGuidance(event)">
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo recalculation
+            </button>` : ''}
         </div>`;
     return wrap;
 }
 
-/** Dismiss the move-guidance banner — reverts the recalculation entirely. */
+/** "Hide" on the move-guidance notice: dismisses the notice only. Days and undo snapshots stay. */
 function _dismissRecalcMoveGuidanceBanner(e) {
     if (e) e.stopPropagation();
     const itin = getActiveItinerary();
     if (!itin) return;
+    itin._recalcMoveGuidance = null;          // the notice is informational; nothing else changes
+    _saveItineraries();
+    syncItineraryToCloud(itin, 'save');
+    renderDetailViewTimeline();
+    _updateBurgerMenuUndoBtn();
+}
 
-    // Revert to the pre-recalc baseline (Case A promotes _preRecalcSnapshot →
-    // _recalcBaseSnapshot, so this is the correct restore anchor).
-    if (itin._recalcBaseSnapshot) {
-        itin.days = JSON.parse(JSON.stringify(itin._recalcBaseSnapshot));
-        if (activeItineraryDayTracker >= itin.days.length) {
-            activeItineraryDayTracker = Math.max(0, itin.days.length - 1);
-        }
-    }
-
-    // Clear ALL recalc state — itinerary is back to clean baseline.
+/** "Undo recalculation" from the move-guidance notice — confirmed, restores whichever snapshot exists. */
+async function _s2gUndoRecalcFromGuidance(e) {
+    if (e) e.stopPropagation();
+    const itin = getActiveItinerary();
+    if (!itin) return;
+    const anchor = itin._recalcBaseSnapshot || itin._preRecalcSnapshot;
+    if (!anchor) { if (typeof v6Toast === 'function') v6Toast('Nothing to undo'); return; }
+    const ok = (typeof v6Confirm === 'function')
+        ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before Recalculate, and any suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
+        : window.confirm('Restore the plan from before?');
+    if (!ok) return;
+    itin.days = JSON.parse(JSON.stringify(anchor));
+    if (activeItineraryDayTracker >= itin.days.length) activeItineraryDayTracker = Math.max(0, itin.days.length - 1);
+    // Clear all recalc state — the itinerary is back to its pre-recalculation plan.
     itin._recalcBaseSnapshot   = null;
     itin._recalcMoveGuidance   = null;
     itin._pendingSuggestedDays = null;
     itin._preRecalcSnapshot    = null;
     itin._suggestedBanner      = { active: false, count: 0 };
-
     _saveItineraries();
     syncItineraryToCloud(itin, 'save');
     renderDetailViewTimeline();
     _updateBurgerMenuUndoBtn();
+    if (typeof v6Toast === 'function') v6Toast('Plan restored');
 }
 
 /**

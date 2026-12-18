@@ -296,8 +296,26 @@
         if (!c) bits.push('<span class="is-warn">No location</span>');
         if (!done && hasTicket(s)) bits.push('Ticket');
         if (done) bits.push('<span class="is-ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Visited</span>');   // UX-E-13: done = word + icon + colour
+        // UX-E-14 (18 Dec 2026): the row's spoken label carries what the row shows.
+        // Before: aria-label = name only, so VoiceOver/TalkBack never heard category, distance,
+        // opening status, "Book ahead", "No location", ticket, visited or the day-plan stop/time.
+        const spoken = [];
+        if (stopNo) spoken.push(`Stop ${stopNo}`);
+        const leadTxt = lead ? String(lead).replace(/<[^>]*>/g, '').trim() : '';
+        if (leadTxt) spoken.push(leadTxt);
+        spoken.push(s.spot_name || 'Unnamed spot');
+        if (o.twins.length) spoken.push(`saved ${o.twins.length + 1} times`);
+        spoken.push(firstCat(s));
+        if (d != null && (d < 50 || showDist)) spoken.push(`${kmTxt(d)} away`);
+        if (!done && needsBooking(s)) spoken.push('book ahead');
+        if (o.st && !done) { const t = String(o.st.txt || '').replace(/^Today /, '').replace(/\s*[–-]\s*/g, ' to '); spoken.push(/^\d/.test(t) ? `open ${t}` : t); }
+        if (!c) spoken.push('no location on the map');
+        if (!done && hasTicket(s)) spoken.push('has a ticket');
+        spoken.push(done ? 'visited' : 'not visited yet');
+        if (star) spoken.push('starred');
+        const ariaRow = spoken.filter(Boolean).join(', ');
         return `<div class="v6-sl-row${done ? ' is-done' : ''}" data-id="${esc(s.rowid)}">
-            <button class="v6-sl-main" data-act="open" aria-label="${esc(s.spot_name)}${o.twins.length ? `, saved ${o.twins.length + 1} times` : ''}">
+            <button class="v6-sl-main" data-act="open" aria-label="${esc(ariaRow)}">
               ${lead || `<span class="v6-sl-ic"><i class="fa-solid ${done ? 'fa-check' : iconFor(s)}"></i></span>`}
               <span class="v6-sl-txt"><span class="v6-sl-name">${stopNo ? `<b>${stopNo}</b> ` : ''}${esc(s.spot_name)}${o.twins.length ? ` <em>· ${o.twins.length + 1} saves</em>` : ''}</span><span class="v6-sl-sub">${bits.join(' · ')}</span></span>
             </button>
@@ -307,7 +325,10 @@
     function paintHead(rows, shown, ctx) {
         const meta = $('v6SlMeta'), chips = $('v6SlChips');
         let city = []; try { city = checkedCitiesStateArray || []; } catch (_) {}
-        if (meta) meta.textContent = ctx ? `${shown.length}${shown.length !== ctx.total ? ` of ${ctx.total}` : ''} ${shown.length === 1 ? 'spot' : 'spots'}${city.length === 1 ? ' in ' + city[0] : ''}` : '';
+        // UX-E-14: the header is a live region — only touch it when the text really changes, so a
+        // star tap or re-render doesn't make screen readers re-read "310 spots in Paris".
+        const metaTxt = ctx ? `${shown.length}${shown.length !== ctx.total ? ` of ${ctx.total}` : ''} ${shown.length === 1 ? 'spot' : 'spots'}${city.length === 1 ? ' in ' + city[0] : ''}` : '';
+        if (meta && meta.textContent !== metaTxt) meta.textContent = metaTxt;
         const mode = effectiveSort(rows);
         const sel = $('v6SlSort'); if (sel) { sel.value = sortMode; sel.disabled = !!(ctx && ctx.dc); sel.title = sortMode === 'auto' ? (mode === 'near' ? 'Nearest first — you are in the city' : 'By area — you are away from these spots') : ''; }
         $('v6SpotsHead').classList.toggle('is-day', !!(ctx && ctx.dc));

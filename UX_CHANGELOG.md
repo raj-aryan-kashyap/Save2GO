@@ -6,6 +6,45 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-18 · Change 10: spoken spot rows (UX-E-14) and the move-guidance ✕ (register I-05)
+
+**Release:** service worker `save2go-v5-r41` → `save2go-v5-r42`. Files changed: `spots_v6.js`, `itinerary.js`, `sw.js`. These were the two items left open after batch 3.
+
+### UX-E-14 · Spot rows tell screen readers what they show
+
+| | Before | After |
+|---|---|---|
+| Row label (VoiceOver / TalkBack) | Name only, e.g. "Saint-Eustache Church". The visible sub-line was never announced. | "Saint-Eustache Church, Landmark, open 10:00 to 18:00, not visited yet" |
+| Visited row | "Galeries Lafayette Haussmann" | "Galeries Lafayette Haussmann, saved 2 times, Shopping, visited" |
+| Other states | Not announced | "450 m away" (when shown), "book ahead", "no location on the map", "has a ticket", "starred"; in day mode "Stop 3, 10:30, …" |
+| Header count (live region) | Rewritten on every render, so each star tap re-read "310 spots in Paris" | Only rewritten when the text changes; 0 mutations across two re-renders |
+
+`spots_v6.js` builds the spoken label from the same data as the visible sub-line (`row()`), and the visible sub-line is unchanged. `paintHead()` only writes the count when it differs.
+
+### Register I-05 · The move-guidance banner's ✕
+
+**Before:** after a recalculation, an "Activities redistributed" banner showed an unlabelled red 28 px ✕. That ✕ tried to revert using `_recalcBaseSnapshot` only. While suggested days were pending, that snapshot is empty, so **nothing was restored but `_preRecalcSnapshot` was wiped**: stops stayed moved and no Undo was left anywhere. The text was 10 px uppercase slate.
+
+**After:** it is the same V6 card as the suggested-days banner (batch 3).
+
+| Control | Behaviour (tested) |
+|---|---|
+| **Hide** (44 px, `aria-label="Hide notice"`) | Dismisses the notice only. Days unchanged and undo snapshot kept, so the menu's Undo still works. |
+| **See the moved stops on Day 2** | Unchanged jump to the day that received the stops |
+| **Undo recalculation** | Confirm "Restore the plan from before?" (Restore / Keep changes), then restores from `_recalcBaseSnapshot` **or** `_preRecalcSnapshot` and clears all recalc state ("Plan restored"). Tested with suggested days pending: restored correctly. |
+| No snapshot at all | The Undo button is not shown, so it never offers an undo it can't do |
+
+![move-guidance](ux-changes/2026-12-18/i05-after-move-guidance-hide-undo.png)
+
+**Checks:**
+- Row labels checked on normal, visited and booking rows.
+- Header count checked for live-region rewrites.
+- Guidance banner: Hide, Undo with only `_preRecalcSnapshot`, and no-snapshot cases.
+- Safety: 0 JavaScript errors; backend writes intercepted; the browser's saved data restored byte for byte afterwards; `node` syntax check passes.
+- **Not tested on a phone yet:** a VoiceOver or TalkBack listen-through on a phone is still recommended.
+
+---
+
 ## 2026-12-17 · Batch 3: the 7 part-done items finished, plus 5 more
 
 **Release:** service worker `save2go-v5-r40` → `save2go-v5-r41`. Files changed: `style.css`, `index.html`, `aap.js`, `ui_v6.js`, `filter_v6.js`, `spots_v6.js`, `itinerary.js`, `itin_map_v6.js`, `back_v6.js`, `sw.js`. Screenshots are in `ux-changes/2026-12-17c/`.

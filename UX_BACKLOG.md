@@ -7,7 +7,7 @@ Companion to `USER_FLOWS.md`. That file says **what the app does**; this file sa
 
 The code baseline is the same as v1 (service worker `save2go-v5-r37`).
 
-**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
+**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
 
 ## How to read this backlog
 
@@ -5959,7 +5959,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: compute contrast on both row states with a script; apply the iOS Quick Diagnostic row 3 (dark mode) and UXH 4.5:1 check; check text at 200 % (UXH-68).
 - Severity review: raise to High. Nielsen 3 and persistent: opening status and "Visited" are the primary scan signals in this list and they are the least legible. Fix with UX-0-01.
 
-### ☐ UX-E-14 · Row VoiceOver label drops everything but the name
+### ☑ UX-E-14 · Row VoiceOver label drops everything but the name
+- **Status:** Done 18 Dec 2026 (change 10). Each row's spoken label now carries what the row shows: stop number and time in day mode, name, saved count, category, distance ("450 m away"), "book ahead", opening hours ("open 10:00 to 18:00"), "no location on the map", "has a ticket", "visited"/"not visited yet", "starred". The header count (a live region) is only rewritten when its text changes, so re-renders and star taps no longer re-announce "310 spots in Paris" (0 mutations measured).
 - Severity: Medium
 - Lens: Accessibility
 - Principle: Purpose
@@ -6628,7 +6629,7 @@ Scores are my estimates from code reading and the measurements file; rows needin
 Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the local cache; no web fetching), undo-and-redo.md, drag-and-drop.md, sheets.md, modality.md, alerts.md, pickers.md, lists-and-tables.md, collaboration-and-sharing.md, activity-views.md, progress-indicators.md, entering-data.md, feedback.md, motion.md, accessibility.md.
 
 ### ☑ UX-F-01 · Make the suggested-days "✕" a labelled "Hide" and put the revert behind its own confirmed action
-- **Status:** Done 17 Dec 2026 (batch 3). The suggested-days banner is a V6 card. **Hide** (44 px, `aria-label="Hide banner"`) only collapses it to a "2 suggested days waiting · Show" line, and the days are unchanged. **Undo recalculation** is a separate button behind the confirm "Restore the plan from before?" (Restore / Keep changes). Body text is 13 px text-2.
+- **Status:** Done 17 Dec 2026 (batch 3). The suggested-days banner is a V6 card. **Hide** (44 px, `aria-label="Hide banner"`) only collapses it to a "2 suggested days waiting · Show" line, and the days are unchanged. **Undo recalculation** is a separate button behind the confirm "Restore the plan from before?" (Restore / Keep changes). Body text is 13 px text-2. **Also (change 10, register I-05):** the move-guidance notice got the same treatment. Its **Hide** only dismisses the notice (days and undo snapshots kept). **Undo recalculation** is confirmed and restores from whichever snapshot exists (before: the ✕ restored nothing while suggested days were pending, and wiped the only snapshot). The Undo button is hidden when there is nothing to undo.
 - Fix with: UX-0-04 (cross-cutting)
 - Severity: High
 - Lens: Interaction
