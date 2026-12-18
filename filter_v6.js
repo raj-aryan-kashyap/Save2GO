@@ -63,6 +63,7 @@
             if (has('checkForNearbyHiddenSpots')) checkForNearbyHiddenSpots();
         }
         if (has('updateHeaderBadgeHUDCounters')) updateHeaderBadgeHUDCounters();
+        if (has('v6RefreshSpotsPill')) v6RefreshSpotsPill();
     }
 
     // ── Counting (mirrors getFilteredDatasetRows in aap.js) ─────────────────
@@ -211,6 +212,44 @@
     }
     window.v6ClearItineraryDay = () => clearDay();
     window.v6ClearAllFilters = () => clearAll();
+    window.v6ActiveFilterCount = () => activeFilterCount();
+    // UX-C-20 (batch 7): names of the filters that are on, for empty states ("Paris · Museum · Starred").
+    function activeFilterNames() {
+        const out = [];
+        if (G.city()) out.push(G.city());
+        if (G.tab() !== 'itinerary') {
+            G.cats().forEach(c => out.push(c));
+            if (G.itin()) out.push('Itinerary day');
+            G.filters().filter(f => G.active().has(f.id)).forEach(f => out.push('“' + f.name + '”'));
+        }
+        if (G.starred()) out.push('Starred');
+        return out;
+    }
+    // Would anything show if done spots were visible? (all matches are done)
+    function countIfDoneShown() {
+        if (!G.hideDone() || G.tab() === 'itinerary') return 0;
+        let n = 0;
+        try { hideCompletedSpotsStateBool = false; n = resultCount(); } finally { hideCompletedSpotsStateBool = true; }
+        return n;
+    }
+    // Which single filter, turned off, brings spots back? (Starred, then city.) Globals are
+    // flipped for one synchronous count and restored in finally.
+    function singleFix() {
+        try {
+            if (G.starred()) {
+                let n = 0; try { showStarredOnly = false; n = resultCount(); } finally { showStarredOnly = true; }
+                if (n) return { key: 'starred', label: `Turn off Starred (${n})` };
+            }
+            if (G.city()) {
+                const keep = checkedCitiesStateArray; let n = 0;
+                try { checkedCitiesStateArray = []; n = resultCount(); } finally { checkedCitiesStateArray = keep; }
+                if (n) return { key: 'city', label: `All cities (${n})` };
+            }
+        } catch (_) {}
+        return null;
+    }
+    window.v6EmptyInfo = () => ({ names: activeFilterNames(), doneOnly: countIfDoneShown(), fix: singleFix() });
+    window.v6ShowDoneSpots = () => { if (G.hideDone()) toggleHideDone(); };
 
     // Clear all — with Undo
     function snapshot() {
@@ -607,7 +646,7 @@
     function renderSavedView() {
         const list = G.filters();
         let h = `<div class="v6-fsub"><button class="v6-x" data-act="view" data-val="main" aria-label="Back to filters"><i class="fa-solid fa-arrow-left"></i></button><span>Saved searches</span></div>`;
-        if (!list.length) return h + `<div class="v6-empty">No saved searches yet.</div>`;
+        if (!list.length) return h + `<div class="v6-empty">No saved searches yet. Searches you run from the search bar are saved here, so you can switch them on again.</div>`;
         h += `<div class="v6-grp">` + list.map(f => {
             const n = (f.matchedRowIds || []).length, ai = f.source !== 'keyword';
             return `<div class="v6-row v6-saved-row">
@@ -629,8 +668,21 @@
         else if (view === 'saved') h = renderSavedView();
         else h = (itinTab ? '' : renderSearch() + renderSaved()) + renderCity() + renderShow() + (itinTab ? '' : renderCats() + renderDayRow());
         const keepVal = ($('v6FInput') || {}).value || '';
+        // UX-C-10 (batch 7): remember which control had focus (and the scroll) so a re-render
+        // doesn't throw keyboard / Switch Control / VoiceOver focus back to the top of the page.
+        const fa = document.activeElement && body.contains(document.activeElement) ? document.activeElement : null;
+        const fKey = fa ? ['act', 'val', 'itin', 'day'].map(k => fa.getAttribute('data-' + k) || '').join('|') : null;
+        const fIdx = fa ? [...body.querySelectorAll('button, input, [tabindex]')].indexOf(fa) : -1;
+        const scroll = body.scrollTop;
         body.innerHTML = h;
         if (keepVal && $('v6FInput')) $('v6FInput').value = keepVal;
+        body.scrollTop = scroll;
+        if (fa) {
+            const all = [...body.querySelectorAll('button, input, [tabindex]')];
+            const same = fKey !== '|||' ? all.find(el => ['act', 'val', 'itin', 'day'].map(k => el.getAttribute('data-' + k) || '').join('|') === fKey) : null;
+            const next = same || all[Math.min(Math.max(fIdx, 0), all.length - 1)] || $('v6FTitle');
+            if (next) { if (next === $('v6FTitle')) next.setAttribute('tabindex', '-1'); next.focus({ preventScroll: true }); }
+        }
 
         // Footer
         const n = itinTab ? itinCount() : resultCount();
@@ -638,7 +690,27 @@
         go.textContent = itinTab ? `Show ${n} ${n === 1 ? 'itinerary' : 'itineraries'}` : `Show ${n} ${n === 1 ? 'spot' : 'spots'}`;
         const clr = $('v6FClear'), cnt = activeFilterCount();
         clr.disabled = !cnt; clr.textContent = cnt ? `Clear all (${cnt})` : 'Clear all';
-        $('v6FEmptyHint').classList.toggle('hidden', n !== 0);
+        // UX-C-20 (batch 7): the empty hint names what is on and offers the way out.
+        const hint = $('v6FEmptyHint');
+        hint.classList.toggle('hidden', n !== 0);
+        if (n === 0) {
+            const doneOnly = itinTab ? 0 : countIfDoneShown();
+            const names = activeFilterNames();
+            if (doneOnly) {
+                hint.innerHTML = `<span>All ${doneOnly} matching ${doneOnly === 1 ? 'spot is' : 'spots are'} done.</span><button type="button" class="v6-fempty-act" data-empty="done">Show done spots</button>`;
+            } else {
+                // Offer the one change that brings results back (the footer already has Clear all).
+                const fix = itinTab ? null : singleFix();
+                hint.innerHTML = `<span>No ${itinTab ? 'itineraries' : 'spots'} match${names.length ? ': ' + esc(names.join(' · ')) : ''}.</span>` +
+                                 (fix ? `<button type="button" class="v6-fempty-act" data-empty="${fix.key}">${esc(fix.label)}</button>` : '');
+            }
+        }
+        // One polite live region for the result count (debounced), so changes aren't silent.
+        clearTimeout(render._liveT);
+        render._liveT = setTimeout(() => {
+            const live = $('v6FLive'); if (!live) return;
+            live.textContent = itinTab ? `${n} ${n === 1 ? 'itinerary' : 'itineraries'}` : `${n} ${n === 1 ? 'spot' : 'spots'}`;
+        }, 300);
         $('v6FTitle').textContent = itinTab ? 'Filter itineraries' : 'Filters';
     }
     function itinCount() {
@@ -760,6 +832,14 @@
         $('v6FClose').addEventListener('click', close);
         $('v6FShow').addEventListener('click', close);
         $('v6FClear').addEventListener('click', clearAll);
+        $('v6FEmptyHint').addEventListener('click', (e) => {
+            const b = e.target.closest('[data-empty]'); if (!b) return;
+            const k = b.dataset.empty;
+            if (k === 'done') toggleHideDone();
+            else if (k === 'starred') { toggleStarred(); refreshData(); }
+            else if (k === 'city') { setCities([]); refreshData(); render(); }
+            else clearAll();
+        });
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) close(); });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

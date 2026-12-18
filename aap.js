@@ -2847,9 +2847,72 @@ function _wdLoadFromStorage(lat, lon) {
  * Update the small status line in the drawer header.
  * @param {'syncing'|'done'} state
  */
+function _wdAgo(ts) {
+    const mins = Math.round((Date.now() - ts) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins} min ago`;
+    const h = Math.round(mins / 60);
+    return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
+
+// UX-D-05 (batch 7): cold open with no cache. Before: "LOADING LIVE DATA..." forever if the
+// fetch failed. Now: skeleton; "Still loading…" at 3 s; at 8 s (or on failure) an error with
+// Retry; a late answer still renders.
+let _wdColdSeq = 0;
+function _wdColdLoad(lat, lon) {
+    const seq = ++_wdColdSeq;
+    const loading = document.getElementById('wdLoading');
+    const content = document.getElementById('wdContent');
+    if (!loading) return;
+    loading.classList.remove('hidden'); loading.setAttribute('role', 'status');
+    if (content) content.classList.add('hidden');
+    loading.innerHTML = '<div class="v6-skel" aria-hidden="true"><div></div><div></div><div></div></div><p class="v6-wx-load-text">Loading weather…</p>';
+    _wdSetSyncStatus('syncing');
+    let settled = false;
+    const showError = () => {
+        if (settled || seq !== _wdColdSeq) return;
+        settled = true;
+        const off = navigator.onLine === false;
+        loading.setAttribute('role', 'alert');
+        loading.innerHTML =
+            '<div class="v6-wx-err"><i class="fa-solid fa-cloud-bolt" aria-hidden="true"></i>' +
+            `<p class="v6-wx-err-title">Couldn\u2019t load weather</p>` +
+            `<p class="v6-wx-err-text">${off ? 'You\u2019re offline. Connect, then try again.' : 'Check your connection and try again.'}</p>` +
+            '<button type="button" id="wdRetryBtn" class="v6-btn v6-btn-primary">Try again</button></div>';
+        const btn = document.getElementById('wdRetryBtn');
+        if (btn) btn.addEventListener('click', () => {
+            btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-rotate fa-spin" aria-hidden="true"></i> Trying…';
+            const key = `${parseFloat(lat).toFixed(3)},${parseFloat(lon).toFixed(3)}`;
+            _wdDataCache.delete(key);
+            _wdColdLoad(lat, lon);
+        });
+        const st = document.getElementById('wdSyncStatus'); if (st) st.innerHTML = '';
+        const cond = document.getElementById('wdCondition'); if (cond) cond.textContent = 'No data yet';
+    };
+    const t3 = setTimeout(() => { if (!settled && seq === _wdColdSeq) { const t = loading.querySelector('.v6-wx-load-text'); if (t) t.textContent = 'Still loading…'; } }, 3000);
+    const t8 = setTimeout(showError, 8000);
+    _fetchWeatherDrawerData(lat, lon).then(data => {
+        clearTimeout(t3); clearTimeout(t8);
+        if (seq !== _wdColdSeq) return;
+        if (data) {
+            settled = true;
+            loading.setAttribute('role', 'status');
+            _renderWeatherDrawer(data);       // late answers still render, even after the error showed
+            _wdSetSyncStatus('done');
+        } else showError();
+    }).catch(() => { clearTimeout(t3); clearTimeout(t8); showError(); });
+}
+
 function _wdSetSyncStatus(state) {
     const el = document.getElementById('wdSyncStatus');
     if (!el) return;
+    if (state === 'offline' && _wdLastFetchedAt) {
+        el.innerHTML =
+            `<i class="fa-solid fa-cloud-arrow-down text-[11px] text-amber-400" aria-hidden="true"></i>` +
+            `<span>${navigator.onLine === false ? 'Offline' : 'Couldn\u2019t refresh'} · updated ${_wdAgo(_wdLastFetchedAt)}</span>`;
+        el.className = 'flex items-center gap-1 mt-1 text-[12px] font-medium text-amber-300';
+        return;
+    }
     if (state === 'syncing') {
         el.innerHTML =
             `<i class="fa-solid fa-rotate fa-spin text-[8px] text-sky-500/70"></i>` +
@@ -2859,7 +2922,7 @@ function _wdSetSyncStatus(state) {
         if (!_wdLastFetchedAt) { el.innerHTML = ''; return; }
         const mins  = Math.round((Date.now() - _wdLastFetchedAt) / 60000);
         const label = mins < 1
-            ? 'Updated Just Now'
+            ? 'Updated just now'
             : `Updated ${mins} min${mins !== 1 ? 's' : ''} ago`;
         el.innerHTML =
             `<i class="fa-solid fa-circle-check text-[8px] text-emerald-500/80"></i>` +
@@ -2935,24 +2998,14 @@ function openWeatherDrawer() {
                 _renderWeatherDrawer(data);
                 _wdSetSyncStatus('done');
             } else {
-                // Network failed — restore "Updated X mins ago" based on cached age
+                // Network failed — keep the cached data and say it's old (UX-D-05)
                 _wdLastFetchedAt = cached.fetchedAt;
-                _wdSetSyncStatus('done');
+                _wdSetSyncStatus('offline');
             }
         });
     } else {
-        // No cache at all — show loading spinner until first fetch completes
-        if (loading) loading.classList.remove('hidden');
-        if (content) content.classList.add('hidden');
-        _wdSetSyncStatus('syncing');
-
-        _fetchWeatherDrawerData(lat, lon).then(data => {
-            if (data) {
-                _renderWeatherDrawer(data);
-                _wdSetSyncStatus('done');
-            }
-            // If fetch fails with no cache, the spinner stays — acceptable cold-start behaviour
-        });
+        // No cache at all — skeleton, then an error with Retry if nothing arrives (UX-D-05)
+        _wdColdLoad(lat, lon);
     }
 
     // Start the 1-min tick so "Updated X mins ago" counts up while drawer is open
@@ -2969,6 +3022,8 @@ function openWeatherDrawer() {
             if (data) {
                 _renderWeatherDrawer(data);
                 _wdSetSyncStatus('done');
+            } else {
+                _wdSetSyncStatus(_wdLastFetchedAt ? 'offline' : 'done');   // UX-D-05: failed refresh is no longer silent
             }
         });
     }, _WD_CACHE_TTL);
@@ -3627,6 +3682,26 @@ function _sg7TimerHourFor(isoTime, stJson) {
     }
 }
 
+// UX-D-05 (batch 7): one loading / error pattern for both weather tabs. Before, the sky tab
+// replaced #sgLoading with "DATA UNAVAILABLE" / "NETWORK ERROR" (11 px caps) for good, with no
+// way to retry; reopening the tab showed the same dead end.
+function _s2gLoadState(el, state, opts) {
+    if (!el) return;
+    opts = opts || {};
+    if (state === 'loading') {
+        el.setAttribute('role', 'status');
+        el.innerHTML = '<div class="v6-skel" aria-hidden="true"><div></div><div></div><div></div></div>' +
+                       `<p class="v6-wx-load-text">${opts.text || 'Loading…'}</p>`;
+        return;
+    }
+    el.setAttribute('role', 'alert');
+    el.innerHTML = '<div class="v6-wx-err"><i class="fa-solid ' + (opts.icon || 'fa-cloud-bolt') + '" aria-hidden="true"></i>' +
+        `<p class="v6-wx-err-title">${opts.title}</p><p class="v6-wx-err-text">${opts.text}</p>` +
+        (opts.retry ? '<button type="button" class="v6-btn v6-btn-primary v6-load-retry">Try again</button>' : '') + '</div>';
+    const b = el.querySelector('.v6-load-retry');
+    if (b && opts.retry) b.addEventListener('click', () => { b.disabled = true; opts.retry(); });
+}
+
 function _sgLoadAndRender() {
     const sgLoading = document.getElementById('sgLoading');
     const sgContent = document.getElementById('sgContent');
@@ -3637,17 +3712,14 @@ function _sgLoadAndRender() {
     if (!alreadyRendered) {
         if (sgLoading) sgLoading.classList.remove('hidden');
         if (sgContent) sgContent.classList.add('hidden');
+        _s2gLoadState(sgLoading, 'loading', { text: 'Checking tonight\u2019s sky…' });
     }
 
     const _pt = getPlaceTarget();
     let lat = _pt ? _pt.lat : userLat, lon = _pt ? _pt.lon : userLon;
     if (!lat || !lon) {
-        if (!alreadyRendered && sgLoading) {
-            sgLoading.innerHTML =
-                `<i class="fa-solid fa-location-slash text-slate-600 text-[28px]"></i>` +
-                `<span class="text-slate-500 text-[11px] tracking-widest uppercase font-bold mt-2">` +
-                    `Location unavailable</span>`;
-        }
+        if (!alreadyRendered) _s2gLoadState(sgLoading, 'error', { icon: 'fa-location-crosshairs',
+            title: 'No place to check', text: 'Turn on location or choose a city, then try again.', retry: _sgLoadAndRender });
         return;
     }
 
@@ -3655,30 +3727,26 @@ function _sgLoadAndRender() {
     const cacheKey = `${parseFloat(lat).toFixed(3)},${parseFloat(lon).toFixed(3)}`;
     _wdDataCache.delete(cacheKey);
 
+    const fail = () => {
+        if (alreadyRendered) { _wdSetSyncStatus(_wdLastFetchedAt ? 'offline' : 'done'); return; }
+        _s2gLoadState(sgLoading, 'error', { title: 'Couldn\u2019t load tonight\u2019s sky',
+            text: navigator.onLine === false ? 'You\u2019re offline. Connect, then try again.' : 'Check your connection and try again.',
+            retry: _sgLoadAndRender });
+    };
+    // 8 s time box, same as the Today tab
+    let done = false;
+    const t8 = setTimeout(() => { if (!done) fail(); }, 8000);
+
     // Fetch Open-Meteo weather + 7Timer ASTRO in parallel; 7Timer failing is non-fatal
     Promise.all([
         _fetchWeatherDrawerData(lat, lon),
         _sgFetch7Timer(lat, lon),
     ]).then(([data, stData]) => {
-        if (!data) {
-            // Only show error state if nothing is already displayed
-            if (!alreadyRendered && sgLoading) {
-                sgLoading.innerHTML =
-                    `<i class="fa-solid fa-triangle-exclamation text-slate-600 text-[28px]"></i>` +
-                    `<span class="text-slate-500 text-[11px] tracking-widest uppercase font-bold mt-2">` +
-                        `Data unavailable</span>`;
-            }
-            return;
-        }
+        done = true; clearTimeout(t8);
+        if (!data) { fail(); return; }
+        if (sgLoading) sgLoading.setAttribute('role', 'status');
         _renderStargazingPanel(data, alreadyRendered, stData || null);
-    }).catch(() => {
-        if (!alreadyRendered && sgLoading) {
-            sgLoading.innerHTML =
-                `<i class="fa-solid fa-triangle-exclamation text-slate-600 text-[28px]"></i>` +
-                `<span class="text-slate-500 text-[11px] tracking-widest uppercase font-bold mt-2">` +
-                    `Network error</span>`;
-        }
-    });
+    }).catch(() => { done = true; clearTimeout(t8); fail(); });
 }
 
 /**
@@ -5223,7 +5291,7 @@ async function _fetchFXRate(fromCur, toCur) {
             const rate = json[from]?.[to];
             if (rate == null) continue;
 
-            _fxRateCache[cacheKey] = { rate, fetchedAt: Date.now() };
+            _fxRateCache[cacheKey] = { rate, fetchedAt: Date.now(), date: json.date || null };   // UX-D-15: keep the rate date
             try { localStorage.setItem(_FX_CACHE_LS_KEY, JSON.stringify(_fxRateCache)); } catch (_) {}
             return rate;
         } catch (_) {
@@ -5432,6 +5500,8 @@ async function _populateCurrencyDrawerContent(countryCode, cityLabel) {
     // localCur must NEVER override a persisted choice.  The previous ordering
     // (localCur first) was what caused the drawer to revert on reopen.
     const localCur = _COUNTRY_CURRENCY_MAP[(countryCode || '').toUpperCase()] || null;
+    _cdLocalCur = localCur;                       // UX-D-15: for the "Convert to <local>" chip
+    _cdCountryKnown = !!countryCode;
 
     const fromCur = localStorage.getItem(_CD_FROM_LS_KEY) || 'EUR';
     const toCur   = localStorage.getItem(_CD_TO_LS_KEY)   // 1st: user's saved choice
@@ -5535,6 +5605,8 @@ async function _updateCurrencyCapsule(countryCode, rate, sameZone) {
 
     // Nothing chosen yet — infer from country
     const localCur = _COUNTRY_CURRENCY_MAP[(countryCode || '').toUpperCase()] || null;
+    _cdLocalCur = localCur;                       // UX-D-15: for the "Convert to <local>" chip
+    _cdCountryKnown = !!countryCode;
     const homeCur  = _homeCurrency;
     if (!localCur) {
         _updateCurrencyCapsuleText(null, null, null, null);
@@ -5793,7 +5865,56 @@ function _fmtAmount(v) {
  * Updates the Live Rate block (cdRatePrimary / cdRateInverse) to reflect the
  * currently active FROM→TO direction and rate.
  */
+// ── UX-D-15 (batch 7): header and converter must agree ─────────────────────────
+// Before: the header said "Japan — Japanese Yen" while a saved pair could convert EUR→INR, and
+// the source line said "ECB · Updated daily" with no date. Now a one-tap chip offers the local
+// currency whenever TO differs, and the source line shows the real API and the rate's date.
+let _cdLocalCur = null, _cdCountryKnown = false, _cdChipDismissed = false;
+function _cdRenderSwitchChip() {
+    const host = document.getElementById('cdLocalCurrencyLabel');
+    if (!host) return;
+    let chip = document.getElementById('cdSwitchChip');
+    if (!chip) {
+        chip = document.createElement('div'); chip.id = 'cdSwitchChip'; chip.className = 'v6-cd-switch';
+        host.insertAdjacentElement('afterend', chip);
+    }
+    const loc = _cdLocalCur;
+    if (_cdCountryKnown && !loc) {
+        chip.innerHTML = '<span class="v6-cd-note">We don\u2019t know the local currency here. Pick one with the buttons below.</span>';
+        chip.hidden = false; return;
+    }
+    const show = loc && _cdToCur && loc !== _cdToCur && loc !== _cdFromCur && !_cdChipDismissed;
+    if (!show) { chip.hidden = true; chip.innerHTML = ''; return; }
+    const name = (_CURRENCY_NAMES[loc] || loc);
+    chip.innerHTML =
+        `<button type="button" class="v6-cd-switch-btn" id="cdSwitchBtn"><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>` +
+        `<span>Convert to ${name} (${loc})</span></button>` +
+        `<button type="button" class="v6-cd-switch-x" id="cdSwitchDismiss" aria-label="Keep ${_cdToCur}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+    chip.hidden = false;
+    document.getElementById('cdSwitchBtn').onclick = () => {
+        _cdToCur = loc;
+        try { localStorage.setItem(_CD_TO_LS_KEY, loc); } catch (_) {}
+        const labelEl = document.getElementById('cdLocalCurrencyLabel');
+        if (labelEl) labelEl.textContent = `To ${_CURRENCY_NAMES[loc] || loc} (${loc})`;
+        _updateConverterRowUI('to', loc);
+        chip.hidden = true; chip.innerHTML = '';
+        _refreshConverterRate();
+    };
+    document.getElementById('cdSwitchDismiss').onclick = () => { _cdChipDismissed = true; chip.hidden = true; chip.innerHTML = ''; };
+}
+function _cdRenderRateSource(fromCur, toCur) {
+    const el = document.getElementById('cdRateAttrib'); if (!el) return;
+    const hit = _fxRateCache[`${fromCur}→${toCur}`];
+    let when = '';
+    if (hit && hit.date) {
+        try { when = new Date(hit.date + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch (_) { when = hit.date; }
+    }
+    el.textContent = when ? `Rate of ${when} · currency-api` : (fromCur === toCur ? 'Same currency' : 'Daily rate · currency-api');
+}
+
 function _updateLiveRateBlock(fromCur, toCur, rate) {
+    _cdRenderSwitchChip();
+    _cdRenderRateSource(fromCur, toCur);
     const primaryEl = document.getElementById('cdRatePrimary');
     const inverseEl = document.getElementById('cdRateInverse');
     const rateBlock = document.getElementById('cdRateBlock');

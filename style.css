@@ -3423,3 +3423,35 @@ button, a, label, select, [role="button"], .v6-chip, .v6-fchip { touch-action: m
 .v6-approx-edit .v6-btn { height: 44px; }
 .v6-approx-save:disabled { opacity: 0.45; }
 .v6-approx-status { font-size: 13px; color: var(--v6-ok); padding: 0 16px 12px; min-height: 1px; }
+
+/* ── UX-B-01 (batch 7, 18 Dec 2026): selected pin drawn above the spot-card scrim ── */
+#v6SelPin { position: fixed; z-index: 489; width: 36px; height: 36px; transform: translate(-50%, -50%) scale(1.25); pointer-events: none; }
+#v6SelPin[hidden] { display: none; }
+#v6SelPin .custom-map-cube { position: relative; z-index: 1; box-shadow: 0 0 0 2px #fff, 0 6px 16px rgba(0,0,0,0.6) !important; }
+#v6SelPin .v6-selpin-ring { position: absolute; inset: -7px; border-radius: 14px; border: 2px solid #a78bfa; box-shadow: 0 0 14px rgba(167,139,250,0.7); }
+@media (prefers-reduced-motion: no-preference) { #v6SelPin { animation: v6SelPinIn 0.18s ease-out; } }
+@keyframes v6SelPinIn { from { transform: translate(-50%, -50%) scale(0.9); opacity: 0; } to { transform: translate(-50%, -50%) scale(1.25); opacity: 1; } }
+
+/* ── UX-C-20 (batch 7): empty states with a way out ── */
+#v6FEmptyHint:not(.hidden) { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.v6-fempty-act { min-height: 44px; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 500;
+    color: #fff; background: var(--v6-accent-fill); white-space: nowrap; }
+.v6-spots-pill.is-empty { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+
+/* ── UX-D-05 (batch 7): weather loading / error ── */
+.v6-wx-load { padding: 8px 16px 24px; }
+.v6-wx-load.hidden { display: none; }
+.v6-wx-load-text { font-size: 13px; color: var(--v6-text-2); margin-top: 12px; text-align: center; }
+.v6-wx-err { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 16px 8px; text-align: center; }
+.v6-wx-err > i { font-size: 26px; color: #fcd34d; margin-bottom: 4px; }
+.v6-wx-err-title { font-size: 16px; font-weight: 500; color: var(--v6-text); }
+.v6-wx-err-text { font-size: 14px; color: var(--v6-text-2); margin-bottom: 10px; }
+.v6-wx-err .v6-btn { height: 44px; min-width: 140px; }
+
+/* ── UX-D-15 (batch 7): convert-to-local chip ── */
+.v6-cd-switch { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+.v6-cd-switch[hidden] { display: none; }
+.v6-cd-switch-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px;
+    font-size: 14px; color: #ddd6fe; background: rgba(109, 90, 230, 0.18); border: 1px solid rgba(167, 139, 250, 0.45); }
+.v6-cd-switch-x { width: 44px; height: 44px; border-radius: 50%; color: var(--v6-text-2); }
+.v6-cd-note { font-size: 13px; color: #fcd34d; }

@@ -409,10 +409,29 @@
         clearTimeout(_pillTimer);
         _pillTimer = setTimeout(() => {
             const n = spotsInView().length;
+            const pill = $('v6SpotsPill');
+            // UX-C-20 (batch 7): filters hide every spot → say so on the map and offer the way out.
+            let total = 0, filtered = 0;
+            try { total = (travelSpots || []).length; filtered = has('getFilteredDatasetRows') ? getFilteredDatasetRows().length : 1; } catch (_) {}
+            const filtersOn = has('v6ActiveFilterCount') ? v6ActiveFilterCount() : 0;
+            const emptyMode = total > 0 && filtered === 0 && filtersOn > 0;
+            pill.classList.toggle('is-empty', emptyMode);
+            if (emptyMode) {
+                const info = has('v6EmptyInfo') ? v6EmptyInfo() : { names: [], doneOnly: 0 };
+                pill.dataset.mode = info.doneOnly ? 'done' : 'clear';
+                $('v6SpotsPillText').textContent = info.doneOnly ? `All matching spots are done · Show them` : 'No spots match · Clear filters';
+                pill.setAttribute('aria-label', info.doneOnly ? 'All matching spots are done. Show done spots'
+                    : `No spots match${info.names.length ? ' ' + info.names.join(', ') : ''}. Clear filters`);
+                pill.classList.remove('hidden');
+                return;
+            }
+            pill.dataset.mode = 'list';
+            pill.setAttribute('aria-label', 'List spots in view');
             $('v6SpotsPillText').textContent = n === 1 ? '1 spot here' : `${n} spots here`;
-            $('v6SpotsPill').classList.toggle('hidden', n === 0);
+            pill.classList.toggle('hidden', n === 0);
         }, 120);
     }
+    window.v6RefreshSpotsPill = () => refreshSpotsPill();   // batch 7: filters changed → empty pill may apply
     function isStarred(s) { return ['high', '🔥', 'must do', 'starred'].includes(String(s.priority || '').toLowerCase()); }
 
     function openSpotsSheet() {
@@ -848,7 +867,12 @@
         $('v6ChipRow').addEventListener('click', e => { const b = e.target.closest('.v6-chip'); if (b) chipAction(b); });
 
         // Spots pill + sheet
-        $('v6SpotsPill').addEventListener('click', openSpotsSheet);
+        $('v6SpotsPill').addEventListener('click', () => {
+            const mode = $('v6SpotsPill').dataset.mode;
+            if (mode === 'clear' && has('v6ClearAllFilters')) { v6ClearAllFilters(); refreshSpotsPill(); }
+            else if (mode === 'done' && has('v6ShowDoneSpots')) { v6ShowDoneSpots(); refreshSpotsPill(); }
+            else openSpotsSheet();
+        });
         $('v6SpotsOverlay').addEventListener('click', closeSpotsSheet);
         $('v6SpotsSheetClose').addEventListener('click', closeSpotsSheet);
         $('v6SpotsList').addEventListener('click', e => { const r = e.target.closest('.v6-spot-row'); if (r) pickSpot(+r.dataset.i); });

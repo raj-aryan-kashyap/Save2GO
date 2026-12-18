@@ -1535,6 +1535,8 @@ function _itinNearestNeighborPath(pts) {
 function plotDynamicMarkersOnCanvasMap() {
     if(!mapMarkersLayerGroup || !leafletMapInstance) return;
     mapMarkersLayerGroup.clearLayers();
+    _s2gMarkerByRow.clear();
+    if (typeof v6RefreshSpotsPill === 'function') v6RefreshSpotsPill();   // batch 7: empty-filter pill (debounced)
 
     if(typeof getFilteredDatasetRows !== 'function') return;
     const dataset = getFilteredDatasetRows();
@@ -1783,14 +1785,19 @@ function renderSingleMarkerElement(spot, latOffset, lonOffset, itinBadge = null)
         L.DomEvent.stopPropagation(event);
         revealMapItemDetailTrayHUD(spot, isStarred);
     });
+    if (spot.rowid != null) _s2gMarkerByRow.set(String(spot.rowid), leafMarker);
     mapMarkersLayerGroup.addLayer(leafMarker);
 }
 
 function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
+    const _wasOpen = _mapDetailTrayVisible;
     _mapDetailTrayVisible = true;   // freeze programmatic viewport changes
+    // UX-B-01: keep the tapped pin visible above the card and mark it as selected.
+    setTimeout(() => _s2gShowSelectedPin(spotObj), 60);
     // Snapshot current viewport so dismiss can restore it exactly, regardless
     // of any async callbacks (geocode, autoFit) that fire while the tray is up.
-    if (leafletMapInstance) {
+    // (Batch 7: only on first open, so swapping cards doesn't save the panned view.)
+    if (leafletMapInstance && !(_wasOpen && _savedMapViewForTray)) {
         _savedMapViewForTray = {
             center: leafletMapInstance.getCenter(),
             zoom:   leafletMapInstance.getZoom()
@@ -2108,6 +2115,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
 
 function dismissMapDetailTrayHUDCard() {
     _mapDetailTrayVisible = false;  // unfreeze programmatic viewport changes immediately
+    _s2gClearSelectedPin();
 
     // Restore the exact viewport the user had when they opened the tray.
     // Done immediately (non-visual) so map interactions resume at once.
@@ -4182,4 +4190,70 @@ function s2gOpenApproxSheet(city, spots) {
     ov.classList.remove('hidden');
     if (typeof _setFabsVisible === 'function') _setFabsVisible(false);
     requestAnimationFrame(() => sh.classList.add('is-open'));
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  UX-B-01 (batch 7, 18 Dec 2026): selected pin stays visible above the spot card
+//  Before: the card (≈300 px+) covered any pin tapped in the lower 40 % of the map and a
+//  45 % scrim dimmed the rest, so nothing showed which pin was open. Now the map pans (in
+//  parallel with the card, 250 ms) so the pin sits in the middle of the strip above the card,
+//  and a bright copy of the pin with a ring is drawn above the scrim. Closing restores the view.
+// ═══════════════════════════════════════════════════════════════════════════
+const _s2gMarkerByRow = new Map();
+let _s2gSelSpot = null;
+
+function _s2gSelectedPinPlace() {
+    const el = document.getElementById('v6SelPin');
+    if (!el || !_s2gSelSpot || !leafletMapInstance) return;
+    const c = _resolveSpotCoords(_s2gSelSpot);
+    const mk = _s2gSelSpot.rowid != null ? _s2gMarkerByRow.get(String(_s2gSelSpot.rowid)) : null;
+    const ll = mk ? mk.getLatLng() : (c ? L.latLng(c.lat, c.lon) : null);
+    if (!ll) { el.hidden = true; return; }
+    const pt = leafletMapInstance.latLngToContainerPoint(ll);
+    const box = leafletMapInstance.getContainer().getBoundingClientRect();
+    el.style.left = (box.left + pt.x) + 'px';
+    el.style.top  = (box.top + pt.y) + 'px';
+    el.hidden = false;
+}
+
+function _s2gShowSelectedPin(spot) {
+    if (!leafletMapInstance || !spot) return;
+    const tray = document.getElementById('mapDetailTrayHUD');
+    if (!tray || tray.classList.contains('hidden')) return;
+    if (!_s2gHasRealCoords(spot)) { _s2gClearSelectedPin(); return; }   // no exact place to point at
+    _s2gSelSpot = spot;
+    let el = document.getElementById('v6SelPin');
+    if (!el) {
+        el = document.createElement('div'); el.id = 'v6SelPin'; el.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(el);
+        leafletMapInstance.on('move zoom', _s2gSelectedPinPlace);
+        window.addEventListener('resize', _s2gSelectedPinPlace);
+    }
+    const mk = spot.rowid != null ? _s2gMarkerByRow.get(String(spot.rowid)) : null;
+    const src = mk && mk.getElement() ? mk.getElement().querySelector('.custom-map-cube') : null;
+    el.innerHTML = '<span class="v6-selpin-ring"></span>' + (src ? src.outerHTML : '<div class="custom-map-cube"><i class="fa-solid fa-location-dot"></i></div>');
+    const cube = el.querySelector('.custom-map-cube'); if (cube) cube.classList.remove('opacity-40', 'grayscale');
+
+    // Pan so the pin sits in the middle of the visible strip above the card.
+    const c = _resolveSpotCoords(spot); if (!c) return;
+    const ll = mk ? mk.getLatLng() : L.latLng(c.lat, c.lon);
+    const size = leafletMapInstance.getSize();
+    const box = leafletMapInstance.getContainer().getBoundingClientRect();
+    const cardTop = window.innerHeight - tray.offsetHeight;   // layout height, unaffected by the slide-in transform
+    const topLimit = 130;                                  // under the search bar + chip row
+    const bottomLimit = Math.min(size.y, cardTop - box.top) - 24;
+    const pt = leafletMapInstance.latLngToContainerPoint(ll);
+    if (bottomLimit - topLimit < 40) { _s2gSelectedPinPlace(); return; }
+    if (pt.y < topLimit || pt.y > bottomLimit || pt.x < 24 || pt.x > size.x - 24) {
+        const targetY = (topLimit + bottomLimit) / 2, targetX = size.x / 2;
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        leafletMapInstance.panBy([pt.x - targetX, pt.y - targetY], { animate: !reduce, duration: 0.25, easeLinearity: 0.5 });
+    }
+    _s2gSelectedPinPlace();
+}
+
+function _s2gClearSelectedPin() {
+    _s2gSelSpot = null;
+    const el = document.getElementById('v6SelPin'); if (el) { el.hidden = true; el.innerHTML = ''; }
 }

@@ -6,6 +6,74 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-18 · Batch 7: five more High items
+
+**Release:** service worker `save2go-v5-r45` → `save2go-v5-r47` (r46 was an internal step). Files changed: `map.js`, `aap.js`, `filter_v6.js`, `ui_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-18e/` (after only; the before states are described from the code).
+
+**Why these five:** open High items with the widest reach and medium effort: every spot open (B-01), every filter change for keyboard and screen-reader users (C-10), every cold weather open on a bad connection (D-05), every trip abroad (D-15), every zero-result filter (C-20).
+
+### 1 · Tapped pin stays visible above the card (UX-B-01)
+
+| | Before | After |
+|---|---|---|
+| Pin in the lower part of the map | Hidden behind the ≈300 px card; 45 % scrim dimmed everything | Map pans (250 ms, in parallel with the card) so the pin sits mid-way in the strip above the card |
+| Which pin is open | Nothing showed it | Selected pin drawn above the scrim at 1.25× with a violet ring |
+| Close | View restored | Same; swapping cards no longer overwrites the saved view |
+
+Test: pin at y≈600 → shown at 277–322 px, card top at 492 px; close → centre and zoom back to 48.8606, 2.3376 · z16.
+
+![after](ux-changes/2026-12-18e/b01-after-selected-pin.png)
+
+### 2 · Filter sheet keeps focus and speaks the count (UX-C-10)
+
+| | Before | After |
+|---|---|---|
+| Toggle a chip/switch by keyboard or VoiceOver | `innerHTML` rebuild sent focus back to the page start | Focus returns to the same control (or nearest), scroll kept |
+| Result count | Silent | Polite live region: "74 spots", "0 spots" |
+
+Test: focus "Nature", press → focus still on "Nature" (`aria-pressed=true`); same for the Starred switch.
+
+### 3 · Weather and sky: no more endless loading (UX-D-05)
+
+| | Before | After |
+|---|---|---|
+| Cold open, fetch fails | "LOADING LIVE DATA..." forever (11 px caps) | Skeleton + "Loading weather…" → "Still loading…" at 3 s → at 8 s (or on failure) "Couldn't load weather. Check your connection and try again." + **Try again** |
+| Tonight's sky fails | "DATA UNAVAILABLE" / "NETWORK ERROR" for good | "Couldn't load tonight's sky" + Try again, same component |
+| Refresh fails with old data | Still said "Updated …" | "Couldn't refresh · updated just now" / "Offline · updated 3 h ago" (amber) |
+| Header while failed | "Syncing…" | "No data yet" |
+
+Tests: blocked host → error at once; hanging host → 1 s "Loading weather…", 3.5 s "Still loading…", 8.5 s error; Try again after unblocking → content shown; same for the sky tab.
+
+![after](ux-changes/2026-12-18e/d05-after-weather-error.png)
+
+### 4 · Currency header and converter agree (UX-D-15)
+
+| | Before | After |
+|---|---|---|
+| In Japan with a saved EUR→INR pair | Header "Japan — Japanese Yen", converter EUR→INR, nothing to reconcile them | Chip "Convert to Japanese Yen (JPY)" (✕ keeps INR); tap → "To Japanese Yen (JPY)", 1 € = ¥173, 100 € = 17,283 |
+| Unknown local currency | Silent | "We don't know the local currency here…" |
+| Source line | Static "ECB · Updated daily" (wrong source, no date) | "Rate of 18 Dec · currency-api" from the API's own date |
+
+Not done: a "Home currency" setting (register D-C8). The skill review advises shipping the chip first and measuring.
+
+![after](ux-changes/2026-12-18e/d15-after-currency-chip.png)
+
+### 5 · Empty states with a way out (UX-C-20)
+
+| | Before | After |
+|---|---|---|
+| Map with 0 results | Empty map, no message | Amber pill "No spots match · Clear filters" (Undo snack), or "All matching spots are done · Show them" |
+| Sheet hint | "Nothing matches all of these. Try turning one filter off." | "No spots match: Paris · Starred." + the one fix that works: "Turn off Starred (390)", "All cities (n)" or "Show done spots" |
+| Saved searches, none | "No saved searches yet." | Adds what appears there and why |
+
+| Sheet | Map |
+|---|---|
+| ![sheet](ux-changes/2026-12-18e/c20-after-sheet-empty-hint.png) | ![map](ux-changes/2026-12-18e/c20-after-map-empty-pill.png) |
+
+**Tests:** `node` syntax checks; 390×780 harness with Sheet writes intercepted (none sent); localStorage restored byte-for-byte (35 keys).
+
+**Harness note:** two earlier runs blanked the test frame when a sheet closed. This happened because the test frame (built with `document.write`) has no page history of its own, so the Back-button guard's `history.back()` unloaded it. The real app is not affected; later runs stub `history.back`.
+
 ## 2026-12-18 · Batch 6: real walking routes, and no more guessed pins
 
 **Release:** service worker `save2go-v5-r44` → `save2go-v5-r45`. Files changed: `map.js`, `aap.js`, `index.html`, `style.css`, `sw.js`, `google_sheet_appscript.gs.txt`. Screenshots in `ux-changes/2026-12-18d/`.

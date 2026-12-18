@@ -7,7 +7,7 @@ Companion to `USER_FLOWS.md`. That file says **what the app does**; this file sa
 
 The code baseline is the same as v1 (service worker `save2go-v5-r37`).
 
-**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. Batch 5, 18 Dec 2026, `save2go-v5-r44`: UX-A-01 (GPS errors no longer block the map), UX-B-06 (readable route errors), UX-B-11 (approximate pins marked), UX-F-04 (44 px itinerary targets), UX-E-08 (Maps link check in Add a spot). Batch 6, 18 Dec 2026, `save2go-v5-r45`: real walking routes (UX-B-06 follow-up, register B-11) and the no-exact-location bubble with Add location (UX-B-11 follow-up). First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Batch 4, 18 Dec 2026, `save2go-v5-r43`: UX-D-01 + UX-D-25 + UX-D-02 (stargazing planner cards), UX-C-02 (Filters chip always visible), UX-D-10 (sky overlay no longer blocks the map), UX-E-04 (plain AI error messages), UX-A-26 (refresh on resume / network back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
+**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. Batch 5, 18 Dec 2026, `save2go-v5-r44`: UX-A-01 (GPS errors no longer block the map), UX-B-06 (readable route errors), UX-B-11 (approximate pins marked), UX-F-04 (44 px itinerary targets), UX-E-08 (Maps link check in Add a spot). Batch 7, 18 Dec 2026, `save2go-v5-r47`: UX-B-01 (selected pin stays visible), UX-C-10 (filter sheet keeps focus, spoken count), UX-D-05 (weather and sky load/error with Try again), UX-D-15 (convert-to-local chip, real rate date), UX-C-20 (empty states with a way out). Batch 6, 18 Dec 2026, `save2go-v5-r45`: real walking routes (UX-B-06 follow-up, register B-11) and the no-exact-location bubble with Add location (UX-B-11 follow-up). First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Batch 4, 18 Dec 2026, `save2go-v5-r43`: UX-D-01 + UX-D-25 + UX-D-02 (stargazing planner cards), UX-C-02 (Filters chip always visible), UX-D-10 (sky overlay no longer blocks the map), UX-E-04 (plain AI error messages), UX-A-26 (refresh on resume / network back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
 
 ## How to read this backlog
 
@@ -2525,7 +2525,8 @@ Scores use each skill's own method from its digest. Code-only review: anything t
 ## Part B — Map tab
 Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md, accessibility.md, color.md, typography.md, motion.md, playing-haptics.md, gestures.md (local cache only; no web fetches). Other points are labelled Judgment..
 
-### ☐ UX-B-01 · Keep the tapped pin visible when the spot card opens
+### ☑ UX-B-01 · Keep the tapped pin visible when the spot card opens
+- **Status:** Done 18 Dec 2026 (batch 7). Opening a spot card pans the map (250 ms, in parallel; no animation with reduced motion) so the pin sits in the middle of the strip above the card, measured from the real card height. The selected pin is drawn above the scrim at 1.25× with a violet ring and white outline. Closing restores the exact view; swapping cards keeps the original view. Test: pin at y≈600 → 277–322 with the card top at 492. UX_CHANGELOG.md, batch 7, change 1.
 - Severity: High
 - Lens: Interaction
 - Principle: Purpose
@@ -3846,7 +3847,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: State Design Checklist (all states defined: 0, 1, many, busy); contrast 3:1 on the disabled ghost (UXH-67); DET Constraint Audit "disabled explains why".
 - Severity review: keep Low.
 
-### ☐ UX-C-10 · Whole sheet is re-rendered on every tap, losing focus
+### ☑ UX-C-10 · Whole sheet is re-rendered on every tap, losing focus
+- **Status:** Done 18 Dec 2026 (batch 7). Re-renders keep focus on the same control (matched by data-act/val/itin/day, else the nearest one, else the title) and keep the scroll position. A polite live region announces "74 spots" 300 ms after each change. Open/close focus, Tab trap and Escape were already handled by the focus manager (batch 1/3). UX_CHANGELOG.md, batch 7, change 2.
 - Severity: High
 - Lens: Accessibility
 - Principle: Responsibility
@@ -4138,7 +4140,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Unit check: for each combination of (city, cat, day, search, starred, hide-done) the two counts are equal; contrast 4.5:1; update with UX-0-02.
 - Severity review: keep Low.
 
-### ☐ UX-C-20 · Saved Spots / sheet empty states give no way forward in the sheet itself
+### ☑ UX-C-20 · Saved Spots / sheet empty states give no way forward in the sheet itself
+- **Status:** Done 18 Dec 2026 (batch 7). Map with 0 results shows an amber pill "No spots match · Clear filters" (Undo snack) or "All matching spots are done · Show them". The sheet hint names what's on ("No spots match: Paris · Starred.") and offers the one change that brings spots back ("Turn off Starred (390)" / "All cities (n)" / "Show done spots"); Clear all stays in the footer. Saved-searches empty state explains what appears there. Lone "+N more" (C-17) still open. UX_CHANGELOG.md, batch 7, change 5.
 - Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Purpose
@@ -4700,7 +4703,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Feedback audit checklist "Content" and "Presence" (design-everyday-things); test the six states in MI-32 for the AQI row; grep `?? 0` in the weather render path.
 - Severity review: keep High (Nielsen 3).
 
-### ☐ UX-D-05 · Give a cold-open weather failure an error state with Retry
+### ☑ UX-D-05 · Give a cold-open weather failure an error state with Retry
+- **Status:** Done 18 Dec 2026 (batch 7). Today and Tonight's sky share one pattern: skeleton + "Loading weather…" (sentence case), "Still loading…" at 3 s, error at 8 s or on failure ("Couldn't load weather. Check your connection and try again." + Try again, role=alert); a late answer still renders. Failed refresh with old data now says "Couldn't refresh · updated 3 h ago" / "Offline · …" instead of a silent "Updated". UX_CHANGELOG.md, batch 7, change 3.
 - Severity: Medium → **High** (skill review)
 - Lens: Interaction
 - Principle: Agency
@@ -4966,7 +4970,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Trigger Audit "size 44 pt/24 px" row; Apple 28 pt minimum noted as floor only; DevTools touch overlay to visualise rects.
 - Severity review: keep Medium; raise the trash button portion to High if UX-D-21 (undo) ships later than this item.
 
-### ☐ UX-D-15 · Fix the currency header so it matches the pair being converted
+### ☑ UX-D-15 · Fix the currency header so it matches the pair being converted
+- **Status:** Done 18 Dec 2026 (batch 7). When the place's currency differs from TO, a chip "Convert to Japanese Yen (JPY)" (with ✕ to keep the pair) sets TO in one tap; header, converter and result then agree. Unknown local currency says so. Source line shows the API's own date: "Rate of 18 Dec · currency-api" (was a static "ECB · Updated daily"). Home-currency setting deferred as the skill review advises (ship the chip first, then measure). UX_CHANGELOG.md, batch 7, change 4.
 - Severity: High
 - Lens: Content & writing
 - Principle: Purpose
