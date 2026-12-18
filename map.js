@@ -2438,12 +2438,15 @@ function _sgEnsureCanvas() {
             'pointer-events:none;display:block;opacity:0.82;';
         lc.appendChild(_sgHeatCanvas);
 
-        // Click handler: tap a score label → zoom to that point at z15
-        _sgHeatCanvas.addEventListener('click', (e) => {
-            if (!_sgShowLabels || _sgLabelHitboxes.length === 0) return;
-            const rect = _sgHeatCanvas.getBoundingClientRect();
-            const cx = e.clientX - rect.left;
-            const cy = e.clientY - rect.top;
+        // UX-D-10 / register B-2 (18 Dec 2026): the canvas never takes pointer events. Label taps
+        // are hit-tested from the MAP's click event instead, so pan, pinch and marker taps always
+        // reach Leaflet. Before: with labels on, the full-size canvas switched to
+        // pointer-events:auto and sat on top of the map.
+        leafletMapInstance.on('click', (ev) => {
+            if (!_sgOverlayEnabled || !_sgShowLabels || _sgLabelHitboxes.length === 0) return;
+            if (!_sgHeatCanvas || _sgHeatCanvas.style.display === 'none') return;
+            const cx = ev.containerPoint.x;
+            const cy = ev.containerPoint.y;
             let closest = null, minDist = Infinity;
             _sgLabelHitboxes.forEach(h => {
                 const d = Math.hypot(cx - h.x, cy - h.y);
@@ -3271,10 +3274,9 @@ function _sgDrawHeatCanvas() {
                     r: hitR
                 });
             });
-            // Enable pointer events so clicks are received
-            _sgHeatCanvas.style.pointerEvents = 'auto';
+            // UX-D-10: stays pointer-events:none; label taps arrive via the map's click event
+            _sgHeatCanvas.style.pointerEvents = 'none';
         } else {
-            // No labels → pass all touch/click events through to the map
             _sgHeatCanvas.style.pointerEvents = 'none';
         }
     });

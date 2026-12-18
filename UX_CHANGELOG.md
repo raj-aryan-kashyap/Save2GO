@@ -6,6 +6,68 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-18 · Batch 4: five more high-impact fixes
+
+**Release:** service worker `save2go-v5-r42` → `save2go-v5-r43`. Files changed: `aap.js`, `map.js`, `ui_v6.js`, `style.css`, `sw.js`. Screenshots are in `ux-changes/2026-12-18b/`; before screenshots were captured before any code change.
+
+**Why these five:** the Critical item (UX-D-01, with UX-D-25 and UX-D-02 in the same template) plus the four remaining High items with the best reach for their effort.
+
+### 1 · Stargazing planner readable (UX-D-01 Critical, UX-D-25, UX-D-02)
+
+| | Before | After |
+|---|---|---|
+| Text under 12 px in results | **55 of 75** text nodes (6.5–11 px) | **0 of 72**; also 0 under 4.5:1 contrast |
+| Day card | Date 8.5 px; quality word 7.5 px cut to "Very"; "72%" at 7 px; "92% conf" at 6.5 px slate-700; past cards 38% opacity | Date 12 px; score 24–28 px; full word "Fair" / "Very poor"; "Moon 72% lit"; "Low reliability" only when confidence < 60%; past cards labelled, dashed border; spoken label per card |
+| Legend | "Moon % = illumination · Conf % = forecast confidence" at 7.5 px | Removed; each card says what it means |
+| Sky darkness | "**Bortle undefined**" / "**Bundefined**" (code read `.class`, data has `.bortle`) | "City sky · Bortle 8 of 9"; saved places "City sky · 2h ago" |
+
+| Before | After |
+|---|---|
+| ![before](ux-changes/2026-12-18b/d01-before-planner-cards.png) | ![after](ux-changes/2026-12-18b/d01-after-planner-cards.png) |
+
+### 2 · Filters chip always reachable (UX-C-02)
+
+| Before | After |
+|---|---|
+| Last chip in a scroller with a hidden scrollbar: at 390 px it sat at x = 414, **off screen**, with no hint the row scrolls | Docked to the right edge (`position: sticky`), at x 320–390 at every scroll position, with a fade over the chips passing under it |
+| ![before](ux-changes/2026-12-18b/c02-before-filters-chip-offscreen.png) | ![after](ux-changes/2026-12-18b/c02-after-filters-chip-docked.png) |
+
+### 3 · Sky overlay no longer blocks the map (UX-D-10, register B-2 / D-O1)
+
+| Before | After |
+|---|---|
+| With score labels on (forced on each time), the full-map canvas switched to `pointer-events: auto`; a tap at the map centre landed on the canvas | The canvas is always `pointer-events: none`. Label taps are hit-tested from Leaflet's map click, so pan, pinch and marker taps reach the map. Tested: the centre no longer hits the canvas, and a simulated label tap still opens the spot detail. |
+
+### 4 · Plain AI error messages (UX-E-04, register E-23)
+
+| Server said | Before (shown to the user) | After |
+|---|---|---|
+| Quota / 429 | "Quota exceeded for gemini-2.0-flash. Try switching to gemini-1.5-flash in AI_ASSIST_CONFIG. Raw: {"code":429}" | "**The AI is busy.** Too many requests right now. Wait a minute and try again. Your text is saved." |
+| Unreadable result | "Could not parse Gemini response: SyntaxError…" | "**The AI couldn't read that.** Try adding the place name and city, or paste a single link." |
+| Anything else | "A server error occurred: …" | "**Something went wrong on our side.** Your text is saved. Try again in a moment." |
+| Network | "No Response from Server" | "**Couldn't reach the server.** You might be offline…" |
+| Save step | "Database Error: Failed to write to the sheet: …" | "**Couldn't save the spots.** … Nothing was added. Tap Retry to save the same result." |
+| Add-spot form failure | Always "The connection timed out" | Offline: "You're offline…"; otherwise: "Couldn't reach the server. Your details are still in the form…" |
+
+The raw text is logged to the console for debugging. Tested: no "gemini", "AI_ASSIST_CONFIG", "Raw:" or "SyntaxError" appeared in any of the messages.
+
+| Before | After |
+|---|---|
+| ![before](ux-changes/2026-12-18b/e04-before-ai-error-dev-text.png) | ![after](ux-changes/2026-12-18b/e04-after-ai-error-plain.png) |
+
+### 5 · Spots refresh when the app comes back (UX-A-26)
+
+| Before | After |
+|---|---|
+| A resumed home-screen app never re-synced spots (measured: 0 syncs on `visibilitychange`); it could stay days behind the sheet | `refreshIfStale()` on resume and on network-back. It syncs quietly when the last sync is over 5 min old, at most once a minute, and flushes queued trip changes first. It waits while you type or add a spot, and stops after 3 failures until the next resume. Tested: fresh resume → 0 syncs; resume after 6 min → 1 sync, hub updated to the new time; repeat within 60 s → throttled. |
+
+### Checks
+- **Every row above**, run in the 390 px phone frame with real data.
+- **Safety:** 0 JavaScript errors; 0 writes reached the backend; the browser's saved data was restored byte for byte afterwards; `node` syntax check passes on `aap.js`, `map.js` and `ui_v6.js`.
+- **Not tested on a phone yet:** overlay gestures on a real touch screen, and the chip row in landscape.
+
+---
+
 ## 2026-12-18 · Change 10: spoken spot rows (UX-E-14) and the move-guidance ✕ (register I-05)
 
 **Release:** service worker `save2go-v5-r41` → `save2go-v5-r42`. Files changed: `spots_v6.js`, `itinerary.js`, `sw.js`. These were the two items left open after batch 3.

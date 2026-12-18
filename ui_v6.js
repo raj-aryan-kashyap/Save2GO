@@ -734,6 +734,34 @@
         }
     }
 
+    // UX-A-26: one quiet refresh path for "app resumed" and "network back".
+    let _lastAutoSync = 0, _autoSyncFails = 0, _autoSyncBusy = false;
+    const STALE_MS = 5 * 60 * 1000, MIN_GAP_MS = 60 * 1000;
+    function userIsEditing() {
+        const a = document.activeElement;
+        if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return true;
+        const qa = $('quickAddModal'), ai = $('aiAssistNotepadModal');
+        return !!((qa && !qa.classList.contains('hidden')) || (ai && !ai.classList.contains('hidden')));
+    }
+    async function refreshIfStale(force) {
+        if (_autoSyncBusy || isOffline() || !has('syncData')) return;
+        const last = parseInt(localStorage.getItem('s2g_last_sync_at') || '0', 10) || 0;
+        const now = Date.now();
+        if (!force && now - last < STALE_MS) return;                 // fresh enough
+        if (now - _lastAutoSync < MIN_GAP_MS) return;                // throttle
+        if (!force && _autoSyncFails >= 3) return;                   // stop retrying until the next resume…
+        if (userIsEditing()) { setTimeout(() => refreshIfStale(force), 4000); return; }   // apply after the user is done
+        _autoSyncBusy = true; _lastAutoSync = now;
+        try {
+            if (typeof window.v6FlushItinSync === 'function') { try { await window.v6FlushItinSync(); } catch (_) {} }
+            await syncData(false);
+            const ok = window.s2gSpotsSync && window.s2gSpotsSync.state === 'ok';
+            _autoSyncFails = ok ? 0 : _autoSyncFails + 1;
+        } catch (_) { _autoSyncFails++; }
+        finally { _autoSyncBusy = false; refreshAvatar(); }
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') _autoSyncFails = Math.min(_autoSyncFails, 2); });   // …a new resume gets one more try
+
     // UX-A-17 (17 Dec 2026): Profile / Settings / Tasks sheets animate out (0.2 s) instead of
     // disappearing. Wraps the legacy toggles; a re-open during the animation cancels the close.
     function animateDrawerClose(fnName, drawerId) {
@@ -768,8 +796,11 @@
         window.addEventListener('online', () => {
             offlineStrip(false); refreshAvatar();
             toast('Back online · syncing');
-            if (has('syncData')) { try { syncData(false); } catch (_) {} }
+            refreshIfStale(true);
         });
+        // UX-A-26 (18 Dec 2026): an installed PWA is resumed, not reloaded, so it could stay days
+        // behind the sheet. Re-sync quietly when the app comes back after 5+ minutes.
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshIfStale(false); });
         if (isOffline()) setTimeout(() => { offlineStrip(true); refreshAvatar(); }, 300);
         animateDrawerClose('toggleSettingsMenu', 'settingsDrawer');
         animateDrawerClose('toggleTasksDrawer', 'tasksDrawer');

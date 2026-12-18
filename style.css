@@ -3333,3 +3333,35 @@ button, a, label, select, [role="button"], .v6-chip, .v6-fchip { touch-action: m
 }
 .v6-offline-strip > i { color: var(--v6-warn); }
 .v6-offline-strip.hidden { display: none; }
+
+/* ── UX-D-01 + UX-D-25 + UX-D-02 (18 Dec 2026): stargazing planner on the V6 type scale ──
+   Before: 55 of 75 text nodes in the results were 6.5–11 px. Floor now 12 px. */
+#sgpResults .text-\[6\.5px\], #sgpResults .text-\[7px\], #sgpResults .text-\[7\.5px\], #sgpResults .text-\[8px\],
+#sgpResults .text-\[8\.5px\], #sgpResults .text-\[9px\], #sgpResults .text-\[10px\], #sgpResults .text-\[11px\],
+#sgpSavedList .text-\[8px\], #sgpSavedList .text-\[9px\], #sgpSavedList .text-\[10px\], #sgpSavedList .text-\[11px\] { font-size: 12px !important; line-height: 1.35 !important; }
+#sgpResults [class*="text-violet-400/"], #sgpResults [class*="text-slate-400/"], #sgpResults [class*="text-slate-500/"], #sgpResults [class*="text-amber-400/"] { opacity: 1 !important; color: var(--v6-text-2) !important; }
+#sgpResults .wd-forecast-strip { gap: 8px; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 24px; }
+.v6-sg-day {
+    flex: 0 0 auto; min-width: 92px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 10px 8px; border-radius: 12px; border: 1px solid var(--v6-line); background: #141022; text-align: center;
+}
+.v6-sg-day.is-target { background: #1e0a3c; box-shadow: 0 0 0 2px rgba(139,92,246,0.55); }
+.v6-sg-day.is-past { border-style: dashed; }
+.v6-sg-date { font-size: 12px; font-weight: 500; color: var(--v6-text-2); font-variant-numeric: tabular-nums; }
+.v6-sg-tag { font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; background: rgba(139,92,246,0.25); color: #ddd6fe; }
+.v6-sg-tag.is-past { background: rgba(255,255,255,0.06); color: var(--v6-text-2); }
+.v6-sg-score { font-size: 24px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.v6-sg-day.is-target .v6-sg-score { font-size: 28px; }
+.v6-sg-qual { font-size: 12.5px; font-weight: 600; }
+.v6-sg-moon { font-size: 12px; color: var(--v6-text-2); white-space: nowrap; }
+.v6-sg-moon i { font-size: 11px; margin-right: 2px; }
+.v6-sg-rel { font-size: 12px; color: var(--v6-warn); }
+
+/* ── UX-C-02 (18 Dec 2026): the Filters chip stays visible at the right edge of the chip row ──
+   Before: it was the last chip in a scroller with a hidden scrollbar; at 390 px it sat at x=414 (off screen). */
+#v6ChipRow .v6-chip[data-act="filters"] {
+    position: sticky; right: -12px; z-index: 2; margin-left: 10px; margin-right: -12px; padding-right: 22px;
+    border-radius: 999px 0 0 999px; border-right: 0;   /* docked to the screen edge so no chip shows behind it */
+    background: var(--v6-surface-solid); border-color: #667290;
+    box-shadow: -16px 0 14px -4px rgba(11, 15, 23, 0.95), var(--v6-shadow);   /* fade the chips that scroll under it */
+}

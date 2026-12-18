@@ -7,7 +7,7 @@ Companion to `USER_FLOWS.md`. That file says **what the app does**; this file sa
 
 The code baseline is the same as v1 (service worker `save2go-v5-r37`).
 
-**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
+**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Batch 4, 18 Dec 2026, `save2go-v5-r43`: UX-D-01 + UX-D-25 + UX-D-02 (stargazing planner cards), UX-C-02 (Filters chip always visible), UX-D-10 (sky overlay no longer blocks the map), UX-E-04 (plain AI error messages), UX-A-26 (refresh on resume / network back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
 
 ## How to read this backlog
 
@@ -2252,7 +2252,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 
 **New items from the skill review (v2)**
 
-### ☐ UX-A-26 · Refresh spots on return to the app and when the network comes back · *new in v2*
+### ☑ UX-A-26 · Refresh spots on return to the app and when the network comes back · *new in v2*
+- **Status:** Done 18 Dec 2026 (batch 4). `refreshIfStale()` runs on resume (`visibilitychange`) and on `online`. It syncs quietly when the last sync is over 5 min old, at most once per 60 s, and flushes the trip queue first. It waits while the user is typing or adding a spot, and stops after 3 failures until the next resume. Tested: fresh resume → no sync; resume after 6 min → one sync that updates the hub time; a repeat within 60 s → throttled.
 - Severity: High
 - Lens: Interaction
 - Principle: Responsibility
@@ -3606,7 +3607,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Microinteractions State Design Checklist rows "input preserved" and "human-readable errors"; DET error checklist (what, how to fix, no blame, preserves work, alternative); test with the iOS keyboard open at 360×640 and with an IME.
 - Severity review: keep High. Nielsen 3; data-loss class bug on a frequent path.
 
-### ☐ UX-C-02 · Make the Filters entry point reachable when the chip row overflows
+### ☑ UX-C-02 · Make the Filters entry point reachable when the chip row overflows
+- **Status:** Done 18 Dec 2026 (batch 4). The Filters chip is `position: sticky`, docked to the right edge of the chip row, with a fade over the chips scrolling under it. At 390 px it sits at x 320–390, visible at every scroll position (before: x = 414, off screen).
 - Severity: High
 - Lens: Interaction
 - Principle: Simplicity
@@ -4581,7 +4583,8 @@ Scored from code and the first-pass measurements; nothing here was run on a phon
 ## Part D — Weather, sky, stargazing, currency, holidays
 Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from local cache: accessibility.md, charting-data.md, charts.md, color.md, entering-data.md, feedback.md, loading.md, maps.md, pickers.md, privacy.md, segmented-controls.md, sheets.md, toggles.md, writing.md. Not quoted exactly (marked Judgment): undo-and-redo.md, sheets.md grabber behaviour..
 
-### ☐ UX-D-01 · Rebuild the planner result and saved cards to the V6 type scale
+### ☑ UX-D-01 · Rebuild the planner result and saved cards to the V6 type scale
+- **Status:** Done 18 Dec 2026 (batch 4). Planner results now have a 12 px floor: in a 390 px render 0 of 72 text nodes are under 12 px or under 4.5:1 (before: 55 of 75 were 6.5–11 px). The 7.5 px legend is removed. Saved-place cards are on the same floor, and the "Best night" colour is no longer faded.
 - Fix with: UX-0-04 (cross-cutting)
 - Severity: High → **Critical** (skill review)
 - Lens: Accessibility
@@ -4613,7 +4616,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: run the Accessibility testing checklist (refactoring-ui, contrast tool + 200% zoom) on the planner; grep `text-\[(6|7|8|9)` inside `_sgpRenderResults` and `_sgpRenderSaved` for zero hits; squint test (WT-23) shows score and best night as the two darkest blobs.
 - Severity review: raise to Critical. The Apple skill classes accessibility/readability failures as Critical, and the content at 7–9 px slate-600/700 is the primary decision data of the feature.
 
-### ☐ UX-D-02 · Replace "Bortle undefined" and the bare "B4" with plain language
+### ☑ UX-D-02 · Replace "Bortle undefined" and the bare "B4" with plain language
+- **Status:** Done 18 Dec 2026 (batch 4). The templates read `.class`, but the estimator returns `.bortle`, which printed "Bortle undefined" and "Bundefined". Now the chip reads e.g. "City sky · Bortle 8 of 9", and saved places read "City sky · 2h ago".
 - Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Simplicity
@@ -4827,7 +4831,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Dark-mode checklist rows "error/success distinct", "icons visible"; simulate protanopia/deuteranopia in DevTools rendering; assert legend swatch equals canvas colour at band midpoint in a unit test.
 - Severity review: keep Medium.
 
-### ☐ UX-D-10 · Do not let the overlay canvas block map gestures
+### ☑ UX-D-10 · Do not let the overlay canvas block map gestures
+- **Status:** Done 18 Dec 2026 (batch 4). The sky-overlay canvas stays `pointer-events: none` with labels on (before: `auto`, covering the map). Label taps are hit-tested from Leaflet's map click (`containerPoint` vs `_sgLabelHitboxes`). Tested: the map centre no longer hits the canvas, and a label tap still opens the spot detail.
 - Severity: High
 - Lens: Interaction
 - Principle: Agency
@@ -5243,7 +5248,8 @@ Companion to `out_D.md` (Item enrichments, not repeated here). New items continu
 
 **New items from the skill review (v2)**
 
-### ☐ UX-D-25 · Planner day cards: show a readable score, the full quality word and labelled moon and reliability values · *new in v2*
+### ☑ UX-D-25 · Planner day cards: show a readable score, the full quality word and labelled moon and reliability values · *new in v2*
+- **Status:** Done 18 Dec 2026 (batch 4, with UX-D-01). Day cards show a 24–28 px score, the full quality word ("Very poor", not "Very"), "Moon 72% lit", and "Low reliability" only when forecast confidence is under 60%. Past cards are labelled "Past" with a dashed border instead of faded to 38%. Cards are 92 px wide with an edge fade, and each card has a spoken label.
 - Severity: High
 - Lens: Content & writing
 - Principle: Craft
@@ -5652,7 +5658,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: error audit checklist (human-error.md Prevention + Recovery rows); verify Cancel at review writes nothing (network tab shows no `ai_assist_write`); test with a deliberately mangled AI response.
 - Severity review: keep High. Raise to Critical if UX-E-28 (no delete) is not shipped with it, because the combination is irreversible.
 
-### ☐ UX-E-04 · Error copy exposes developer text and raw responses
+### ☑ UX-E-04 · Error copy exposes developer text and raw responses
+- **Status:** Done 18 Dec 2026 (batch 4). AI Assist errors map to plain messages: "The AI is busy", "The AI couldn't read that", "Couldn't reach the server", "Couldn't save the spots", and "Something went wrong on our side". The raw text goes to the console. Tested with quota, parse and generic errors: no "gemini", "AI_ASSIST_CONFIG", "Raw:" or "SyntaxError" is shown. Add-spot failure says offline vs "Couldn't reach the server" instead of always "timed out".
 - Severity: High
 - Lens: Content & writing
 - Principle: Responsibility

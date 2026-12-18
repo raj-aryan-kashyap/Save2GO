@@ -679,7 +679,12 @@ async function submitNewSpotToCloud() {
         document.getElementById('new-keyword').value = ''; 
         document.getElementById('new-notes').value = '';
         toggleQuickAddModal(false); setTimeout(() => syncData(true), 1000);
-    } catch(err) { v6Alert("Couldn't save the spot", 'The connection timed out. Check your internet and try again.', 'error'); } 
+    } catch(err) {   // UX-E-04: say what is known, not "timed out" for every failure
+        console.warn('[Add spot] save failed:', err);
+        v6Alert("Couldn't save the spot", navigator.onLine === false
+            ? "You're offline. Your details are still in the form; try again when you're connected."
+            : "Couldn't reach the server. Your details are still in the form. Check your connection and try again.", 'error');
+    } 
     finally { submitBtn.innerHTML = "<i class='fa-solid fa-floppy-disk mr-2'></i> Save"; submitBtn.disabled = false; }
 }
 
@@ -997,6 +1002,22 @@ function _aiAssistWasStopped(err, ctrl) {
     return !!(ctrl && (ctrl._s2gCancelled || ctrl._s2gTimedOut)) || (err && err.name === 'AbortError' && !ctrl);
 }
 
+// UX-E-04 (18 Dec 2026): people see four plain messages; the raw server text goes to the console.
+// Before: server text was shown as-is, e.g. "…try switching to gemini-1.5-flash in
+// AI_ASSIST_CONFIG. Raw: {…}" or "A server error occurred: SyntaxError…".
+function _s2gAiError(raw, stage) {
+    const txt = String(raw || '');
+    if (txt) console.warn('[AI Assist] ' + stage + ' error:', txt);
+    const offline = navigator.onLine === false || /failed to fetch|network|load failed|err_internet|timeout|timed out/i.test(txt);
+    if (offline) return { title: 'Couldn\u2019t reach the server', detail: 'You might be offline. Your text is saved here; try again when you\u2019re connected.' };
+    if (/429|quota|rate.?limit|too many|overload|busy|503|unavailable|resource.?exhausted/i.test(txt))
+        return { title: 'The AI is busy', detail: 'Too many requests right now. Wait a minute and try again. Your text is saved.' };
+    if (stage === 'read' && /parse|json|extract|no (spots|places|results)|could not|couldn.t|empty|invalid|unexpected token/i.test(txt))
+        return { title: 'The AI couldn\u2019t read that', detail: 'Try adding the place name and city, or paste a single link.' };
+    if (stage === 'save') return { title: 'Couldn\u2019t save the spots', detail: 'The AI read your text, but saving failed. Nothing was added. Tap Retry to save the same result.' };
+    return { title: 'Something went wrong on our side', detail: 'Your text is saved. Try again in a moment.' };
+}
+
 /* ── Step 1: Gemini API ─────────────────────────────────────────────────── */
 
 async function _aiAssistStep1(text) {
@@ -1023,12 +1044,8 @@ async function _aiAssistStep1(text) {
         if (!json || json.result !== 'success') {
             _aiAssistRetryFn = function() { _aiAssistStep1(text); };
             _aiAssistShowPanel('error');
-            _aiAssistShowError(
-                'AI Processing Failed',
-                (json && json.error)
-                    || 'Gemini could not process your input. Try rephrasing or adding more detail.',
-                true
-            );
+            const m = _s2gAiError((json && json.error) || 'no spots extracted', 'read');
+            _aiAssistShowError(m.title, m.detail, true);
             return;
         }
 
@@ -1046,15 +1063,9 @@ async function _aiAssistStep1(text) {
         _aiAssistClearTimers();
         _aiAssistRetryFn = function() { _aiAssistStep1(text); };
         const msg   = err && err.message ? err.message : String(err);
-        const isNet = /network|timeout|connect|fetch/i.test(msg);
         _aiAssistShowPanel('error');
-        _aiAssistShowError(
-            isNet ? 'No Response from Server' : 'Connection Error',
-            isNet
-                ? 'No server connection. Check your internet and try again.'
-                : 'A server error occurred: ' + msg,
-            true
-        );
+        const m = _s2gAiError(msg, 'read');
+        _aiAssistShowError(m.title, m.detail, true);
     }
 }
 
@@ -1086,12 +1097,8 @@ async function _aiAssistStep3(text) {
             // AI data still in _aiAssistParsedData — retry DB only, no Gemini re-call
             _aiAssistRetryFn = function() { _aiAssistStep3(text); };
             _aiAssistShowPanel('error');
-            _aiAssistShowError(
-                'Save Error',
-                (json && json.error)
-                    || 'AI processed your data but saving failed. Your result is saved. Tap Retry to try again.',
-                true
-            );
+            const m = _s2gAiError((json && json.error) || 'save failed', 'save');
+            _aiAssistShowError(m.title, m.detail, true);
             return;
         }
 
@@ -1107,12 +1114,8 @@ async function _aiAssistStep3(text) {
         _aiAssistRetryFn = function() { _aiAssistStep3(text); };
         const msg = err && err.message ? err.message : String(err);
         _aiAssistShowPanel('error');
-        _aiAssistShowError(
-            'Database Error',
-            'Failed to write to the sheet: ' + msg
-                + '. Your AI result is preserved — tap Retry to try saving again.',
-            true
-        );
+        const m = _s2gAiError(msg, 'save');
+        _aiAssistShowError(m.title, m.detail, true);
     }
 }
 
@@ -4378,6 +4381,19 @@ function _sgpCondCard(icon, label, value, sublabel) {
  * @param {object} result       - location + weatherData object
  * @param {string|null} targetDateStr - YYYY-MM-DD target date, or null for default (today)
  */
+// UX-D-02 (18 Dec 2026): sky darkness in words. The estimator returns `.bortle`, but the
+// templates read `.class`, which printed "Bortle undefined" and "Bundefined".
+function _s2gSkyLabel(b) {
+    if (!b) return 'Sky darkness unknown';
+    const words = String(b.label || '').replace(/\s*\(Bortle \d\)\s*/, '').trim();
+    const nice = words ? words.charAt(0) + words.slice(1).toLowerCase() : 'Sky';
+    return b.bortle ? `${nice} · Bortle ${b.bortle} of 9` : nice;
+}
+function _s2gSkyShort(b) {
+    const words = b ? String(b.label || '').replace(/\s*\(Bortle \d\)\s*/, '').trim() : '';
+    return words ? words.charAt(0) + words.slice(1).toLowerCase() : 'Sky';
+}
+
 function _sgpRenderResults(result, targetDateStr = null) {
     const container = document.getElementById('sgpResults');
     if (!container) return;
@@ -4522,36 +4538,26 @@ function _sgpRenderResults(result, targetDateStr = null) {
         return { icon, color, illumPct };
     };
 
+    // UX-D-01 + UX-D-25 (18 Dec 2026): readable day cards. Before: date 8.5 px, quality word 7.5 px
+    // cut to its first word ("Very Poor" → "Very"), moon "72%" at 7 px, "92% conf" at 6.5 px slate-700,
+    // past cards at 38 % opacity. Now: 12 px floor, full quality word, "Moon 72% lit", reliability
+    // only when it is low, past cards labelled instead of faded.
     const dayCardHtml = dayScores.map(({ score, conf, qual, dayLabel, border, moon, isTarget, isPast }) => {
         const mi = _moonMiniIcon(moon);
-        // Target card: wider, glowing, larger score; past cards: dimmed
-        const cardWidth  = isTarget ? 'min-w-[72px]' : 'min-w-[58px]';
-        const cardBg     = isTarget
-            ? 'background:rgba(30,10,60,0.90);'
-            : 'background:rgba(13,10,26,0.7);';
-        const glowStyle  = isTarget
-            ? 'box-shadow:0 0 0 2px rgba(139,92,246,0.55),0 0 18px rgba(139,92,246,0.22);'
-            : '';
-        const opacity    = isPast ? 'opacity:0.38;' : '';
-        const scoreSize  = isTarget ? 'text-[26px]' : 'text-[22px]';
-        const targetTag  = isTarget
-            ? `<span class="text-[6.5px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full mb-0.5"
-                    style="background:rgba(139,92,246,0.25);color:rgb(196,181,253);border:1px solid rgba(139,92,246,0.40);">
-                ${isPast ? 'Past' : 'Target'}
-               </span>`
-            : (isPast ? `<span class="text-[6.5px] text-slate-700 uppercase tracking-wide">Past</span>` : '');
+        const qWord = qual.label.charAt(0) + qual.label.slice(1).toLowerCase();
+        const tag = isTarget ? `<span class="v6-sg-tag">${isPast ? 'Past' : 'Selected'}</span>`
+                  : isPast ? '<span class="v6-sg-tag is-past">Past</span>' : '';
+        const lowRel = conf < 60;
+        const aria = `${dayLabel}${isPast ? ', past' : ''}: score ${score}, ${qWord}, moon ${mi.illumPct}% lit${lowRel ? ', low reliability' : ''}`;
         return (
-            `<div class="flex-shrink-0 flex flex-col items-center gap-1 rounded-xl p-2.5 ${cardWidth}" ${isTarget ? 'data-sel="1"' : ''}
-                  style="${cardBg}border:1px solid ${border};${glowStyle}${opacity}">
-                <span class="text-[8.5px] font-black text-slate-400 uppercase tracking-wide tabular-nums">${dayLabel}</span>
-                ${targetTag}
-                <span class="${scoreSize} font-black leading-none tabular-nums" style="color:${qual.color}">${score}</span>
-                <span class="text-[7.5px] font-bold" style="color:${qual.color}aa">${qual.label.split(' ')[0]}</span>
-                <div class="flex items-center gap-1 mt-0.5">
-                    <i class="${mi.icon} text-[8px]" style="color:${mi.color}"></i>
-                    <span class="text-[7px] font-bold tabular-nums" style="color:${mi.color}">${mi.illumPct}%</span>
-                </div>
-                <span class="text-[6.5px] text-slate-700 tabular-nums">${conf}% conf</span>
+            `<div class="v6-sg-day${isTarget ? ' is-target' : ''}${isPast ? ' is-past' : ''}" ${isTarget ? 'data-sel="1"' : ''}
+                  style="border-color:${border};" role="group" aria-label="${aria}">
+                <span class="v6-sg-date">${dayLabel}</span>
+                ${tag}
+                <span class="v6-sg-score" style="color:${qual.color}">${score}</span>
+                <span class="v6-sg-qual" style="color:${qual.color}">${qWord}</span>
+                <span class="v6-sg-moon"><i class="${mi.icon}" style="color:${mi.color}" aria-hidden="true"></i> Moon ${mi.illumPct}% lit</span>
+                ${lowRel ? '<span class="v6-sg-rel">Low reliability</span>' : ''}
             </div>`
         );
     }).join('');
@@ -4602,7 +4608,7 @@ function _sgpRenderResults(result, targetDateStr = null) {
                 <div class="flex items-center gap-2 mt-1.5 flex-wrap">
                     <span class="text-[9px] font-bold px-2 py-0.5 rounded-full"
                           style="background:rgba(139,92,246,0.12);color:rgba(196,181,253,0.85);border:1px solid rgba(139,92,246,0.22);">
-                        Bortle ${bortle.class} · ${bortle.label}
+                        ${_s2gSkyLabel(bortle)}
                     </span>
                     <span class="text-[8px] text-slate-600">Updated ${_sgpTimeAgo(fetchedAt)}</span>
                 </div>
@@ -4651,10 +4657,7 @@ function _sgpRenderResults(result, targetDateStr = null) {
                 <span class="text-[8px] text-slate-600 ml-auto">±3 days shown</span>
             </div>` : ''}
             <div class="flex gap-2 overflow-x-auto pb-1 wd-forecast-strip">${dayCardHtml}</div>
-            <div class="text-[7.5px] text-slate-700 mt-1.5 flex items-center justify-between">
-                <span>Moon % = illumination · Conf % = forecast confidence</span>
-                <span>Bortle ${bortle.class}</span>
-            </div>
+            <!-- UX-D-01/D-25: the 7.5 px legend ("Moon % = illumination · Conf %…") is gone; each card says what it means -->
         </div>
 
         <!-- Pick a Date / date picker trigger -->
@@ -5026,9 +5029,9 @@ function _sgpRenderSaved() {
                     </div>
                     <div class="flex items-center gap-2 mt-1">
                         <div class="flex items-center gap-0.5 flex-shrink-0">${dots}</div>
-                        <span class="text-[8px] text-slate-600">B${bortle.class} · ${ago}</span>
+                        <span class="text-[8px] text-slate-600">${_s2gSkyShort(bortle)} · ${ago}</span>
                     </div>
-                    <div class="text-[9px] mt-0.5 font-bold" style="color:${bestQ.color}aa">Best: ${best} · ${bestQ.label}</div>
+                    <div class="text-[9px] mt-0.5 font-bold" style="color:${bestQ.color}">Best night: ${best} · ${bestQ.label.charAt(0) + bestQ.label.slice(1).toLowerCase()}</div>
                 </div>
                 <button onclick="event.stopPropagation();_sgpDeleteSaved(${displayIdx});"
                         class="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full"
