@@ -3365,3 +3365,29 @@ button, a, label, select, [role="button"], .v6-chip, .v6-fchip { touch-action: m
     background: var(--v6-surface-solid); border-color: #667290;
     box-shadow: -16px 0 14px -4px rgba(11, 15, 23, 0.95), var(--v6-shadow);   /* fade the chips that scroll under it */
 }
+
+/* ── UX-B-11 (18 Dec 2026): approximate (city-centre) pins look approximate ── */
+.custom-map-cube.is-approx { background: rgba(22, 28, 40, 0.75) !important; border: 2px dashed #fbbf24 !important; box-shadow: none !important; }
+.custom-map-cube.is-approx i { color: #fde68a !important; }
+.v6-approx-badge {
+    position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px;
+    background: #fbbf24; color: #1c1917; font: 700 12px/16px system-ui, sans-serif; text-align: center; pointer-events: none;
+}
+
+/* ── UX-B-06 (18 Dec 2026): Directions sheet status + helper text ── */
+.v6-rte-status { display: flex; align-items: flex-start; justify-content: center; gap: 8px; font-size: 13px; line-height: 1.4; color: var(--v6-text-2); text-align: left; padding: 2px 4px; }
+.v6-rte-status.hidden { display: none; }
+.v6-rte-status i { margin-top: 2px; }
+.v6-rte-status.is-error { color: #fca5a5; } .v6-rte-status.is-ok { color: var(--v6-ok); } .v6-rte-status.is-busy { color: #c9c2ff; }
+#v6RouteSheet p { color: var(--v6-text-2) !important; }
+
+/* ── UX-F-04 (18 Dec 2026): trip agenda controls — 44 px targets, visible outlines ──
+   Before: done check 28×28 px, ring #4b5468 (2.25:1); grip 32 px wide, same grey; Map/Route/Add 38 px tall. */
+.v6-stop-check { position: relative; border-color: #7d869a; }                 /* 4.67:1 on #161c28 */
+.v6-stop-check::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; }   /* 44 × 44 hit area, 28 px look */
+.v6-stop-grip { width: 44px; color: #7d869a; }
+.v6-ag-actions .v6-btn { height: 44px; }
+
+/* ── UX-E-08 (18 Dec 2026): Maps link feedback in Add a spot ── */
+.v6-qa-hint.is-warn { color: #fcd34d; }
+.v6-qa-hint.is-ok { color: var(--v6-ok); }

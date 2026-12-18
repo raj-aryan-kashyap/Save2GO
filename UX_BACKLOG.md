@@ -7,7 +7,7 @@ Companion to `USER_FLOWS.md`. That file says **what the app does**; this file sa
 
 The code baseline is the same as v1 (service worker `save2go-v5-r37`).
 
-**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Batch 4, 18 Dec 2026, `save2go-v5-r43`: UX-D-01 + UX-D-25 + UX-D-02 (stargazing planner cards), UX-C-02 (Filters chip always visible), UX-D-10 (sky overlay no longer blocks the map), UX-E-04 (plain AI error messages), UX-A-26 (refresh on resume / network back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
+**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. Batch 5, 18 Dec 2026, `save2go-v5-r44`: UX-A-01 (GPS errors no longer block the map), UX-B-06 (readable route errors), UX-B-11 (approximate pins marked), UX-F-04 (44 px itinerary targets), UX-E-08 (Maps link check in Add a spot). First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Batch 4, 18 Dec 2026, `save2go-v5-r43`: UX-D-01 + UX-D-25 + UX-D-02 (stargazing planner cards), UX-C-02 (Filters chip always visible), UX-D-10 (sky overlay no longer blocks the map), UX-E-04 (plain AI error messages), UX-A-26 (refresh on resume / network back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
 
 ## How to read this backlog
 
@@ -1443,7 +1443,8 @@ Scores use each skill's own method (see its digest). Area 0 is cross-cutting, so
 ## Part A — App shell, account, settings, sync, GPS, feedback
 Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, alerts.md, feedback.md, loading.md, launching.md, managing-accounts.md, privacy.md, settings.md, tab-bars.md, modality.md, writing.md, onboarding.md.
 
-### ☐ UX-A-01 · Stop the GPS error dialog from interrupting tasks and killing tracking
+### ☑ UX-A-01 · Stop the GPS error dialog from interrupting tasks and killing tracking
+- **Status:** Done 18 Dec 2026 (batch 5). Only "Location is blocked" (permission denied) still opens a dialog, now `role="alertdialog"` with `aria-modal`, title and message linked. Weak signal and no-fix errors no longer open anything over the map: the HUD says "Searching for GPS…", the app retries quietly every 15 s (3 times per session), and you see one non-blocking snack per session ("Still no GPS. Try near a window or outdoors." with Try again), or straight away when you tapped GPS yourself. UX_CHANGELOG.md, batch 5, change 1.
 - Severity: High
 - Lens: Interaction
 - Principle: Agency
@@ -2674,7 +2675,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: grep for the string "Directions" (0 duplicates); Label audit (UXH-20); check disabled-with-reason (DET-43).
 - Severity review: keep Medium.
 
-### ☐ UX-B-06 · Route errors are 9 px, unannounced, and the sheet mixes Title Case with sentence case
+### ☑ UX-B-06 · Route errors are 9 px, unannounced, and the sheet mixes Title Case with sentence case
+- **Status:** Done 18 Dec 2026 (batch 5). `#rteStatus` 9 px → 13 px with `role="status"`/`aria-live`, icon + word + colour per tone (error, working, done). Raw OSRM/HTTP errors replaced by plain messages with a next step; short-link, no-start/end and coordinate-format messages rewritten. Labels in sentence case: "Maps link", "On foot", "Show route", "Clear route". UX_CHANGELOG.md, batch 5, change 2.
 - Fix with: UX-0-04 (cross-cutting)
 - Severity: High
 - Lens: Accessibility
@@ -2829,7 +2831,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: bounding-box script on pins; Tab through pins (order = spots sheet order); test with 5 coincident spots; contrast tool on cluster text.
 - Severity review: keep Medium; raise to High if the VoiceOver pass shows the map is unusable (B-13 register).
 
-### ☐ UX-B-11 · Approximate (city-centre) pins look exact
+### ☑ UX-B-11 · Approximate (city-centre) pins look exact
+- **Status:** Done 18 Dec 2026 (batch 5). Spots without their own coordinates (22 of 683 in the test data) now show a dashed amber pin with a "~" badge and the tooltip "(approximate: Paris centre)"; the card says "Approximate: city centre" or "No location". UX_CHANGELOG.md, batch 5, change 3. Follow-up: approximate pins in the same city stack on one point.
 - Severity: Medium → **High** (skill review)
 - Lens: Visual & craft
 - Principle: Responsibility
@@ -5786,7 +5789,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: DET error checklist; microinteractions Rules-and-State "Error State Principles" (preserve work, next to field, forward path); VoiceOver reads the error when focus lands.
 - Severity review: keep Medium.
 
-### ☐ UX-E-08 · Link intent and "no location" consequence are hidden at entry time
+### ☑ UX-E-08 · Link intent and "no location" consequence are hidden at entry time
+- **Status:** Done 18 Dec 2026 (batch 5). The Maps link field checks the link as you type and on leaving the field, using the same two patterns as the Apps Script: "✓ Location found" (green), or an amber ⚠ for short `maps.app.goo.gl` links, Maps links with no position, and non-Maps text, each saying what to do. Placeholder now shows a full `google.com/maps/…` link. Hint is `aria-live`. UX_CHANGELOG.md, batch 5, change 5.
 - Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Purpose
@@ -6731,7 +6735,8 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Dev checklist: microinteractions toast edge-case list (MI-88); run "10 rapid repeats" boundary (MI-44); verify the Undo hit area is at least 44 px in the live target scan; test the 360×640 layout.
 - Severity review: keep Medium for the duration and target; raise the "history lost on the next action" part to High if UX-0-07 ships without it (Nielsen 3).
 
-### ☐ UX-F-04 · Enlarge and strengthen the primary agenda controls (done check, grip, day actions)
+### ☑ UX-F-04 · Enlarge and strengthen the primary agenda controls (done check, grip, day actions)
+- **Status:** Done 18 Dec 2026 (batch 5). Done check keeps its 28 px look with a 44×44 hit area (`::after` inset −8 px) and a 4.67:1 border (#7d869a); drag grip 32 → 44 px wide at the same contrast; agenda action buttons 38 → 44 px tall. UX_CHANGELOG.md, batch 5, change 4.
 - Fix with: UX-0-05 (cross-cutting)
 - Severity: High
 - Lens: Accessibility

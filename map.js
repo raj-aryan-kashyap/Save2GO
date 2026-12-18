@@ -174,6 +174,12 @@ Object.entries(_CITY_CENTER_DEFAULTS).forEach(([key, coords]) => {
  * or the cached city-centre if not.  Returns null if neither is available.
  * The spot object is never mutated.
  */
+function _s2gHasRealCoords(spot) {
+    const rawLat = String((spot && spot.latitude)  || '').trim();
+    const rawLon = String((spot && spot.longitude) || '').trim();
+    const lat = parseFloat(rawLat), lon = parseFloat(rawLon);
+    return rawLat !== '' && rawLat !== '0' && !isNaN(lat) && !isNaN(lon) && !(lat === 0 && lon === 0);
+}
 function _resolveSpotCoords(spot) {
     const rawLat = String(spot.latitude  || '').trim();
     const rawLon = String(spot.longitude || '').trim();
@@ -644,7 +650,44 @@ function updateGpsHudStatus(statusKey, labelText) {
  *   'signal_timeout'    — GPS fix timed out; Retry button re-pings
  *   'unavailable'       — position unavailable (indoor, no satellite); Retry button
  */
+// UX-A-01 (18 Dec 2026): only "location blocked" needs a blocking dialog — the user must act in
+// settings. A weak signal or no fix is temporary, so it no longer opens a modal over the map.
+// Before: every timeout/unavailable error opened a full-screen modal, sometimes repeatedly.
+// Now: the HUD keeps saying "Searching for GPS…", we retry quietly (every 15 s, max 3 per session),
+// and the user sees at most one non-blocking snack per session — or straight away when they tapped GPS.
+let _gpsUserInitiated = false;
+let _gpsQuietRetries = 0;
+let _gpsQuietRetryTimer = null;
+let _gpsSoftNoticeShown = false;
+const _GPS_QUIET_RETRY_MAX = 3;
+function _gpsSoftFail(errorType) {
+    const userTapped = _gpsUserInitiated;
+    _gpsUserInitiated = false;
+    const msg = errorType === 'signal_timeout'
+        ? 'Still no GPS. Try near a window or outdoors.'
+        : "Can't find your location. Check location services are on.";
+    if (userTapped || !_gpsSoftNoticeShown) {
+        _gpsSoftNoticeShown = true;
+        const retry = () => { _gpsQuietRetries = 0; _gpsUserInitiated = true; startLiveHardwareGPSTracking(); };
+        if (typeof window.v6Snack === 'function') window.v6Snack(msg, 'Try again', retry, 7000);
+        else if (typeof window.v6Toast === 'function') window.v6Toast(msg, 5000, 'warn');
+    }
+    if (_gpsQuietRetries < _GPS_QUIET_RETRY_MAX) {
+        _gpsQuietRetries++;
+        updateGpsHudStatus('syncing', 'Searching for GPS…');
+        clearTimeout(_gpsQuietRetryTimer);
+        _gpsQuietRetryTimer = setTimeout(() => {
+            _gpsQuietRetryTimer = null;
+            if (!gpsStatusCachedBool) startLiveHardwareGPSTracking();
+        }, 15000);
+    } else {
+        updateGpsHudStatus('off', 'GPS Off');
+    }
+}
+
 function _showGpsErrorModal(errorType) {
+    if (errorType !== 'permission_denied') { _gpsSoftFail(errorType); return; }
+    _gpsUserInitiated = false;
     const modal = document.getElementById('gpsInstructionsOverlayModal');
     if (!modal) return;
 
@@ -698,6 +741,9 @@ function handleGpsBadgeClickAction(event) {
     // Pause the HUD cycle on tap — resumes when the GPS modal closes (or after 4 s)
     if (typeof hudCyclePauseForGpsTap === 'function') hudCyclePauseForGpsTap();
 
+    _gpsUserInitiated = true;   // UX-A-01: a tap gets immediate feedback if it fails
+    _gpsQuietRetries = 0;
+    clearTimeout(_gpsQuietRetryTimer); _gpsQuietRetryTimer = null;
     startLiveHardwareGPSTracking();
 }
 
@@ -769,6 +815,7 @@ function startLiveHardwareGPSTracking() {
 
             gpsStatusCachedBool  = true;
             gpsLastKnownDenied   = false;
+            _gpsQuietRetries = 0; _gpsUserInitiated = false;   // UX-A-01
             lastGpsSuccessTime   = Date.now();
             userLat              = pos.coords.latitude;
             userLon              = pos.coords.longitude;
@@ -1652,8 +1699,12 @@ function renderSingleMarkerElement(spot, latOffset, lonOffset, itinBadge = null)
             _badgeHTML = `<div class="itin-map-badge">${itinBadge.num}</div>`;
         }
     }
+    // UX-B-11 (18 Dec 2026): spots placed at their city centre (no coordinates saved) look different —
+    // dashed hollow pin + "~" badge — instead of looking exactly located.
+    const _approx = !_s2gHasRealCoords(spot);
     const iconHTML = `<div style="position:relative;display:inline-block;width:36px;height:36px;">` +
-        `<div class="custom-map-cube ${baseThemeClasses} ${stateClasses}"><i class="fa-solid ${categoryIconClass}"></i></div>` +
+        `<div class="custom-map-cube ${baseThemeClasses} ${stateClasses}${_approx ? ' is-approx' : ''}"><i class="fa-solid ${categoryIconClass}"></i></div>` +
+        (_approx ? `<div class="v6-approx-badge" aria-hidden="true">~</div>` : '') +
         `${_badgeHTML}</div>`;
     const customMarkerIcon = L.divIcon({ html: iconHTML, className: '', iconSize: [36, 36], iconAnchor: [18, 18] });
     
@@ -1666,7 +1717,8 @@ function renderSingleMarkerElement(spot, latOffset, lonOffset, itinBadge = null)
     const finalLon = _base.lon + lonOffset;
     // Starred pins get a large zIndexOffset so they always render on top of
     // non-starred pins when spots overlap or are fanned out from a cluster.
-    const leafMarker = L.marker([finalLat, finalLon], { icon: customMarkerIcon, zIndexOffset: isStarred ? 1000 : 0 });
+    const leafMarker = L.marker([finalLat, finalLon], { icon: customMarkerIcon, zIndexOffset: isStarred ? 1000 : 0,
+        title: _approx ? `${spot.spot_name || 'Spot'} (approximate: ${spot.city || 'city'} centre)` : (spot.spot_name || '') });
 
     leafMarker.on('click', (event) => {
         L.DomEvent.stopPropagation(event);
@@ -1727,9 +1779,18 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     }
     
     const distHUD = document.getElementById('trayDistanceBadge');
-    distHUD.innerHTML = spotObj.distStr;
+    // UX-B-11: name the approximation instead of "Missing Location" / "No location"
+    const _approxCard = !_s2gHasRealCoords(spotObj);
+    if (_approxCard) {
+        const _hasCentre = spotObj.city && cityCenterCache.has(String(spotObj.city).trim().toLowerCase());
+        distHUD.textContent = _hasCentre ? 'Approximate: city centre' : 'No location';
+        distHUD.title = _hasCentre ? `Shown at the centre of ${spotObj.city}. Add a full Maps link to place it exactly.` : 'No map position saved for this spot.';
+    } else {
+        distHUD.innerHTML = spotObj.distStr || '';
+        distHUD.removeAttribute('title');
+    }
     
-    if(spotObj.distStr.includes("Missing Location")) {
+    if(_approxCard || String(spotObj.distStr || '').includes("Missing Location")) {
         distHUD.className = "text-xs font-mono font-bold bg-amber-500/10 text-amber-400 px-2 py-1 rounded-lg border border-amber-500/20 shrink-0 h-fit";
     } else {
         distHUD.className = "text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-pink-500/10 text-pink-400";

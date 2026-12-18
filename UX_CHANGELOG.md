@@ -6,6 +6,72 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-18 · Batch 5: five more high-impact fixes
+
+**Release:** service worker `save2go-v5-r43` → `save2go-v5-r44`. Files changed: `map.js`, `aap.js`, `ui_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots are in `ux-changes/2026-12-18c/`.
+
+**Pending check before picking:** batches 1–4 have no part-done (◐) items left; old follow-ups are closed or tracked by their own backlog items. So these are new items: the remaining High items with the most reach (GPS, routes, map trust, daily itinerary taps, adding spots).
+
+### 1 · GPS errors no longer block the map (UX-A-01)
+
+| | Before | After |
+|---|---|---|
+| Weak signal / no fix | Full-screen dialog over whatever you were doing, every time; tracking stopped | No dialog. HUD says "Searching for GPS…"; quiet retry every 15 s, 3 per session |
+| What you're told | Modal with Try again | One non-blocking snack per session: "Still no GPS. Try near a window or outdoors." + Try again; immediately if you tapped GPS yourself |
+| Location blocked | Dialog (no role) | Still a dialog (you must act in settings), now `role="alertdialog"`, `aria-modal`, title + message linked |
+
+| Before | After |
+|---|---|
+| ![before](ux-changes/2026-12-18c/a01-before-gps-modal.png) | ![after](ux-changes/2026-12-18c/a01-after-gps-snack.png) |
+
+Test (geolocation stubbed): TIMEOUT → modal stays hidden, snack shown, retry count 1; second background failure → no second snack, retry count 2; PERMISSION_DENIED → "Location is blocked" dialog.
+
+### 2 · Route errors readable and plain (UX-B-06)
+
+| | Before | After |
+|---|---|---|
+| Status text | 9 px, not announced | 13 px, `role="status"` + `aria-live`, icon + word + colour per tone |
+| Errors | Raw "OSRM error: …" / HTTP codes | "We couldn't plan that route. Check both places are on a road and try again." (offline variant) |
+| Short link | "Please use the full Maps link" | "That's a short link. Open it in Google Maps, then copy the full address from the browser bar." |
+| Labels | Title Case mix ("On Foot", "Show Route") | Sentence case: "Maps link", "On foot", "Show route", "Clear route" |
+
+| Before | After |
+|---|---|
+| ![before](ux-changes/2026-12-18c/b06-before-route-sheet.png) | ![after](ux-changes/2026-12-18c/b06-after-route-status.png) |
+
+### 3 · Approximate pins marked (UX-B-11)
+
+Spots without their own coordinates were drawn at the city centre in the same style as exact pins. Now: dashed amber outline, "~" badge, tooltip "(approximate: Paris centre)", card chip "Approximate: city centre" / "No location". Test data: 22 approximate pins rendered, 22 badges.
+
+![after](ux-changes/2026-12-18c/b11-after-approx-pins.png)
+
+Follow-up: approximate pins in one city still stack on the same point.
+
+### 4 · Itinerary targets 44 px (UX-F-04)
+
+| Control | Before | After |
+|---|---|---|
+| Done check | 28×28 hit area, faint border | 28 px look, **44×44** hit area (`::after` −8 px), border #7d869a (4.67:1) |
+| Drag grip | 32 px wide | **44 px** wide, same contrast |
+| Agenda actions | 97×38 | height **44 px** |
+
+Measured with computed styles in the harness.
+
+### 5 · Maps link checked while adding a spot (UX-E-08)
+
+| Link typed | Hint after |
+|---|---|
+| `google.com/maps/place/…/@48.85,2.29,17z` or `?q=48.85,2.29` | ✓ Location found. The spot will be placed on the map. (green) |
+| `maps.app.goo.gl/…` | ⚠ Short links can't be placed on the map. Open it in Google Maps and copy the full link from the address bar. |
+| Maps link without a position | ⚠ This link has no map position… (it contains @ and two numbers) |
+| Other text | ⚠ This doesn't look like a Google Maps link. Without one, the spot only shows in the list. |
+
+Uses the same two patterns as the Apps Script; hint is `aria-live`; placeholder now a full `google.com/maps/…` link. Before, nothing was said and the spot was saved with "No location".
+
+![after](ux-changes/2026-12-18c/e08-after-short-link-warning.png)
+
+**Tests:** `node` syntax check on `map.js`, `aap.js`, `ui_v6.js`, `sw.js`; all checks in the 390×780 harness with POSTs intercepted; localStorage restored byte-for-byte (35 keys).
+
 ## 2026-12-18 · Batch 4: five more high-impact fixes
 
 **Release:** service worker `save2go-v5-r42` → `save2go-v5-r43`. Files changed: `aap.js`, `map.js`, `ui_v6.js`, `style.css`, `sw.js`. Screenshots are in `ux-changes/2026-12-18b/`; before screenshots were captured before any code change.
@@ -168,7 +234,7 @@ Chosen as the next High items with the most reach for their effort.
 - **Safety:** 0 JavaScript errors; 0 writes reached the backend; the browser's saved data was restored byte for byte afterwards; `node` syntax check passes on every changed script.
 - **Not tested on a phone yet:** VoiceOver and TalkBack announcements, and how the offline strip and pins look on a real screen.
 
-**Still open (not in this batch):** the spot-row label still hides visited, distance and opening info (UX-E-14), and the move-guidance banner's ✕ (register I-05) is unchanged.
+**Still open (not in this batch):** the spot-row label still hides visited, distance and opening info (UX-E-14), and the move-guidance banner's ✕ (register I-05) is unchanged. *Closed 18 Dec 2026 in change 10.*
 
 ---
 
@@ -472,7 +538,7 @@ Considered and deferred: UX-D-01 (Critical, but a large rebuild of the stargazin
 |---|---|---|
 | ![after map](ux-changes/2026-12-17/fix1-after-map.png) | ![after spots](ux-changes/2026-12-17/fix1-after-spots.png) | ![after itinerary](ux-changes/2026-12-17/fix1-after-itinerary.png) |
 
-**Follow-ups left open**
+**Follow-ups left open** *(18 Dec 2026: both are tracked as backlog items — design tokens UX-0-13 and text scale UX-0-04 / UX-E-22; nothing here is half-done)*
 - Chips still sit on `#283044`, where `#8c95a8` measures 4.37:1. Chip labels use `--v6-text-2` today, so they pass. Moving chips to surface 3 is in the "Design token proposal" section of the backlog.
 - The legacy greys inside JavaScript inline styles (for example `color:#475569` in the AI Assist step labels) are not covered by the class override. They are covered later by UX-0-04 and UX-E-22.
 
@@ -514,7 +580,7 @@ Considered and deferred: UX-D-01 (Critical, but a large rebuild of the stargazin
 |---|---|---|
 | ![after progress](ux-changes/2026-12-17/fix2-after-progress-with-cancel.png) | ![after 20 s](ux-changes/2026-12-17/fix2-after-20s-reassurance.png) | ![after cancel](ux-changes/2026-12-17/fix2-after-cancelled-text-kept.png) |
 
-**Follow-ups left open:** a review step before AI results are saved (UX-E-03), and plain-language error copy for server errors (UX-E-04).
+**Follow-ups left open:** a review step before AI results are saved (UX-E-03), and plain-language error copy for server errors (UX-E-04). *UX-E-04 closed in batch 4; UX-E-03 is a separate backlog item (needs backend work).*
 
 ---
 

@@ -791,6 +791,29 @@
     // ════════════════════════════════════════════════════════════════════
     function init() {
         animateDrawerClose('toggleProfileDrawer', 'profileDrawer');
+        // UX-E-08 (18 Dec 2026): say at entry time whether the Maps link will place the spot on the map.
+        // Same two patterns the Apps Script uses (@lat,lng or ?q=lat,lng). Before: no feedback; short
+        // maps.app.goo.gl links silently produced a spot with "No location".
+        const mu = $('new-maps-url'), mh = $('new-maps-hint');
+        if (mu && mh) {
+            const DEF = mh.textContent;
+            const check = () => {
+                const v = mu.value.trim();
+                let dec = v; try { dec = decodeURIComponent(v); } catch (_) {}
+                let msg = DEF, tone = '';
+                if (!v) { msg = DEF; }
+                else if (/(^|\/\/)(maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(v)) { tone = 'warn'; msg = 'Short links can\u2019t be placed on the map. Open it in Google Maps and copy the full link from the address bar.'; }
+                else if (/@(-?\d+\.\d+),(-?\d+\.\d+)/.test(dec) || /[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/.test(dec)) { tone = 'ok'; msg = 'Location found. The spot will be placed on the map.'; }
+                else if (/google\.[a-z.]+\/maps|maps\.google\./i.test(v)) { tone = 'warn'; msg = 'This link has no map position. Open the place in Google Maps and copy the link from the address bar (it contains @ and two numbers).'; }
+                else { tone = 'warn'; msg = 'This doesn\u2019t look like a Google Maps link. Without one, the spot only shows in the list.'; }
+                mh.textContent = (tone === 'ok' ? '\u2713 ' : tone === 'warn' ? '\u26A0 ' : '') + msg;
+                mh.classList.toggle('is-ok', tone === 'ok'); mh.classList.toggle('is-warn', tone === 'warn');
+            };
+            let t = null;
+            mu.addEventListener('input', () => { clearTimeout(t); t = setTimeout(check, 350); });
+            mu.addEventListener('blur', check);
+            mu.addEventListener('change', check);
+        }
         // UX-A-04: react to the connection right away; sync again when it comes back
         window.addEventListener('offline', () => { offlineStrip(true); refreshAvatar(); });
         window.addEventListener('online', () => {

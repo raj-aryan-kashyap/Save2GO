@@ -7040,11 +7040,22 @@ async function rteShowRoute() {
     const showBtn  = document.getElementById('rteShowBtn');
     const statusEl = document.getElementById('rteStatus');
 
+    // UX-B-06 (18 Dec 2026): 13 px status with an icon (not colour alone), announced politely,
+    // and errors that say how to fix them. Before: 9 px coloured text, no live region, raw
+    // messages such as "OSRM error 400: …".
     const setStatus = (msg, cls = 'text-slate-400') => {
         if (!statusEl) return;
-        statusEl.className = `text-[9px] text-center leading-relaxed ${cls}`;
-        statusEl.textContent = msg;
+        const tone = /red/.test(cls) ? 'is-error' : /emerald|green/.test(cls) ? 'is-ok' : /blue/.test(cls) ? 'is-busy' : '';
+        const icon = tone === 'is-error' ? 'fa-triangle-exclamation' : tone === 'is-ok' ? 'fa-check' : tone === 'is-busy' ? 'fa-circle-notch fa-spin' : 'fa-circle-info';
+        statusEl.className = `v6-rte-status ${tone}`;
+        statusEl.innerHTML = msg ? `<i class="fa-solid ${icon}" aria-hidden="true"></i><span></span>` : '';
+        if (msg) statusEl.querySelector('span').textContent = msg;
         statusEl.classList.toggle('hidden', !msg);
+    };
+    const friendly = (m) => {
+        const t = String(m || '');
+        if (/OSRM|HTTP \d|status \d|failed to fetch|network/i.test(t)) { console.warn('[Route] ', t); return navigator.onLine === false ? "You're offline. Routes need a connection." : "We couldn't plan that route. Check both places are on a road and try again."; }
+        return t;
     };
 
     setStatus('Finding route…', 'text-blue-400');
@@ -7056,17 +7067,17 @@ async function rteShowRoute() {
     try {
         if (_rteInputTab === 'link') {
             const raw = document.getElementById('rteLinkInput')?.value?.trim() || '';
-            if (!raw) throw new Error('Paste a Google Maps link first');
+            if (!raw) throw new Error('Paste a Google Maps directions link first.');
 
             // Shortened links can't be parsed client-side
             if (raw.includes('goo.gl') || raw.includes('maps.app')) {
-                throw new Error('Please use the full Maps link, not a short URL');
+                throw new Error("That's a short link. Open it in Google Maps, then copy the full address from the browser bar.");
             }
 
             setStatus('Parsing link…', 'text-blue-400');
             const parsed = await _rteParseGoogleMapsUrl(raw);
             if (!parsed) {
-                throw new Error('Couldn\'t read coordinates from that link — try the Coordinates tab');
+                throw new Error("That link has no start and end we can read. Use a Google Maps directions link, or the Coordinates tab.");
             }
             start = parsed.start;
             end   = parsed.end;
@@ -7076,8 +7087,8 @@ async function rteShowRoute() {
             const ev = document.getElementById('rteEndInput')?.value?.trim()   || '';
             start = _rteParseLatLon(sv);
             end   = _rteParseLatLon(ev);
-            if (!start) throw new Error('Invalid start — use "lat, lon" format');
-            if (!end)   throw new Error('Invalid end — use "lat, lon" format');
+            if (!start) throw new Error('Check the start: use "48.8584, 2.2945" or 48°51\'30"N 2°17\'40"E.');
+            if (!end)   throw new Error('Check the end: use "48.8584, 2.2945" or 48°51\'30"N 2°17\'40"E.');
         }
 
         setStatus('Fetching routes…', 'text-blue-400');
@@ -7086,15 +7097,15 @@ async function rteShowRoute() {
         if (result.ok) {
             const modeLabel = _rteMode === 'foot' ? 'walking' : 'driving';
             const altNote   = result.routeCount > 1
-                ? ` · ${result.routeCount - 1} alt route${result.routeCount > 2 ? 's' : ''} shown`
+                ? ` · ${result.routeCount - 1} other route${result.routeCount > 2 ? 's' : ''} shown`
                 : '';
-            setStatus(`Route drawn (${modeLabel})${altNote}`, 'text-emerald-400');
+            setStatus(`Route shown (${modeLabel})${altNote}`, 'text-emerald-400');
         } else {
             throw new Error(result.reason || 'No route found');
         }
 
     } catch (err) {
-        setStatus(err.message || 'Routing failed', 'text-red-400');
+        setStatus(friendly(err && err.message) || "We couldn't plan that route. Try again.", 'text-red-400');
         if (showBtn) showBtn.disabled = false;
         rteOnInputChange();  // re-evaluate enabled state
     }
