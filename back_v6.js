@@ -66,6 +66,7 @@
         [() => $('sgPlannerPanel'),             () => call('_sgpClosePlanner')],
         [() => $('weatherDrawerSheet'),         () => call('closeWeatherDrawer')],
         [() => $('currencyDrawerSheet'),        () => call('closeCurrencyDrawer')],
+        [() => $('cdPickerPanel'),              () => call('closeConverterCurrencyPicker')],   // inline picker closes before its sheet (D-C9)
         [() => $('mapDetailTrayHUD'),           () => call('dismissMapDetailTrayHUDCard')],
         [() => $('v6Hub'),                      () => { const b = $('v6HubBackdrop'); if (b) b.click(); }],
         [() => $('itinDetailMenuDrawer'),       () => call('closeItinDetailMenuDrawer')],
@@ -144,9 +145,64 @@
         suppressPop++;
         history.back();
     }
+    // ── UX-A-17 (17 Dec 2026): every layer behaves like a real modal ─────────────
+    // Before: Profile, Settings, Tasks, GPS and confirm dialogs had no aria-modal, no focus
+    // move, no focus trap, no focus return, and Escape was handled per sheet (sometimes two
+    // layers closed on one press). Now: the top layer gets role/aria-modal, focus moves into
+    // it, Tab stays inside it, Escape closes exactly one layer, and focus returns to the
+    // control that opened it.
+    const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    let topEl = null;
+    const openers = new Map();      // layer element → element focused before it opened
+    function isRealLayer(el) { return el && el.id !== 'globalFloatingActionPlusButton' && el !== document.body; }
+    function focusables(el) { return [...el.querySelectorAll(FOCUSABLE)].filter(x => x.offsetParent !== null && !x.closest('[inert]')); }
+    function syncFocus() {
+        const layers = openLayers();
+        const next = layers.length ? layers[0].el : null;
+        if (next === topEl) return;
+        const prev = topEl; topEl = next;
+        // a layer closed (or got covered): give focus back to whatever opened it
+        if (prev && !layers.some(l => l.el === prev)) {
+            const back = openers.get(prev); openers.delete(prev);
+            if (back && back.isConnected && back.offsetParent !== null && (!next || next.contains(back))) { try { back.focus({ preventScroll: true }); } catch (_) {} }
+        }
+        if (!isRealLayer(next)) return;
+        if (!openers.has(next)) {
+            const a = document.activeElement;
+            openers.set(next, (a && a !== document.body && !next.contains(a)) ? a : null);
+        }
+        const role = next.getAttribute('role');
+        if (!role) next.setAttribute('role', 'dialog');
+        if ((next.getAttribute('role') || '').indexOf('dialog') >= 0) next.setAttribute('aria-modal', 'true');
+        if (!next.contains(document.activeElement)) {
+            // Focus the dialog itself (screen readers read its name; no keyboard pops up)
+            const target = next.querySelector('[role="dialog"], [role="alertdialog"]') || next;
+            if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+            try { target.focus({ preventScroll: true }); } catch (_) {}
+        }
+    }
+    window.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' && e.key !== 'Tab') return;
+        const layers = openLayers(); if (!layers.length) return;
+        const top = layers[0];
+        if (e.key === 'Escape') {
+            // one press closes exactly one layer; stop the per-sheet handlers from closing more
+            e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+            top.close(top.el);
+            scheduleCheck(250);
+            return;
+        }
+        if (!isRealLayer(top.el)) return;
+        const f = focusables(top.el); if (!f.length) { e.preventDefault(); return; }
+        const first = f[0], last = f[f.length - 1], a = document.activeElement;
+        if (e.shiftKey && (a === first || !top.el.contains(a))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (a === last || !top.el.contains(a))) { e.preventDefault(); first.focus(); }
+    }, true);
+
     function check() {
         checkTimer = null;
         if (consumable()) arm(); else disarm();
+        try { syncFocus(); } catch (err) { console.warn('[back_v6] focus', err); }
     }
     function scheduleCheck(ms) {
         if (checkTimer) clearTimeout(checkTimer);

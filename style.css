@@ -3240,3 +3240,96 @@ button, a, label, select, [role="button"], .v6-chip, .v6-fchip { touch-action: m
 .v6-empty-card .v6-btn { min-height: 44px; min-width: 200px; margin-top: 4px; }
 .v6-empty-card .v6-row-sub { max-width: 280px; }
 @media (prefers-reduced-motion: reduce) { .v6-skel-rows > div { animation: none; } }
+
+/* ── UX-A-17 (17 Dec 2026): close buttons keep their 32 px look but get a 44 px hit area;
+   Profile / Settings / Tasks sheets slide out (0.2 s) instead of vanishing ── */
+.v6-x, .v6-sheet-close { position: relative; }
+.v6-x::after, .v6-sheet-close::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+.v6-drawer.is-closing { animation: v6FadeOut 0.2s ease-in forwards; pointer-events: none; }
+.v6-drawer.is-closing .v6-sheet-body { animation: v6DrawerDown 0.2s cubic-bezier(0.5, 0, 0.75, 0) forwards; }
+@keyframes v6FadeOut { to { background: rgba(0, 0, 0, 0); } }
+@keyframes v6DrawerDown { from { transform: none; opacity: 1; } to { transform: translateY(48px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .v6-drawer.is-closing, .v6-drawer.is-closing .v6-sheet-body { animation: none; } }
+[role="dialog"]:focus, [role="alertdialog"]:focus, .v6-drawer:focus { outline: none; }
+
+/* ── UX-E-13 (17 Dec 2026): Saved Spots secondary text — readable, not just "passing" ── */
+.v6-sl-sub { font-size: 13px; color: var(--v6-text-2); }                 /* was 12.5 px text-3 */
+.v6-sl-sub .is-ok i { font-size: 10px; }
+.v6-sl-row.is-done .v6-sl-sub { color: var(--v6-text-2); }
+.v6-sl-sech, .v6-sl-end { font-size: 13px !important; color: var(--v6-text-2) !important; }
+
+/* ── UX-F-05 (17 Dec 2026): trip agenda text — done stops, legs, tags, small times ── */
+.v6-stop.is-done .v6-stop-name { color: var(--v6-text-2); }                 /* was text-3 under opacity .6 */
+.v6-leg { font-size: 12px; color: var(--v6-text-2); }                       /* was text-3 */
+.v6-tag { font-size: 12px; }                                                 /* was 11 px */
+.v6-stop-time small { font-size: 12px; color: var(--v6-text-2); }           /* was 11 px text-3 */
+
+/* ── UX-B-18 (17 Dec 2026): day pins — every number/label ≥ 4.5:1, 44 px tap box ── */
+.v6-ip--now .v6-ip-dot, .v6-ip--now .v6-ip-label, .v6-ir.is-now .v6-ip-label { background: #047857 !important; }   /* white 5.48:1 (was #10b981 = 2.54:1) */
+.v6-ip--upcoming .v6-ip-dot { background: var(--v6-accent-fill); }                    /* white 4.93:1 */
+.v6-ip--skipped .v6-ip-dot, .v6-ip--missed .v6-ip-dot { color: #b4bccd; }             /* 6.81:1 (was #8b93a7 = 4.22:1) */
+.v6-ip-label { top: calc(50% + 19px); }                                               /* keep label under the dot in the bigger box */
+.v6-ip-flag  { bottom: calc(50% + 19px); }
+
+/* ── UX-E-06 (17 Dec 2026): Add a spot form ── */
+.v6-qa-form input, .v6-qa-form textarea { font-size: 16px !important; }        /* no iOS focus-zoom; was 12 px */
+.v6-qa-form label { font-size: 13px !important; text-transform: none !important; letter-spacing: 0 !important; font-weight: 500 !important; color: var(--v6-text-2) !important; }
+.v6-qa-form input:focus-visible, .v6-qa-form textarea:focus-visible, .v6-qa-form input:focus, .v6-qa-form textarea:focus { outline: 2px solid var(--v6-accent) !important; outline-offset: 1px; border-color: transparent !important; }
+.v6-qa-hint { margin: 4px 2px 0; font-size: 12.5px; color: var(--v6-text-3); line-height: 1.4; }
+
+/* ── UX-C-22 (17 Dec 2026): clear buttons in both search fields (shown only when there is text) ── */
+.v6-search-clear, .v6-fclear {
+    flex: none; width: 32px; height: 32px; margin-right: -6px; border: 0; border-radius: 50%;
+    background: transparent; color: var(--v6-text-2); display: inline-flex; align-items: center; justify-content: center;
+    position: relative; font-size: 13px;
+}
+.v6-search-clear::after, .v6-fclear::after { content: ''; position: absolute; inset: -6px; }   /* 44 px hit area */
+#v6SearchInput:placeholder-shown ~ .v6-search-clear, #v6FInput:placeholder-shown ~ .v6-fclear { display: none; }
+.v6-search-clear:focus-visible, .v6-fclear:focus-visible { outline: 2px solid var(--v6-accent); }
+
+/* ── UX-D-17 (17 Dec 2026): currency picker — readable rows, 16 px search, 44 px close, sections ── */
+#cdPickerPanelTitle { font-size: 13px !important; text-transform: none !important; letter-spacing: 0 !important; font-weight: 500 !important; color: var(--v6-text-2) !important; }
+#cdPickerPanel #cdPickerSearch { font-size: 16px !important; }
+.v6-cd-pick-x { position: relative; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+.v6-cd-pick-x::after { content: ''; position: absolute; inset: -6px; }
+#cdPickerList button { min-height: 52px; }
+#cdPickerList button .text-\[11\.5px\] { font-size: 14px !important; }
+#cdPickerList button .text-\[9\.5px\] { font-size: 12px !important; color: var(--v6-text-3) !important; }
+.v6-cur-sec { padding: 10px 16px 4px; font-size: 12.5px; font-weight: 500; color: var(--v6-text-2); }
+
+/* ── UX-D-03 (17 Dec 2026): "Use my location" next to a default place ── */
+.v6-use-loc {
+    margin-top: 6px; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #667290;
+    background: transparent; color: var(--v6-text); font-size: 13px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px; position: relative;
+}
+.v6-use-loc::after { content: ''; position: absolute; inset: -4px 0; }
+.v6-use-loc.hidden { display: none; }
+
+/* ── UX-F-01 (17 Dec 2026): suggested-days banner as a V6 card — Hide ≠ Undo ── */
+.v6-sugg { margin: 8px 16px 12px; }
+.v6-ag-top .v6-sugg { margin: 8px 0 4px; }
+.v6-sugg-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: rgba(139,124,246,0.08); border: 1px solid rgba(139,124,246,0.3); }
+.v6-sugg-head { display: flex; align-items: flex-start; gap: 10px; }
+.v6-sugg-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--v6-accent-soft); color: #c9c2ff; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.v6-sugg-txt { flex: 1; min-width: 0; }
+.v6-sugg-title { font-size: 14.5px; font-weight: 500; color: var(--v6-text); }
+.v6-sugg-body { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--v6-text-2); }
+.v6-sugg-hide { flex: none; min-width: 52px; min-height: 44px; margin: -8px -8px 0 0; padding: 0 10px; border: 0; background: transparent; color: var(--v6-text-2); font-size: 13.5px; font-weight: 500; border-radius: 10px; }
+.v6-sugg-add { min-height: 44px; border: 0; border-radius: 12px; background: var(--v6-accent-fill); color: #fff; font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.v6-sugg-undo { min-height: 44px; border: 1px solid #667290; border-radius: 12px; background: transparent; color: var(--v6-text); font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.v6-sugg-mini { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 12px; border: 1px dashed rgba(139,124,246,0.45); background: transparent; color: var(--v6-text-2); font-size: 13.5px; text-align: left; }
+.v6-sugg-mini span:first-of-type { flex: 1; }
+.v6-sugg-show { color: #c9c2ff; font-weight: 500; }
+.v6-sugg button:focus-visible { outline: 2px solid var(--v6-accent); outline-offset: 2px; }
+
+/* ── UX-A-04 (17 Dec 2026): offline is visible in words, not only a dot colour ── */
+.v6-avatar-dot.is-offline, #v6HubSyncDot.is-offline { background: transparent !important; box-shadow: inset 0 0 0 2px var(--v6-warn); }   /* hollow amber ring = shape cue */
+.v6-offline-strip {
+    position: fixed; left: 12px; right: 12px; max-width: 28rem; margin: 0 auto; z-index: 515;
+    display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 12px;
+    background: var(--v6-surface-solid); border: 1px solid rgba(251, 191, 36, 0.4); border-radius: 12px;
+    color: var(--v6-text); font-size: 13px; line-height: 1.35; box-shadow: var(--v6-shadow);
+}
+.v6-offline-strip > i { color: var(--v6-warn); }
+.v6-offline-strip.hidden { display: none; }

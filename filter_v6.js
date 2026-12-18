@@ -451,6 +451,7 @@
             <form class="v6-fsearch" data-act="submit" autocomplete="off">
               <input id="v6FInput" type="search" enterkeyhint="search" aria-label="${ai ? 'Describe what you want' : 'Keyword'}"
                      placeholder="${ai ? 'Quiet garden near the river' : 'Rooftop, bakery, Louvre…'}">
+              <button type="button" class="v6-fclear" data-act="clearq" aria-label="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               <button type="submit" class="v6-fgo" aria-label="Search" ${busy ? 'disabled' : ''}>
                 <i class="fa-solid ${busy ? 'fa-circle-notch fa-spin' : 'fa-arrow-up'}"></i></button>
             </form>
@@ -730,6 +731,7 @@
         else if (a === 'cat') toggleCat(v);
         else if (a === 'clearcats') clearCats();
         else if (a === 'morecats') { showAllCats = !showAllCats; render(); }
+        else if (a === 'clearq') { const i = $('v6FInput'); if (i) { i.value = ''; i.focus(); } }   // UX-C-22
         else if (a === 'cancelai') { if (typeof window._ssCancelAI === 'function') window._ssCancelAI(); if (aiStatus && aiStatus.state === 'spell') { aiStatus = { state: 'cancelled', name: '' }; } render(); }
         else if (a === 'retryai') { if (lastAiQuery) { const i = $('v6FInput'); if (i) i.value = lastAiQuery; aiSearch(lastAiQuery); } }
         else if (a === 'clearday') clearDay();

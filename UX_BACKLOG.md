@@ -7,7 +7,7 @@ Companion to `USER_FLOWS.md`. That file says **what the app does**; this file sa
 
 The code baseline is the same as v1 (service worker `save2go-v5-r37`).
 
-**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
+**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
 
 ## How to read this backlog
 
@@ -1538,7 +1538,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: throttle to "Slow 3G" and block `unpkg.com` in DevTools; Feedback Design Checklist rows ">300 ms indicator" and "errors explain and fix"; verify no tap is swallowed on the tab bar while the loader is up.
 - Severity review: keep Medium. Raise to High only if A-03 (endless loader) ships unfixed.
 
-### ☐ UX-A-04 · Make the offline/sync state visible beyond a colour dot, and keep it current
+### ☑ UX-A-04 · Make the offline/sync state visible beyond a colour dot, and keep it current
+- **Status:** Done 17 Dec 2026 (batch 3). Going offline shows a "Offline. Showing the spots and trips saved on this phone." strip (`role=status`). The avatar dot becomes a hollow amber ring (a shape cue), and the avatar label says "Offline". The hub reads "Offline · last synced 23:19" / "Up to date · 23:21". Coming back online hides the strip, says "Back online · syncing" and syncs automatically.
 - Severity: High
 - Lens: Accessibility
 - Principle: Responsibility
@@ -1961,8 +1962,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: trigger two deletes within 1 s; press Undo while the snackbar fades; confirm no write happens before expiry; target size overlay.
 - Severity review: keep Low. Nielsen 2 at most; raise to Medium if the double-delete case reproduces on a real list.
 
-### ◐ UX-A-17 · Make sheet targets and focus behave like real modals
-- **Status:** Partly done 17 Dec 2026. The phone Back part is delivered by UX-F-33 / `back_v6.js`. Focus trap, focus return and target sizes are still open (UX-0-06, UX-0-08).
+### ☑ UX-A-17 · Make sheet targets and focus behave like real modals
+- **Status:** Done 17 Dec 2026 (batch 3). `back_v6.js` now also manages focus. The top layer gets `role`/`aria-modal`, focus moves into it, Tab stays inside, Escape closes exactly one layer (it used to close a dialog and the sheet under it), and focus returns to the opener (tested: Settings → Escape → avatar). Close buttons keep the 32 px look with a 44 px hit area, and the Profile, Settings and Tasks sheets slide out in 0.2 s (reduced-motion: instant). The phone Back part shipped in batch 1.
 - Severity: Medium → **High** (skill review)
 - Lens: Accessibility
 - Principle: Craft
@@ -2582,7 +2583,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: Invisible Trigger Checklist (visible alternative, reliable, undoable); test with notes scrolled mid-way; confirm no accidental dismiss while scrolling hours.
 - Severity review: keep Medium (Apple: false affordance is Medium; Nielsen 2).
 
-### ☐ UX-B-03 · Give the main "+" button a name, state and a visible purpose
+### ☑ UX-B-03 · Give the main "+" button a name, state and a visible purpose
+- **Status:** Done 17 Dec 2026 (batch 3). The "+" button is labelled "Add a spot or get directions" (open: "Close add menu") with `aria-expanded` and `aria-controls`. Closed satellites are `inert` and `aria-hidden`, Escape closes the menu, and focus returns to "+".
 - Severity: High
 - Lens: Accessibility
 - Principle: Responsibility
@@ -3038,8 +3040,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: greyscale and protanopia screenshot; contrast on legend text; keyboard path to the sky-spot list.
 - Severity review: keep Medium; fold the toggle bug into UX-D-07/08 if they land first (Merge note).
 
-### ◐ UX-B-18 · Day pins: white on accent is 3.3:1, skipped pins 4.2:1
-- **Status:** Partly done 17 Dec 2026 via UX-0-02. Day-pin labels and the "next" fills use `--v6-accent-fill` (white 4.93:1). The 4.2:1 skipped pins were not changed.
+### ☑ UX-B-18 · Day pins: white on accent is 3.3:1, skipped pins 4.2:1
+- **Status:** Done 17 Dec 2026 (batch 3). "Now" pin and label `#047857` (white 5.48:1, was #10b981 = 2.54:1). "Next" and "upcoming" use `--v6-accent-fill` (4.93:1). Skipped/missed numbers `#b4bccd` (6.81:1, was 4.22:1). The tap box is 44×44 px (was 28/34 px); the dot keeps its size.
 - Fix with: UX-0-02 (cross-cutting)
 - Severity: Medium
 - Lens: Visual & craft
@@ -4192,8 +4194,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Trigger state matrix (default/active/disabled/focus all distinct); VoiceOver announces "dimmed" / "unavailable"; contrast on label 4.5:1.
 - Severity review: keep Medium.
 
-### ◐ UX-C-22 · Search input fields: placeholder-only context, no visible scope, no clear button
-- **Status:** Partly done 17 Dec 2026. iOS focus-zoom is removed (16 px inputs via UX-0-03). Visible scope and the clear button are still open.
+### ☑ UX-C-22 · Search input fields: placeholder-only context, no visible scope, no clear button
+- **Status:** Done 17 Dec 2026 (batch 3). A clear (×) button with a 44 px hit area sits in the header search and in the filter-sheet search, and shows only while there is text. The placeholder names the scope ("Search in Paris or ask AI" / "Search all cities or ask AI"). Fields are 16 px on iOS. The placeholder stays `--v6-text-3` (now 5.67:1, passes).
 - Severity: Low → **Medium** (skill review)
 - Lens: Conventions
 - Principle: Familiarity
@@ -4636,7 +4638,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: `grep -n "bortle\.class"` returns nothing; unit test the formatter with `{}`, `null`, tier unknown; read all strings aloud (SJ-51).
 - Severity review: raise to High (appears on every planner result, so frequency is 100%; Nielsen 3).
 
-### ☐ UX-D-03 · Stop labelling the Lisbon default as "Near you"
+### ☑ UX-D-03 · Stop labelling the Lisbon default as "Near you"
+- **Status:** Done 17 Dec 2026 (batch 3). With no GPS fix and no stored fix, `getPlaceTarget()` returns `source: "default"`. The weather and currency sheets then say "Default location" (not "Near you") with a **Use my location** button that asks for permission in context.
 - Severity: High
 - Lens: Content & writing
 - Principle: Responsibility
@@ -4663,7 +4666,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Permission test matrix (never asked, granted, denied, restricted, IOS-85) on the weather sheet; check the info pill ("—°") and sheet agree; confirm no code path labels `userLat` fallback as GPS.
 - Severity review: keep High (Nielsen 3; wrong data shown as right is the first-pass definition).
 
-### ☐ UX-D-04 · Never show a green "Good" when air-quality data failed
+### ☑ UX-D-04 · Never show a green "Good" when air-quality data failed
+- **Status:** Done 17 Dec 2026 (batch 3). A failed air-quality fetch shows "— Unavailable" in grey (was a green "Good"). Missing temperature shows "—°" (was a fake "0°"). A real AQI of 0 still reads "0 Good".
 - Severity: High
 - Lens: Interaction
 - Principle: Responsibility
@@ -5010,8 +5014,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Error message checklist (DET-62, SKILL.md › Design for Error); state table for pair-change failure; test airplane mode after one successful load and after clearing the cache.
 - Severity review: keep Medium; raise to High if the previous-pair rate line is not removed (shows a wrong number).
 
-### ◐ UX-D-17 · Currency picker panel: finish the V6 pass and prevent iOS focus zoom
-- **Status:** Partly done 17 Dec 2026. iOS focus-zoom is removed (16 px inputs via UX-0-03). The V6 restyle of the picker panel is still open.
+### ☑ UX-D-17 · Currency picker panel: finish the V6 pass and prevent iOS focus zoom
+- **Status:** Done 17 Dec 2026 (batch 3). The picker title is "You pay in" / "Convert to". A "Suggested" group (local currency, both in use, recent picks) sits above "All currencies". The search is 16 px with "Search currency or country…". The close button is labelled with a 44 px hit area. Rows are 52 px or more with 14 px names.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Craft
@@ -5711,8 +5715,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: microinteractions Feedback audit (tier by significance, MI-70); verify highlight is skipped with reduced motion; test with a filter that hides the new spot.
 - Severity review: keep Medium. Raise to High only together with UX-E-30 if re-adds are observed.
 
-### ◐ UX-E-06 · Add-spot form: sub-16 px inputs, unassociated labels, no field hints
-- **Status:** Partly done 17 Dec 2026. The 16 px input size on iOS is delivered by UX-0-03 / UX-A-19. Label association and field hints are still open.
+### ☑ UX-E-06 · Add-spot form: sub-16 px inputs, unassociated labels, no field hints
+- **Status:** Done 17 Dec 2026 (batch 3). Real `<form>`; every label has `for` (6/6); inputs are 16 px; `autocapitalize`, `inputmode` and `enterkeyhint` are set per field; there is a visible 2 px focus ring; labels are sentence-case 13 px text-2; hints sit under both links; the modal is `role=dialog aria-modal`; the title reads "Add a spot"; Escape closes it.
 - Severity: Medium → **High** (skill review)
 - Lens: Accessibility
 - Principle: Craft
@@ -5925,8 +5929,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: Trigger Audit (MI-57): reachable one-handed — the header sits at the top; the sort pill is the least reachable thing on a 6.7" phone; consider a second entry later. Measure hit areas with `getBoundingClientRect` including pseudo-elements; test at 200 % text size.
 - Severity review: keep Medium.
 
-### ◐ UX-E-13 · Secondary row text and visited rows fall below 4.5:1
-- **Status:** Partly done 17 Dec 2026 via UX-0-01. Visited rows no longer use opacity .55 (name: line-through in `--v6-text-2`; sub-line at full contrast). Row text now passes 4.5:1. The VoiceOver and state-word parts are still open.
+### ☑ UX-E-13 · Secondary row text and visited rows fall below 4.5:1
+- **Status:** Done 17 Dec 2026 (batch 3). Row sub-line is 13 px `--v6-text-2` (was 12.5 px text-3). Visited rows show "✓ Visited" in green at full opacity with a line-through name in text-2. Section headers and the end line are 13 px text-2. Live scan: 0 low-contrast nodes, including with visited rows shown.
 - Fix with: UX-0-01 (cross-cutting)
 - Severity: Medium → **High** (skill review)
 - Lens: Accessibility
@@ -6623,7 +6627,8 @@ Scores are my estimates from code reading and the measurements file; rows needin
 ## Part F — Itinerary
 Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the local cache; no web fetching), undo-and-redo.md, drag-and-drop.md, sheets.md, modality.md, alerts.md, pickers.md, lists-and-tables.md, collaboration-and-sharing.md, activity-views.md, progress-indicators.md, entering-data.md, feedback.md, motion.md, accessibility.md.
 
-### ☐ UX-F-01 · Make the suggested-days "✕" a labelled "Hide" and put the revert behind its own confirmed action
+### ☑ UX-F-01 · Make the suggested-days "✕" a labelled "Hide" and put the revert behind its own confirmed action
+- **Status:** Done 17 Dec 2026 (batch 3). The suggested-days banner is a V6 card. **Hide** (44 px, `aria-label="Hide banner"`) only collapses it to a "2 suggested days waiting · Show" line, and the days are unchanged. **Undo recalculation** is a separate button behind the confirm "Restore the plan from before?" (Restore / Keep changes). Body text is 13 px text-2.
 - Fix with: UX-0-04 (cross-cutting)
 - Severity: High
 - Lens: Interaction
@@ -6749,8 +6754,8 @@ Flows reference: `USER_FLOWS.md` › Part F. HIG pages used: (read from the loca
 - Dev checklist: IOS Quick Diagnostic row 2 (44 pt targets); live target scan; contrast scan on ring and grip; RUI states checklist (hover/pressed/focus/loading, RUI-46).
 - Severity review: keep High. Nielsen 3 as the daily control; folds into UX-0-05.
 
-### ◐ UX-F-05 · Stop de-emphasising text below readable contrast (done stops, past trips, legs, meta)
-- **Status:** Partly done 17 Dec 2026 via UX-0-01. Past trips (opacity .78) and done stops (opacity .6) are no longer dimmed, and meta text passes 4.5:1. Leg and other de-emphasis parts not re-checked yet.
+### ☑ UX-F-05 · Stop de-emphasising text below readable contrast (done stops, past trips, legs, meta)
+- **Status:** Done 17 Dec 2026 (batch 3). Done stops: name in text-2 with line-through, no opacity. Past trips: no opacity. Legs, tags and small times are ≥ 12 px text-2. Live scan of trip detail: 0 low-contrast nodes.
 - Fix with: UX-0-01 (cross-cutting)
 - Severity: Medium
 - Lens: Accessibility

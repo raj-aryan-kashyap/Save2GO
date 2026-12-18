@@ -135,10 +135,38 @@
         if (!parts.length) return '?';
         return (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
     }
-    function statusColor() {
-        const net = $('networkIndicator');
-        const c = net ? getComputedStyle(net).backgroundColor : '';
-        return c && c !== 'rgba(0, 0, 0, 0)' ? c : 'var(--v6-ok)';
+    // UX-A-04 (17 Dec 2026): connection state comes from the browser, is spelled out in words,
+    // and has a shape cue. Before: a green/amber dot copied from a hidden legacy indicator that
+    // never updated (setupNetworkListeners was never called), so it stayed green offline.
+    const isOffline = () => navigator.onLine === false;
+    function statusColor() { return isOffline() ? 'transparent' : 'var(--v6-ok)'; }
+    function lastSyncText() {
+        const t = parseInt(localStorage.getItem('s2g_last_sync_at') || '', 10);
+        if (!t) return '';
+        const d = new Date(t), now = new Date();
+        const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return d.toDateString() === now.toDateString() ? hm : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + hm;
+    }
+    function syncStateText(syncing) {
+        const last = lastSyncText();
+        if (isOffline()) return last ? `Offline · last synced ${last}` : 'Offline · not synced yet';
+        if (syncing) return 'Checking for changes…';
+        return last ? `Up to date · ${last}` : 'Not synced yet';
+    }
+    function offlineStrip(show) {
+        let el = $('v6OfflineStrip');
+        if (!el) {
+            el = document.createElement('div'); el.id = 'v6OfflineStrip'; el.className = 'v6-offline-strip hidden';
+            el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+            el.innerHTML = '<i class="fa-solid fa-cloud" aria-hidden="true"></i><span>Offline. Showing the spots and trips saved on this phone.</span>';
+            document.body.appendChild(el);
+        }
+        if (show) {
+            const row = document.querySelector('.v6-row1'); const r = row ? row.getBoundingClientRect() : { bottom: 56 };
+            const chips = $('v6ChipRow'); const rc = chips ? chips.getBoundingClientRect() : r;
+            el.style.top = Math.round(Math.max(r.bottom, rc.bottom) + 6) + 'px';
+        }
+        el.classList.toggle('hidden', !show);
     }
     function refreshAvatar() {
         const name = read.user();
@@ -149,10 +177,13 @@
         const col = statusColor();
         $('v6AvatarDot').style.background = col;
         $('v6HubSyncDot').style.background = col;
+        $('v6AvatarDot').classList.toggle('is-offline', isOffline());
+        $('v6HubSyncDot').classList.toggle('is-offline', isOffline());
 
         const syncTxt = ($('syncText') || {}).textContent || '';
-        $('v6HubSyncText').textContent = syncTxt.trim() || '—';
-        $('v6HubSyncIco').classList.toggle('v6-spin', _syncing || (/checking|syncing|loading/i.test(syncTxt)));
+        const busy = _syncing || (/checking|syncing|loading/i.test(syncTxt));
+        $('v6HubSyncText').textContent = syncStateText(busy);
+        $('v6HubSyncIco').classList.toggle('v6-spin', busy);
 
         const gps = ($('gpsBadgeText') || {}).textContent || '';
         const g = gps.trim().toLowerCase().replace(/\bgps\b/g, 'GPS');
@@ -162,6 +193,7 @@
 
         const tb = $('tasksHudBadge');
         const n = tb && !tb.classList.contains('hidden') ? parseInt(tb.textContent, 10) || 0 : 0;
+        $('v6AvatarBtn').setAttribute('aria-label', `Account: ${name || 'profile'}. ${isOffline() ? 'Offline' : 'Online'}.${n ? ` ${n} ${n === 1 ? 'task' : 'tasks'}.` : ''} Sync, tasks and settings`);
         const badge = $('v6AvatarBadge');
         badge.textContent = n > 9 ? '9+' : String(n);
         badge.classList.toggle('hidden', n === 0);
@@ -169,8 +201,8 @@
         hc.textContent = n > 99 ? '99+' : String(n);
         hc.classList.toggle('hidden', n === 0);
     }
-    function openHub()  { refreshAvatar(); $('v6Hub').classList.remove('hidden'); $('v6HubBackdrop').classList.remove('hidden'); if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen(); }
-    function closeHub() { $('v6Hub').classList.add('hidden'); $('v6HubBackdrop').classList.add('hidden'); }
+    function openHub()  { refreshAvatar(); $('v6Hub').classList.remove('hidden'); $('v6HubBackdrop').classList.remove('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'true'); if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen(); }
+    function closeHub() { $('v6Hub').classList.add('hidden'); $('v6HubBackdrop').classList.add('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'false'); }   // A-31: avatar exposes its state
     function hubAction(act) {
         closeHub();
         // aap.js has a document-level "click outside closes drawer" listener.
@@ -262,6 +294,8 @@
         if (!row) return;
         const tab   = read.tab();
         const city  = read.cities()[0] || null;
+        const si0 = $('v6SearchInput');
+        if (si0) si0.placeholder = city ? `Search in ${city} or ask AI` : 'Search all cities or ask AI';   // UX-C-22: say the scope
         const cats  = read.cats();
         const itin  = read.itin();
         const ssAct = read.ssActive();
@@ -700,15 +734,53 @@
         }
     }
 
+    // UX-A-17 (17 Dec 2026): Profile / Settings / Tasks sheets animate out (0.2 s) instead of
+    // disappearing. Wraps the legacy toggles; a re-open during the animation cancels the close.
+    function animateDrawerClose(fnName, drawerId) {
+        const orig = window[fnName];
+        if (typeof orig !== 'function' || orig.__v6close) return;
+        let timer = null;
+        const wrapped = function (show) {
+            const d = $(drawerId);
+            if (show) {
+                if (timer) { clearTimeout(timer); timer = null; }
+                if (d) d.classList.remove('is-closing');
+                return orig.apply(this, arguments);
+            }
+            const rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (!d || d.classList.contains('hidden') || rm) return orig.apply(this, arguments);
+            if (timer) return;
+            const args = arguments, self = this;
+            d.classList.add('is-closing');
+            timer = setTimeout(() => { timer = null; d.classList.remove('is-closing'); orig.apply(self, args); }, 200);
+        };
+        wrapped.__v6close = true;
+        window[fnName] = wrapped;
+    }
+
     // ════════════════════════════════════════════════════════════════════
     //  INIT
     // ════════════════════════════════════════════════════════════════════
     function init() {
+        animateDrawerClose('toggleProfileDrawer', 'profileDrawer');
+        // UX-A-04: react to the connection right away; sync again when it comes back
+        window.addEventListener('offline', () => { offlineStrip(true); refreshAvatar(); });
+        window.addEventListener('online', () => {
+            offlineStrip(false); refreshAvatar();
+            toast('Back online · syncing');
+            if (has('syncData')) { try { syncData(false); } catch (_) {} }
+        });
+        if (isOffline()) setTimeout(() => { offlineStrip(true); refreshAvatar(); }, 300);
+        animateDrawerClose('toggleSettingsMenu', 'settingsDrawer');
+        animateDrawerClose('toggleTasksDrawer', 'tasksDrawer');
         if (!$('v6Header')) return;
 
         // Search
         const si = $('v6SearchInput');
         si.addEventListener('input', () => { updateSearchMode(); hideSearchMsg(); });
+        // UX-C-22: clear button + the placeholder names the current scope
+        const sc = $('v6SearchClear');
+        if (sc) sc.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); si.value = ''; updateSearchMode(); hideSearchMsg(); si.focus(); });
         // isComposing: Enter that confirms a Japanese/Chinese keyboard candidate must not submit (UX-C-01)
         si.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submitSearch(); } });
 

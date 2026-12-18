@@ -6,6 +6,71 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-17 · Batch 3: the 7 part-done items finished, plus 5 more
+
+**Release:** service worker `save2go-v5-r40` → `save2go-v5-r41`. Files changed: `style.css`, `index.html`, `aap.js`, `ui_v6.js`, `filter_v6.js`, `spots_v6.js`, `itinerary.js`, `itin_map_v6.js`, `back_v6.js`, `sw.js`. Screenshots are in `ux-changes/2026-12-17c/`.
+
+**Why some items were "part done":** each of those 7 items had a shared core that an earlier batch fixed for every screen, plus extra scope specific to the item, which was left open.
+
+| Item | Shared part done earlier | What was left |
+|---|---|---|
+| UX-A-17 | Phone Back closes sheets (batch 1) | Focus trap and return, Escape behaviour, `aria-modal`, 44 px close targets, close animation |
+| UX-E-13 | Contrast token (batch 1) | Larger sub-line, "Visited" word and icon, section headers |
+| UX-F-05 | Contrast token, opacity removed (batch 1) | Done-stop name colour; legs, tags and small times |
+| UX-B-18 | Violet fill token (batch 1) | "Now" green pin (2.54:1), skipped pins, 44 px pin tap box |
+| UX-E-06 | 16 px inputs on iOS (batch 2) | Form, labels tied to fields, keyboard hints, focus ring, field hints |
+| UX-C-22 | 16 px inputs on iOS (batch 2) | Clear buttons, placeholder that names the scope |
+| UX-D-17 | 16 px inputs on iOS (batch 2) | Picker title, suggested currencies, labelled 44 px close, row sizes |
+
+Before screenshots were not captured for this batch. "Before" values come from the backlog evidence (code lines and measurements).
+
+### The 7 finished items
+
+| Item | Before | After (tested in the phone frame) |
+|---|---|---|
+| **UX-A-17** Modals | No `aria-modal`, focus move, trap or return on Profile, Settings, Tasks, GPS and confirm. Escape could close a dialog *and* the sheet under it. 32 px close targets. Sheets vanished on close. | `back_v6.js` manages focus for the top layer: role and `aria-modal`, focus moves in, Tab stays in (40 presses, 0 escapes), Escape closes exactly one layer (dialog first, then the sheet), and focus returns to the opener (Settings → Escape → avatar). Close buttons have a 44 px hit area (a point 4 px outside the 32 px circle still hits). Sheets slide out in 0.2 s. The avatar exposes `aria-expanded`. |
+| **UX-E-13** Spot rows | Sub-line 12.5 px text-3; "Visited" only in dimmed text | Sub-line 13 px text-2; "✓ Visited" in green at full opacity; name line-through in text-2; headers 13 px text-2. Scan: 0 low-contrast nodes, with visited rows shown |
+| **UX-F-05** Trip agenda | Done stop at 0.6 opacity; legs, tags and times 11–12 px text-3 | Done name in text-2 with line-through; legs, tags and times ≥ 12 px text-2. Trip-detail scan: 0 low-contrast nodes |
+| **UX-B-18** Day pins | "Now" white on `#10b981` = 2.54:1; skipped `#8b93a7` = 4.22:1; tap box 28/34 px | "Now" `#047857` = 5.48:1; next and upcoming 4.93:1; skipped `#b4bccd` = 6.81:1; tap box 44×44 px |
+| **UX-E-06** Add a spot | 12 px inputs, labels not tied to fields, no form, no hints, no focus style, "Add New Spot" | `<form>`, 6/6 labels with `for`, 16 px inputs, per-field keyboard hints, 2 px focus ring, hints under both links, `role=dialog`, "Add a spot", Escape closes |
+| **UX-C-22** Search fields | No clear button; placeholder didn't name the scope | × clear button in both search fields (44 px hit area, shown only with text; it clears and refocuses); "Search in Paris or ask AI" / "Search all cities or ask AI" |
+| **UX-D-17** Currency picker | "Select Target Currency" (Title Case), A–Z only, 14 px search, unlabelled 13 px close | "Convert to" / "You pay in"; a "Suggested" group (local, the two in use, recent) then "All currencies"; 16 px search, "Search currency or country…"; labelled 44 px close; 52–59 px rows; Escape closes the picker before its sheet; result is `aria-live` |
+
+| Add a spot | Currency picker |
+|---|---|
+| ![add](ux-changes/2026-12-17c/e06-after-add-spot-form.png) | ![picker](ux-changes/2026-12-17c/d17-after-currency-picker.png) |
+
+### The 5 new items
+
+Chosen as the next High items with the most reach for their effort.
+
+| Item | Before | After |
+|---|---|---|
+| **UX-D-03** Default location | With no GPS fix, the Lisbon fallback was labelled **"Near you"** in the weather and currency sheets | "**Default location**" plus a **Use my location** button that asks for permission in context; "Near you" only for a real fix |
+| **UX-D-04** Failed air quality | Failed fetch → "—" with a green "**Good**"; missing temperature → "0°" | "— **Unavailable**" in grey; missing temperature → "—°"; a real 0 still reads "0 Good" (tested by blocking the air-quality request) |
+| **UX-F-01** Suggested-days banner | Unlabelled red 28 px **✕** silently reverted the whole recalculation; 10 px slate text | V6 card: **Hide** (44 px, `aria-label`) only collapses it to "2 suggested days waiting · Show" (days unchanged); **Undo recalculation** is its own button behind "Restore the plan from before?" (Restore / Keep changes); 13 px text-2 |
+| **UX-B-03** "+" button | Unnamed button, no state; invisible satellites still focusable | "Add a spot or get directions" / "Close add menu", `aria-expanded`, `aria-controls`; closed satellites `inert`; Escape closes the menu; focus returns to "+" |
+| **UX-A-04** Offline state | A dot that stayed green offline (the listeners were never wired); static avatar label; "Synced Live Data" text | Offline: a strip "Offline. Showing the spots and trips saved on this phone.", a hollow amber dot (shape cue), avatar label "…Offline…", hub "Offline · last synced 23:19". Online: strip hides, "Back online · syncing", automatic sync, hub "Up to date · 23:21" |
+
+| Default location | AQI unavailable | Suggested-days banner | Offline strip |
+|---|---|---|---|
+| ![d03](ux-changes/2026-12-17c/d03-after-default-location-use-my-location.png) | ![d04](ux-changes/2026-12-17c/d04-after-aqi-unavailable.png) | ![f01](ux-changes/2026-12-17c/f01-after-banner-hide-undo.png) | ![a04](ux-changes/2026-12-17c/a04-after-offline-strip.png) |
+
+### Checks run
+- **Every row above**, run in the 390 px phone frame:
+  - Focus and Escape on Settings, the filter sheet with a dialog on top, the currency picker, the hub and the "+" menu.
+  - Contrast scans on Saved Spots, including visited rows, and on trip detail.
+  - Add-spot form attributes; both clear buttons; the picker order.
+  - Default location; a blocked air-quality request.
+  - Banner Hide, Show and Undo, with the Undo cancelled.
+  - Offline and online events.
+- **Safety:** 0 JavaScript errors; 0 writes reached the backend; the browser's saved data was restored byte for byte afterwards; `node` syntax check passes on every changed script.
+- **Not tested on a phone yet:** VoiceOver and TalkBack announcements, and how the offline strip and pins look on a real screen.
+
+**Still open (not in this batch):** the spot-row label still hides visited, distance and opening info (UX-E-14), and the move-guidance banner's ✕ (register I-05) is unchanged.
+
+---
+
 ## 2026-12-17 · Change 9: Log out keeps your data; "Remove data from this phone" is separate (UX-A-06 follow-up)
 
 **Release:** service worker `save2go-v5-r39` → `save2go-v5-r40`. Files changed: `aap.js`, `index.html`, `sw.js`.

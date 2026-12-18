@@ -2496,63 +2496,52 @@ function navigateItineraryDay(offset) {
  * Builds the styled suggested-days banner element that floats above the first
  * activity card in the timeline.  Matches the app's dark-slate art style.
  */
+// UX-F-01 (17 Dec 2026): the banner's unlabeled red "✕" used to revert the whole recalculation
+// with no confirm (and 10 px slate text). Now: "Hide" only hides the banner (a compact line keeps
+// it reachable), "Undo recalculation" is its own labelled action behind a confirm, all V6 styled.
+const _s2gHiddenSuggestBanner = new Set();   // itinerary ids whose banner is collapsed this session
+function _s2gToggleSuggestBanner(e, show) {
+    if (e) e.stopPropagation();
+    const itin = getActiveItinerary(); if (!itin) return;
+    if (show) _s2gHiddenSuggestBanner.delete(itin.id); else _s2gHiddenSuggestBanner.add(itin.id);
+    renderDetailViewTimeline();
+}
+async function _s2gUndoRecalcFromBanner(e) {
+    if (e) e.stopPropagation();
+    const ok = (typeof v6Confirm === 'function')
+        ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before Recalculate, and the suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
+        : window.confirm('Restore the plan from before?');
+    if (ok) _dismissSuggestedBanner();
+}
 function _createSuggestedTimelineBanner(itin) {
     const count = itin._suggestedBanner?.count || 1;
     const noun  = count === 1 ? 'day' : 'days';
     const wrap  = document.createElement('div');
-    wrap.className = 'suggested-timeline-banner suggested-banner-float';
-    wrap.style.cssText = 'margin: 0 16px 20px; padding-top: 12px;';
-
+    wrap.className = 'suggested-timeline-banner v6-sugg';
+    if (_s2gHiddenSuggestBanner.has(itin.id)) {
+        wrap.classList.add('is-hidden');
+        wrap.innerHTML = `
+            <button type="button" class="v6-sugg-mini" onclick="_s2gToggleSuggestBanner(event, true)" aria-label="Show ${count} suggested ${noun}">
+                <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>
+                <span>${count} suggested ${noun} waiting</span><span class="v6-sugg-show">Show</span>
+            </button>`;
+        return wrap;
+    }
     wrap.innerHTML = `
-        <div style="
-            background: linear-gradient(135deg, rgba(236,72,153,0.07) 0%, rgba(15,23,42,0.95) 100%);
-            border: 1px solid rgba(236,72,153,0.22);
-            border-radius: 18px;
-            padding: 14px;
-            box-shadow: 0 8px 28px rgba(0,0,0,0.30), 0 0 0 1px rgba(236,72,153,0.05) inset;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        ">
-            <!-- Header row: icon · title · dismiss X -->
-            <div style="display:flex;align-items:center;gap:10px;">
-                <div style="
-                    width:34px;height:34px;border-radius:11px;flex-shrink:0;
-                    background:rgba(236,72,153,0.10);border:1px solid rgba(236,72,153,0.22);
-                    display:flex;align-items:center;justify-content:center;">
-                    <i class="fa-solid fa-calendar-plus" style="color:rgb(236,72,153);font-size:13px;pointer-events:none;"></i>
+        <div class="v6-sugg-card" role="region" aria-label="Suggested extra ${noun}">
+            <div class="v6-sugg-head">
+                <span class="v6-sugg-ic" aria-hidden="true"><i class="fa-solid fa-calendar-plus"></i></span>
+                <div class="v6-sugg-txt">
+                    <div class="v6-sugg-title">${count} suggested extra ${noun}</div>
+                    <p class="v6-sugg-body">${count} ${noun} of stops didn\u2019t fit your dates. Add ${count === 1 ? 'it' : 'them'} to the end of your trip, or keep the plan as it is.</p>
                 </div>
-                <div style="flex:1;min-width:0;">
-                    <p style="margin:0 0 2px;font-size:10px;font-weight:900;color:rgb(236,72,153);
-                               text-transform:uppercase;letter-spacing:0.07em;">
-                        ${count} Suggested Extra ${count === 1 ? 'Day' : 'Days'}
-                    </p>
-                    <p style="margin:0;font-size:10px;font-weight:500;color:rgb(100,116,139);line-height:1.45;">
-                        ${count} ${noun} of activities couldn't fit your schedule. Extend your trip to include ${count === 1 ? 'it' : 'them'}.
-                    </p>
-                </div>
-                <!-- Dismiss -->
-                <button onclick="_dismissSuggestedBanner(event)"
-                        class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold shrink-0 active:scale-90 transition-transform"
-                        style="-webkit-tap-highlight-color:transparent;">
-                    <i class="fa-solid fa-xmark pointer-events-none"></i>
-                </button>
+                <button type="button" class="v6-sugg-hide" onclick="_s2gToggleSuggestBanner(event, false)" aria-label="Hide banner">Hide</button>
             </div>
-
-            <!-- Divider -->
-            <div style="height:1px;background:rgba(236,72,153,0.10);border-radius:1px;"></div>
-
-            <!-- Action button -->
-            <button onclick="addSuggestedDaysToTrip()" style="
-                width:100%;padding:11px 0;cursor:pointer;
-                background:linear-gradient(135deg, rgb(236,72,153) 0%, rgb(168,85,247) 100%);
-                border:none;border-radius:12px;color:#fff;
-                font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.07em;
-                display:flex;align-items:center;justify-content:center;gap:7px;
-                box-shadow:0 4px 14px rgba(236,72,153,0.22);
-                -webkit-tap-highlight-color:transparent;">
-                <i class="fa-solid fa-calendar-plus" style="font-size:11px;pointer-events:none;"></i>
-                Add ${count === 1 ? 'This Day' : 'These Days'} to My Trip
+            <button type="button" class="v6-sugg-add" onclick="addSuggestedDaysToTrip()">
+                <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i> Add ${count === 1 ? 'this day' : 'these days'} to my trip
+            </button>
+            <button type="button" class="v6-sugg-undo" onclick="_s2gUndoRecalcFromBanner(event)">
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo recalculation
             </button>
         </div>`;
     return wrap;

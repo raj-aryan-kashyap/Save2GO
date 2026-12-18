@@ -74,6 +74,9 @@ const _storedLat = parseFloat(localStorage.getItem('compass_user_live_lat'));
 const _storedLon = parseFloat(localStorage.getItem('compass_user_live_lng'));
 let userLat = (!isNaN(_storedLat) && _storedLat !== 0) ? _storedLat : 38.7223;
 let userLon = (!isNaN(_storedLon) && _storedLon !== 0) ? _storedLon : -9.1393;
+// UX-D-03 (17 Dec 2026): remember whether userLat/userLon is a real fix or the Lisbon default,
+// so no panel calls the default "Near you".
+let _s2gHasRealFix = (!isNaN(_storedLat) && _storedLat !== 0 && !isNaN(_storedLon) && _storedLon !== 0);
 
 // ── Proximity sort deferral ───────────────────────────────────────────────────
 // Tracks the user's position at the last full list sort so we can decide
@@ -137,8 +140,9 @@ let cachedUserCoords = (() => {
  * two panels described different places.
  */
 function getPlaceTarget() {
+    if (cachedUserCoords && cachedUserCoords.lat) _s2gHasRealFix = true;
     const gps = (cachedUserCoords && cachedUserCoords.lat) ? cachedUserCoords
-              : (userLat && userLon ? { lat: userLat, lon: userLon } : null);
+              : (_s2gHasRealFix && userLat && userLon ? { lat: userLat, lon: userLon } : null);
     const city = (typeof checkedCitiesStateArray !== 'undefined' && checkedCitiesStateArray.length)
         ? checkedCitiesStateArray[0] : null;
     let centre = null;
@@ -160,7 +164,31 @@ function getPlaceTarget() {
         return { lat: centre.lat, lon: centre.lon, source: 'trip', city, label: 'Your trip · ' + city };
     }
     if (gps) return { lat: gps.lat, lon: gps.lon, source: 'gps', city, label: 'Near you' };
-    return centre ? { lat: centre.lat, lon: centre.lon, source: 'trip', city, label: 'Your trip · ' + city } : null;
+    if (centre) return { lat: centre.lat, lon: centre.lon, source: 'trip', city, label: 'Your trip · ' + city };
+    // No fix and no trip city: the Lisbon fallback — say so (UX-D-03)
+    return { lat: userLat, lon: userLon, source: 'default', city, label: 'Default location' };
+}
+
+// UX-D-03: one label + a "Use my location" action for every panel that shows the place
+function _s2gPlaceSourceText(pt) {
+    if (!pt) return 'Weather';
+    return pt.source === 'trip' ? 'Your trip' : pt.source === 'default' ? 'Default location' : 'Near you';
+}
+function _s2gSyncUseLocation(placeEl, pt, closeFn) {
+    if (!placeEl) return;
+    let btn = placeEl.parentElement && placeEl.parentElement.querySelector('.v6-use-loc');
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'v6-use-loc';
+        btn.innerHTML = '<i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Use my location';
+        btn.addEventListener('click', () => {
+            if (typeof closeFn === 'function') closeFn();
+            if (typeof handleGpsBadgeClickAction === 'function') handleGpsBadgeClickAction({ stopPropagation() {}, preventDefault() {} });
+            if (typeof v6Toast === 'function') v6Toast('Turning on location…');
+        });
+        placeEl.insertAdjacentElement('afterend', btn);
+    }
+    btn.classList.toggle('hidden', !(pt && pt.source === 'default'));
 }
 
 let isCameraLocked = false;
@@ -531,6 +559,7 @@ async function syncData(isManualForce) {
         const cloudData = await response.json();
         if(Array.isArray(cloudData)) {
             window.s2gSpotsSync = { state: 'ok', at: Date.now() };
+            try { localStorage.setItem('s2g_last_sync_at', String(Date.now())); } catch (_) {}   // UX-A-04: "Up to date · 14:32"
             travelSpots = cloudData;
             localStorage.setItem('compass_cache', JSON.stringify(travelSpots));
             // Start geocoding city centres for spots with missing coordinates as early
@@ -1312,7 +1341,26 @@ function toggleFabMenu() {
     // Rotate + icon 45° → becomes × when open; reset when closed
     const icon = document.getElementById('fabPlusIcon');
     if (icon) icon.style.transform = _fabMenuOpen ? 'rotate(45deg)' : '';
+    _s2gSyncFabA11y();
 }
+
+// UX-B-03 (17 Dec 2026): the "+" button has a name and state; closed satellites are out of the
+// tab/swipe order. Before: unnamed button, no aria-expanded, invisible satellites still focusable.
+function _s2gSyncFabA11y() {
+    const btn = document.getElementById('globalFloatingActionPlusButton');
+    if (btn) {
+        btn.setAttribute('aria-expanded', String(!!_fabMenuOpen));
+        btn.setAttribute('aria-label', _fabMenuOpen ? 'Close add menu' : 'Add a spot or get directions');
+    }
+    document.querySelectorAll('.fab-satellite').forEach(el => {
+        if (_fabMenuOpen) { el.removeAttribute('inert'); el.removeAttribute('aria-hidden'); }
+        else { el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true'); }
+    });
+    if (!_fabMenuOpen && btn && document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('fab-satellite')) {
+        try { btn.focus({ preventScroll: true }); } catch (_) {}   // return focus to the "+" on close
+    }
+}
+document.addEventListener('DOMContentLoaded', () => { try { _s2gSyncFabA11y(); } catch (_) {} });
 
 function closeFabMenuIfOpen() {
     if (_fabMenuOpen) toggleFabMenu();
@@ -2857,7 +2905,8 @@ function openWeatherDrawer() {
     const _pt = getPlaceTarget();
     let lat = _pt ? _pt.lat : userLat, lon = _pt ? _pt.lon : userLon;
     const _src = document.getElementById('wdPlaceSource');
-    if (_src) _src.textContent = _pt ? (_pt.source === 'trip' ? 'Your trip' : 'Near you') : 'Weather';
+    if (_src) _src.textContent = _s2gPlaceSourceText(_pt);
+    _s2gSyncUseLocation(_src && _src.closest('.v6-place'), _pt, closeWeatherDrawer);
 
     const loading = document.getElementById('wdLoading');
     const content = document.getElementById('wdContent');
@@ -3002,7 +3051,7 @@ async function _fetchWeatherDrawerData(lat, lon) {
         const sunsetUnix  = toUnix(daily.sunset?.[0]);
 
         // AQI: prefer Open-Meteo us_aqi; fall back to PM2.5 EPA calc
-        let aqiValue = 0;
+        let aqiValue = null;   // UX-D-04: null = unavailable (was 0, which rendered a green "Good")
         if (aqi?.current?.us_aqi != null && isFinite(aqi.current.us_aqi)) {
             aqiValue = Math.round(aqi.current.us_aqi);
         } else if (aqi?.current?.pm2_5 != null) {
@@ -3051,8 +3100,8 @@ async function _fetchWeatherDrawerData(lat, lon) {
             description:   _wmoDescription(cur.weather_code),
             wmoCode:       cur.weather_code,
             isDay:         cur.is_day === 1,
-            temp:          Math.round(cur.temperature_2m      ?? 0),
-            feelsLike:     Math.round(cur.apparent_temperature ?? cur.temperature_2m ?? 0),
+            temp:          cur.temperature_2m == null ? null : Math.round(cur.temperature_2m),   // UX-D-04: no fake 0°
+            feelsLike:     (cur.apparent_temperature ?? cur.temperature_2m) == null ? null : Math.round(cur.apparent_temperature ?? cur.temperature_2m),
             humidity:      cur.relative_humidity_2m ?? null,
             windSpeed:     cur.wind_speed_10m       ?? null,
             sunrise:       sunriseUnix,
@@ -3099,24 +3148,28 @@ function _renderWeatherDrawer(data) {
             `<span>${_wdCapitalize(data.description || '')}</span>`;
     }
     if (tempHero && data.temp !== undefined) {
-        tempHero.textContent = `${Math.round(data.temp)}°`;
+        tempHero.textContent = data.temp == null ? '—°' : `${Math.round(data.temp)}°`;
     }
     if (feelsLine && feelsVal && data.feelsLike !== undefined) {
-        feelsVal.textContent = `${Math.round(data.feelsLike)}°`;
+        feelsVal.textContent = data.feelsLike == null ? '—°' : `${Math.round(data.feelsLike)}°`;
         feelsLine.classList.remove('hidden');
     }
 
     // ── AQI ───────────────────────────────────────────────────────────────────
-    const aqiInfo  = _getAqiLabel(data.aqi);
+    // UX-D-04 (17 Dec 2026): a failed air-quality fetch says "Unavailable" in grey.
+    // Before: value "—" with a green "Good" label (the failure became a reassuring reading).
+    const aqiMissing = data.aqi == null || !isFinite(data.aqi);
+    const aqiInfo  = aqiMissing ? { label: 'Unavailable', color: 'var(--v6-text-3)' } : _getAqiLabel(data.aqi);
     const aqiValEl = document.getElementById('wdAqiValue');
     const aqiLblEl = document.getElementById('wdAqiLabel');
     if (aqiValEl) {
-        aqiValEl.textContent  = data.aqi || '—';
+        aqiValEl.textContent  = aqiMissing ? '—' : String(data.aqi);
         aqiValEl.style.color  = aqiInfo.color;
     }
     if (aqiLblEl) {
         aqiLblEl.textContent  = aqiInfo.label;
         aqiLblEl.style.color  = aqiInfo.color;
+        aqiLblEl.classList.toggle('is-unavailable', aqiMissing);
     }
 
     // ── UV ────────────────────────────────────────────────────────────────────
@@ -5279,7 +5332,8 @@ function openCurrencyDrawer() {
 
     // ── Same place rule as weather (getPlaceTarget) ──────────────────────────
     const _cdSrc = document.getElementById('cdPlaceSource');
-    if (_cdSrc) _cdSrc.textContent = (_pt && _pt.source === 'trip') ? 'Your trip' : 'Near you';
+    if (_cdSrc) _cdSrc.textContent = _s2gPlaceSourceText(_pt);
+    _s2gSyncUseLocation(_cdSrc && _cdSrc.closest('.v6-place'), _pt, closeCurrencyDrawer);
     if (!_pt || _pt.source === 'gps') {
         const cc = _currencyCurrentCountryCode;
         _populateCurrencyDrawerContent(cc || null, _currencyCurrentCityLabel || 'Near you');
@@ -5526,7 +5580,7 @@ function openConverterCurrencyPicker(side) {
     const search = document.getElementById('cdPickerSearch');
     if (!panel) return;
 
-    if (title) title.textContent = side === 'from' ? 'Select From Currency' : 'Select Target Currency';
+    if (title) title.textContent = side === 'from' ? 'You pay in' : 'Convert to';   // UX-D-17: sentence case, names the job
 
     panel.classList.remove('hidden');
     panel.style.maxHeight  = '0px';
@@ -5582,8 +5636,16 @@ function _renderConverterCurrencyList(query) {
     const allEntries = Object.entries(_CURRENCY_NAMES).sort((a, b) => a[1].localeCompare(b[1]));
 
     let displayed;
+    let suggestedCount = 0;
     if (!q) {
-        displayed = allEntries;
+        // UX-D-17 (17 Dec 2026): the likely picks first — this place's currency, the two in use,
+        // and recently chosen ones — then the full A–Z list. Before: A–Z only (170+ rows).
+        const local = _COUNTRY_CURRENCY_MAP[String(_currencyCurrentCountryCode || '').toUpperCase()] || null;
+        let recent = []; try { recent = JSON.parse(localStorage.getItem('s2g_cur_recent') || '[]'); } catch (_) {}
+        const picks = [local, _cdFromCur, _cdToCur, ...recent].filter((c, i, a) => c && _CURRENCY_NAMES[c] && a.indexOf(c) === i).slice(0, 5);
+        const top = picks.map(c => [c, _CURRENCY_NAMES[c]]);
+        suggestedCount = top.length;
+        displayed = [...top, ...allEntries.filter(([c]) => !picks.includes(c))];
     } else {
         const exactCode    = allEntries.filter(([c])    => c.toLowerCase() === q);
         const nameStarts   = allEntries.filter(([c, n]) => n.toLowerCase().startsWith(q)  && c.toLowerCase() !== q);
@@ -5600,12 +5662,14 @@ function _renderConverterCurrencyList(query) {
     const activeCur = _cdPickerSide === 'from' ? _cdFromCur : _cdToCur;
 
     list.innerHTML = displayed.map(([code, name], idx) => {
+        const head = (suggestedCount && idx === 0) ? '<div class="v6-cur-sec">Suggested</div>'
+                   : (suggestedCount && idx === suggestedCount) ? '<div class="v6-cur-sec">All currencies</div>' : '';
         const sym        = _CURRENCY_SYMBOLS[code] || code;
         const isSelected = code === activeCur;
         const borderTop  = idx > 0 ? 'border-t border-slate-800/50' : '';
         const bgClass    = isSelected ? 'bg-emerald-500/8' : '';
         return (
-            `<button onclick="selectConverterCurrency('${code}')"` +
+            head + `<button onclick="selectConverterCurrency('${code}')"` +
             ` class="w-full flex items-center gap-3 px-4 py-3 text-left ${bgClass} ${borderTop}` +
             ` active:bg-slate-800/60 transition-colors"` +
             ` style="-webkit-tap-highlight-color:transparent;">` +
@@ -5636,6 +5700,10 @@ function _renderConverterCurrencyList(query) {
  * Persists the chosen FROM/TO and refreshes the rate.
  */
 function selectConverterCurrency(code) {
+    try {   // UX-D-17: remember recent picks for the "Suggested" group
+        const r = JSON.parse(localStorage.getItem('s2g_cur_recent') || '[]').filter(c => c !== code);
+        r.unshift(code); localStorage.setItem('s2g_cur_recent', JSON.stringify(r.slice(0, 4)));
+    } catch (_) {}
     if (_cdPickerSide === 'from') {
         _cdFromCur    = code;
         _homeCurrency = code;

@@ -201,7 +201,7 @@
     }
     function addPin(layer, c, s, ll, zoom) {
         const big = s.state === 'next' || s.state === 'now';
-        const icon = L.divIcon({ html: pinIconHtml(c, s, zoom), className: 'v6-ip-wrap', iconSize: [big ? 34 : 28, big ? 34 : 28], iconAnchor: [big ? 17 : 14, big ? 17 : 14] });
+        const icon = L.divIcon({ html: pinIconHtml(c, s, zoom), className: 'v6-ip-wrap', iconSize: [44, 44], iconAnchor: [22, 22] });   // UX-B-18: 44 px tap target (was 28/34 px); the dot stays 26/32 px
         const m = L.marker(ll, { icon, zIndexOffset: big ? 2000 : (s.state === 'done' ? 0 : 1000 - s.idx), keyboard: true, title: `Stop ${s.n}: ${s.name}` });
         m.on('click', e => { L.DomEvent.stopPropagation(e); openStop(s.idx); });
         layer.addLayer(m);

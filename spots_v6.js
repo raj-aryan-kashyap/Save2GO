@@ -295,7 +295,7 @@
         if (o.st && !done) bits.push(`<span class="${o.st.cls ? 'is-' + o.st.cls : ''}">${esc(o.st.txt.replace(/^Today /, ''))}</span>`);
         if (!c) bits.push('<span class="is-warn">No location</span>');
         if (!done && hasTicket(s)) bits.push('Ticket');
-        if (done) bits.push('Visited');
+        if (done) bits.push('<span class="is-ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Visited</span>');   // UX-E-13: done = word + icon + colour
         return `<div class="v6-sl-row${done ? ' is-done' : ''}" data-id="${esc(s.rowid)}">
             <button class="v6-sl-main" data-act="open" aria-label="${esc(s.spot_name)}${o.twins.length ? `, saved ${o.twins.length + 1} times` : ''}">
               ${lead || `<span class="v6-sl-ic"><i class="fa-solid ${done ? 'fa-check' : iconFor(s)}"></i></span>`}
