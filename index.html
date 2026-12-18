@@ -1009,8 +1009,8 @@
             </div>
             <!-- Distance + duration -->
             <div class="flex flex-col gap-0 min-w-0">
-                <span id="rteHudDistance" class="text-[12px] font-black text-slate-200 leading-tight">--</span>
-                <span id="rteHudDuration" class="text-[9px] text-slate-400 leading-tight">--</span>
+                <span id="rteHudDistance" class="text-[13px] font-bold text-slate-200 leading-tight">--</span>
+                <span id="rteHudDuration" class="text-[12px] text-slate-400 leading-tight">--</span>
             </div>
             <!-- Alternatives badge -->
             <div id="rteHudAltBadge" class="hidden px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded-lg shrink-0">
@@ -1221,6 +1221,7 @@
                         </div>
                         <!-- Status feedback (parsing / routing / errors) -->
                         <div id="rteStatus" class="hidden v6-rte-status" role="status" aria-live="polite"></div>
+            <p class="v6-rte-credit">Routes by <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> and <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a></p>
                         <!-- Show Route -->
                         <button id="rteShowBtn" onclick="rteShowRoute()" disabled
                             class="w-full py-2 bg-blue-600/30 border border-blue-500/20 text-slate-500 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center justify-center gap-2 active:scale-95 transition-all">

@@ -6,6 +6,48 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-18 · Batch 6: real walking routes, and no more guessed pins
+
+**Release:** service worker `save2go-v5-r44` → `save2go-v5-r45`. Files changed: `map.js`, `aap.js`, `index.html`, `style.css`, `sw.js`, `google_sheet_appscript.gs.txt`. Screenshots in `ux-changes/2026-12-18d/`.
+
+**Why:** the two limits left by batch 5. Both showed something the app wasn't sure of as if it were exact (DET-38, DET-81, Nielsen H2, Jobs honesty test, MI-15).
+
+### 1 · "On foot" really walks (UX-B-06 follow-up, register B-11)
+
+| | Before | After |
+|---|---|---|
+| Server for "On foot" | `router.project-osrm.org` with profile `foot`, which only has a car graph | FOSSGIS walking server `routing.openstreetmap.de/routed-foot` |
+| Eiffel Tower → Louvre | **4.3 km · 11 min** (≈24 km/h, a car route labelled walking) | **3.7 km · 50 min** (4.5 km/h) |
+| Car | Demo server only | Demo server, FOSSGIS car server as backup |
+| Speed check | none | A "walking" time faster than 7 km/h is re-estimated at 4.8 km/h and labelled "(estimate)"; also applied to walking routes saved before this change |
+| Walking server down | — | "Walking route unavailable right now. Straight-line distance: 3.2 km. Try again in a minute." Never a car route |
+| Route pill | "4.3 km" / "11 min" at 12 / 9 px, no mode | "Walking · 3.7 km" / "about 50 min" at 13 / 12 px, walking or car icon, spoken label |
+| Status line | "Route shown (walking)" | "Walking · 3.7 km · about 50 min · 1 other route shown" |
+| Credit | none | "Routes by OSRM and FOSSGIS · Map data © OpenStreetMap contributors · Fix the map" (FOSSGIS policy; requests throttled to ≤ 1/second) |
+
+Lean UX check (pre-committed: every walking route 3–7 km/h): **10 of 10** city routes (Paris ×2, London, New York, Rome, Tokyo, Amsterdam, Barcelona, Delhi, Sydney) came back at 4.5 km/h, 1.2–4.4 km.
+
+![after](ux-changes/2026-12-18d/walk-after-route-hud.png)
+
+### 2 · Guessed pins replaced by one "no exact location" bubble (UX-B-11 follow-up, register B-9)
+
+| | Before (batch 5) | After |
+|---|---|---|
+| Spots without coordinates | 22 dashed pins with "~" stacked on the centre of Paris, looking like a real cluster | Not drawn as pins. One dashed amber bubble per city: "**22** spots · no exact location" (above normal pins, role button, spoken label) |
+| Fixing them | Edit the Sheet by hand | Tap the bubble → sheet "No exact location · Paris" lists them; each row has **Add location**: "Find in Google Maps" (search for name + city), paste the full link, live check (✓ Location found / ⚠ short link / ⚠ no position), **Save location** enabled only with valid coordinates |
+| After saving | — | Pin appears at once (stored on this device), bubble drops to 21, "Location saved. … is now on the map." Sent to the Sheet as `update_location` |
+| Spot card chip | "Approximate: city centre" | "No exact location · Add", which opens the same flow for that spot |
+
+| Before | After | Add location |
+|---|---|---|
+| ![before](ux-changes/2026-12-18d/approx-before-stacked-pins.png) | ![after](ux-changes/2026-12-18d/approx-after-city-bubble.png) | ![sheet](ux-changes/2026-12-18d/approx-after-add-location-sheet.png) |
+
+**Needs one step from you:** the Sheet only receives saved locations after the updated Apps Script (`google_sheet_appscript.gs.txt`, new `update_location` action) is pasted into the script editor and deployed as a new version. Until then locations stay on the device that added them.
+
+Lean UX target: spots without a location drop from 22 to under 5 within 2 weeks.
+
+**Tests:** `node` syntax checks; 390×780 harness with POSTs intercepted (one `update_location` captured, nothing written); real requests to both routing servers; walking-server failure simulated; Escape closes the new sheet; localStorage restored byte-for-byte (35 keys).
+
 ## 2026-12-18 · Batch 5: five more high-impact fixes
 
 **Release:** service worker `save2go-v5-r43` → `save2go-v5-r44`. Files changed: `map.js`, `aap.js`, `ui_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots are in `ux-changes/2026-12-18c/`.

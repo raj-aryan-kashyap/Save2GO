@@ -174,12 +174,45 @@ Object.entries(_CITY_CENTER_DEFAULTS).forEach(([key, coords]) => {
  * or the cached city-centre if not.  Returns null if neither is available.
  * The spot object is never mutated.
  */
-function _s2gHasRealCoords(spot) {
+// UX batch 6 (18 Dec 2026): locations added in the app ("Add location" in the
+// no-exact-location sheet). Kept on this device so the pin appears at once and survives a
+// refresh; also sent to the Sheet (`update_location`, needs the updated Apps Script).
+const _S2G_LOC_KEY = 's2g_loc_override_v1';
+let _s2gLocCache = null;
+function _s2gLocOverrides() {
+    if (_s2gLocCache) return _s2gLocCache;
+    try { _s2gLocCache = JSON.parse(localStorage.getItem(_S2G_LOC_KEY) || '{}') || {}; } catch (_) { _s2gLocCache = {}; }
+    return _s2gLocCache;
+}
+function _s2gLocOverride(spot) {
+    if (!spot || spot.rowid == null) return null;
+    const o = _s2gLocOverrides()[String(spot.rowid)];
+    return (o && isFinite(o.lat) && isFinite(o.lon)) ? o : null;
+}
+function _s2gSetLocOverride(rowid, val) {
+    const all = { ..._s2gLocOverrides() };
+    if (val) all[String(rowid)] = val; else delete all[String(rowid)];
+    _s2gLocCache = all;
+    try { localStorage.setItem(_S2G_LOC_KEY, JSON.stringify(all)); } catch (_) {}
+}
+/** Coordinates from a full Google Maps link: place pin (!3d…!4d…) first, then @lat,lng, then ?q=lat,lng. */
+function _s2gCoordsFromMapsUrl(url) {
+    let t = String(url || '').trim(); if (!t) return null;
+    try { t = decodeURIComponent(t); } catch (_) {}
+    const m = t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+           || t.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
+    if (!m) return null;
+    const lat = parseFloat(m[1]), lon = parseFloat(m[2]);
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) return null;
+    return { lat, lon };
+}
+function _s2gSheetHasCoords(spot) {
     const rawLat = String((spot && spot.latitude)  || '').trim();
     const rawLon = String((spot && spot.longitude) || '').trim();
     const lat = parseFloat(rawLat), lon = parseFloat(rawLon);
     return rawLat !== '' && rawLat !== '0' && !isNaN(lat) && !isNaN(lon) && !(lat === 0 && lon === 0);
 }
+function _s2gHasRealCoords(spot) { return _s2gSheetHasCoords(spot) || !!_s2gLocOverride(spot); }
 function _resolveSpotCoords(spot) {
     const rawLat = String(spot.latitude  || '').trim();
     const rawLon = String(spot.longitude || '').trim();
@@ -188,6 +221,8 @@ function _resolveSpotCoords(spot) {
     const isReal = rawLat !== '' && rawLat !== '0' &&
                    !isNaN(lat) && !isNaN(lon) && !(lat === 0 && lon === 0);
     if (isReal) return { lat, lon };
+    const _ov = _s2gLocOverride(spot);          // batch 6: location added in the app
+    if (_ov) return { lat: _ov.lat, lon: _ov.lon };
 
     // Fallback: city-centre from cache
     if (spot.city && spot.city.trim()) {
@@ -1517,10 +1552,20 @@ function plotDynamicMarkersOnCanvasMap() {
     }
 
     let structuredClustersArray = [];
+    // UX batch 6: spots without their own coordinates are not drawn as pins at the city centre
+    // (22 of them stacked on one point looked like a real cluster). One labelled bubble per city
+    // instead; tapping it opens the list with "Add location".
+    const _approxGroups = new Map();   // city key → { lat, lon, city, spots[] }
 
     dataset.forEach(spot => {
         const _coords = _resolveSpotCoords(spot);
         if (!_coords) return;
+        if (!_s2gHasRealCoords(spot)) {
+            const key = (spot.city || '').trim().toLowerCase() || '?';
+            if (!_approxGroups.has(key)) _approxGroups.set(key, { lat: _coords.lat, lon: _coords.lon, city: (spot.city || '').trim(), spots: [] });
+            _approxGroups.get(key).spots.push(spot);
+            return;
+        }
 
         const latLngObj = L.latLng(_coords.lat, _coords.lon);
         const screenPoint = leafletMapInstance.latLngToLayerPoint(latLngObj);
@@ -1625,6 +1670,20 @@ function plotDynamicMarkersOnCanvasMap() {
                 mapMarkersLayerGroup.addLayer(clusterMarker);
             }
         }
+    });
+
+    // ── Batch 6: one "no exact location" bubble per city ─────────────────────
+    _approxGroups.forEach(g => {
+        const n = g.spots.length;
+        const cityTxt = g.city || 'Unknown city';
+        const html = `<div class="v6-approx-bubble"><span class="v6-approx-bubble-n">${n}</span>` +
+                     `<span class="v6-approx-bubble-t">${n === 1 ? 'spot' : 'spots'} · no exact location</span></div>`;
+        const icon = L.divIcon({ html, className: 'v6-approx-bubble-wrap', iconSize: null, iconAnchor: [0, 0] });
+        const mk = L.marker([g.lat, g.lon], { icon, zIndexOffset: 500, keyboard: true,
+            title: `${n} ${n === 1 ? 'spot' : 'spots'} in ${cityTxt} without an exact location` });
+        mk.on('click', (e) => { L.DomEvent.stopPropagation(e); s2gOpenApproxSheet(g.city, g.spots); });
+        mk.on('add', () => { const el = mk.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', mk.options.title + '. Open list'); } });
+        mapMarkersLayerGroup.addLayer(mk);
     });
 
     // ── Draw itinerary path (after markers so coord collection is complete) ───
@@ -1785,9 +1844,15 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
         const _hasCentre = spotObj.city && cityCenterCache.has(String(spotObj.city).trim().toLowerCase());
         distHUD.textContent = _hasCentre ? 'Approximate: city centre' : 'No location';
         distHUD.title = _hasCentre ? `Shown at the centre of ${spotObj.city}. Add a full Maps link to place it exactly.` : 'No map position saved for this spot.';
+        // Batch 6: the chip is the way to fix it — tap to add a location.
+        distHUD.textContent = 'No exact location · Add';
+        distHUD.setAttribute('role', 'button'); distHUD.tabIndex = 0;
+        distHUD.setAttribute('aria-label', 'No exact location. Add location');
+        distHUD.onclick = (e) => { e.stopPropagation(); if (typeof dismissMapDetailTrayHUDCard === 'function') dismissMapDetailTrayHUDCard(); s2gOpenApproxSheet(spotObj.city, [spotObj]); };
     } else {
         distHUD.innerHTML = spotObj.distStr || '';
         distHUD.removeAttribute('title');
+        distHUD.removeAttribute('role'); distHUD.removeAttribute('aria-label'); distHUD.removeAttribute('tabindex'); distHUD.onclick = null;
     }
     
     if(_approxCard || String(spotObj.distStr || '').includes("Missing Location")) {
@@ -3542,7 +3607,8 @@ function _sgKmToPixels(map, lat, lon, km) {
 // ═══════════════════════════════════════════════════════════════════════════
 //  ROUTE PLANNER — OSRM  (Open Source Routing Machine)
 //
-//  Uses the FREE public OSRM demo server: router.project-osrm.org
+//  Car: FREE public OSRM demo server (router.project-osrm.org), FOSSGIS car as backup.
+//  Foot: FOSSGIS walking server (routing.openstreetmap.de/routed-foot) — batch 6.
 //  • No API key required
 //  • Powered by OpenStreetMap data
 //  • Supports driving and foot (walking) profiles
@@ -3701,43 +3767,82 @@ function _rteFormatDuration(s) {
 
 // ── OSRM fetch ────────────────────────────────────────────────────────────
 
-/**
- * Fetch up to 3 routes from the OSRM public demo server.
- * @param {[number,number]} startLL  [lat, lon]
- * @param {[number,number]} endLL    [lat, lon]
- * @param {'driving'|'foot'} profile
- * @param {AbortSignal} signal
- * @returns {Array<{geometry, distance, duration}>}  GeoJSON geometry + stats
- */
-async function _rteFetchOSRM(startLL, endLL, profile, signal) {
-    // OSRM uses lon,lat order (NOT lat,lon)!
-    const coords = `${startLL[1]},${startLL[0]};${endLL[1]},${endLL[0]}`;
-    // alternatives=3 is the safe maximum the public OSRM demo server accepts.
-    // Requesting higher values (4, 5…) causes HTTP 400 Bad Request.
-    const url = `https://router.project-osrm.org/route/v1/${profile}/${coords}`
-              + `?alternatives=3&overview=full&geometries=geojson`;
+// UX batch 6 (18 Dec 2026): real walking routes.
+// Before: "On foot" asked router.project-osrm.org for profile "foot", but that demo server only
+// has a car graph, so it silently returned driving routes (Eiffel Tower → Louvre: 4.3 km in
+// 10.6 min ≈ 24 km/h). Now walking uses the FOSSGIS foot server, car uses the demo server with
+// the FOSSGIS car server as backup, and a walking result is never replaced by a car route.
+// FOSSGIS usage policy: max 1 request/second, attribution shown (route sheet credit line).
+const _RTE_SERVERS = {
+    foot: ['https://routing.openstreetmap.de/routed-foot/route/v1/driving/'],
+    car:  ['https://router.project-osrm.org/route/v1/driving/',
+           'https://routing.openstreetmap.de/routed-car/route/v1/driving/'],
+};
+const _RTE_WALK_KMH     = 4.8;   // pace used when a time has to be estimated
+const _RTE_WALK_MAX_KMH = 7;     // anything faster is not a walking time
+let _rteLastFossgisAt = 0;
 
+/** Straight-line distance in metres between two [lat, lon] points (haversine). */
+function _rteStraightLine(a, b) {
+    const R = 6371000, r = Math.PI / 180;
+    const dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Walking sanity check: a "walking" time faster than 7 km/h is re-estimated at 4.8 km/h. */
+function _rteGuardWalking(routes) {
+    let estimated = false;
+    const out = routes.map(r => {
+        const kmh = r.duration > 0 ? (r.distance / 1000) / (r.duration / 3600) : Infinity;
+        if (kmh > _RTE_WALK_MAX_KMH) { estimated = true; return { ...r, duration: (r.distance / 1000) / _RTE_WALK_KMH * 3600, estimated: true }; }
+        return r;
+    });
+    return { routes: out, estimated };
+}
+
+async function _rteFetchOne(base, coords, signal) {
+    if (base.includes('openstreetmap.de')) {               // FOSSGIS: ≤ 1 request per second
+        const wait = 1100 - (Date.now() - _rteLastFossgisAt);
+        if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        _rteLastFossgisAt = Date.now();
+    }
+    // alternatives=3 is the safe maximum the public OSRM servers accept (4+ → HTTP 400).
+    const url = `${base}${coords}?alternatives=3&overview=full&geometries=geojson`;
     const resp = await fetch(url, { signal });
     if (!resp.ok) {
-        // Try to include the server's own error message for easier debugging
         let detail = '';
-        try {
-            const errBody = await resp.clone().json();
-            detail = errBody.message || errBody.code || '';
-        } catch (_) {}
+        try { const errBody = await resp.clone().json(); detail = errBody.message || errBody.code || ''; } catch (_) {}
         throw new Error(`OSRM error ${resp.status}${detail ? ': ' + detail : ''}`);
     }
-
     const data = await resp.json();
     if (data.code !== 'Ok' || !data.routes?.length) {
-        throw new Error(data.message || 'No route found between those points');
+        const e = new Error(data.message || 'No route found between those points');
+        e.noRoute = true; throw e;
     }
+    return data.routes.map(r => ({ geometry: r.geometry, distance: r.distance, duration: r.duration }));
+}
 
-    return data.routes.map(r => ({
-        geometry: r.geometry,   // GeoJSON LineString {type, coordinates}
-        distance: r.distance,   // metres
-        duration: r.duration,   // seconds
-    }));
+/**
+ * Fetch up to 3 routes for the given mode, trying each server for that mode in turn.
+ * A walking request only ever uses walking servers.
+ * @param {[number,number]} startLL  [lat, lon]
+ * @param {[number,number]} endLL    [lat, lon]
+ * @param {'car'|'foot'} mode
+ */
+async function _rteFetchOSRM(startLL, endLL, mode, signal) {
+    const coords = `${startLL[1]},${startLL[0]};${endLL[1]},${endLL[0]}`;   // OSRM wants lon,lat
+    const list = _RTE_SERVERS[mode === 'foot' ? 'foot' : 'car'];
+    let lastErr = null;
+    for (const base of list) {
+        try { return await _rteFetchOne(base, coords, signal); }
+        catch (err) {
+            if (err.name === 'AbortError' || err.noRoute) throw err;   // no point asking the next server
+            lastErr = err;
+            console.warn('[Route] server failed, trying next:', base, err.message);
+        }
+    }
+    throw lastErr || new Error('OSRM error: no server');
 }
 
 // ── Map drawing ───────────────────────────────────────────────────────────
@@ -3823,7 +3928,6 @@ function _rteClearLayers() {
  */
 async function sgActivateRoute(opts) {
     const { start, end, mode = 'car' } = opts;
-    const profile = (mode === 'foot') ? 'foot' : 'driving';
 
     // Cancel any previous in-flight request
     if (_rteAbort) { _rteAbort.abort(); }
@@ -3833,11 +3937,14 @@ async function sgActivateRoute(opts) {
     _rteSetHUD(false);
 
     try {
-        const routes = await _rteFetchOSRM(start, end, profile, _rteAbort.signal);
+        let routes = await _rteFetchOSRM(start, end, mode, _rteAbort.signal);
+        let estimated = false;
+        if (mode === 'foot') ({ routes, estimated } = _rteGuardWalking(routes));
         _rteDraw(routes, mode);
 
         const best = routes[0];
         _rteSetHUD(true, {
+            mode, estimated,
             distance: _rteFormatDistance(best.distance),
             duration: _rteFormatDuration(best.duration),
             altCount: routes.length - 1,
@@ -3855,10 +3962,16 @@ async function sgActivateRoute(opts) {
             }));
         } catch (_) { /* quota exceeded or private-browsing — silently skip */ }
 
-        return { ok: true, routeCount: routes.length };
+        return { ok: true, routeCount: routes.length, mode, estimated,
+                 distance: best.distance, duration: best.duration };
 
     } catch (err) {
         if (err.name === 'AbortError') return { ok: false, reason: 'cancelled' };
+        // Walking server down: say so and give the straight-line distance — never a car route.
+        if (mode === 'foot' && !err.noRoute) {
+            console.warn('[Route] walking unavailable:', err.message);
+            return { ok: false, reason: 'foot_unavailable', straight: _rteStraightLine(start, end) };
+        }
         console.warn('[Route] OSRM error:', err.message);
         return { ok: false, reason: err.message };
     }
@@ -3891,11 +4004,15 @@ function _rteRestoreFromStorage() {
         const data = JSON.parse(raw);
         if (!data || !Array.isArray(data.routes) || !data.routes.length) return;
 
+        // Walking routes saved before batch 6 came from the car-only server: re-check their times.
+        let estimated = false;
+        if (data.mode === 'foot') ({ routes: data.routes, estimated } = _rteGuardWalking(data.routes));
         // Re-draw the geometry immediately (no network call required)
         _rteDraw(data.routes, data.mode || 'car');
 
         const best = data.routes[0];
         _rteSetHUD(true, {
+            mode: data.mode || 'car', estimated,
             distance: _rteFormatDistance(best.distance),
             duration: _rteFormatDuration(best.duration),
             altCount: data.routes.length - 1,
@@ -3922,8 +4039,13 @@ function _rteSetHUD(visible, info) {
     const altBdg = document.getElementById('rteHudAltBadge');
     const altCnt = document.getElementById('rteHudAltCount');
 
-    if (distEl) distEl.textContent = info.distance || '--';
-    if (durEl)  durEl.textContent  = info.duration  || '--';
+    // Batch 6: say which mode the numbers are for, and when the time is an estimate.
+    const modeWord = info.mode === 'foot' ? 'Walking' : 'Driving';
+    if (distEl) distEl.textContent = `${modeWord} · ${info.distance || '--'}`;
+    if (durEl)  durEl.textContent  = info.estimated ? `about ${info.duration || '--'} (estimate)` : `about ${info.duration || '--'}`;
+    const modeIcon = hud.querySelector('.fa-route, .fa-car, .fa-person-walking');
+    if (modeIcon) modeIcon.className = modeIcon.className.replace(/fa-(route|car|person-walking)/, info.mode === 'foot' ? 'fa-person-walking' : 'fa-car');
+    hud.setAttribute('aria-label', `${modeWord} route, ${info.distance || ''}, about ${info.duration || ''}${info.estimated ? ', estimated' : ''}`);
     if (altBdg && altCnt) {
         const hasAlt = (info.altCount || 0) > 0;
         altBdg.classList.toggle('hidden', !hasAlt);
@@ -3944,4 +4066,120 @@ function _rteToggleSettingsClearBtn(show) {
     if (showBtn)  showBtn.classList.toggle('hidden',   show);
     // Re-evaluate whether Show Route should be enabled (input might still be populated)
     if (!show && typeof rteOnInputChange === 'function') rteOnInputChange();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  UX batch 6 (18 Dec 2026): "No exact location" sheet
+//  Opened from the per-city bubble. Lists spots saved without coordinates and lets the
+//  user add a location by pasting a full Google Maps link ("Find in Google Maps" opens a
+//  search for the spot so the link is one copy away). Saved on this device at once and
+//  sent to the Sheet with action `update_location`.
+// ═══════════════════════════════════════════════════════════════════════════
+function _s2gEsc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function _s2gEnsureApproxSheet() {
+    let sh = document.getElementById('v6ApproxSheet');
+    if (sh) return sh;
+    const ov = document.createElement('div');
+    ov.id = 'v6ApproxOverlay'; ov.className = 'v6-sheet-overlay hidden';
+    sh = document.createElement('div');
+    sh.id = 'v6ApproxSheet'; sh.className = 'v6-sheet'; sh.setAttribute('role', 'dialog');
+    sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 'v6ApproxTitle');
+    sh.innerHTML =
+        '<div class="v6-sheet-handle"></div>' +
+        '<div class="v6-sheet-head"><span id="v6ApproxTitle" class="v6-sheet-title">No exact location</span>' +
+        '<button id="v6ApproxClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>' +
+        '<p id="v6ApproxIntro" class="v6-approx-intro"></p>' +
+        '<div id="v6ApproxList" class="v6-sheet-list v6-approx-list"></div>' +
+        '<p id="v6ApproxStatus" class="v6-approx-status" role="status" aria-live="polite"></p>';
+    document.body.appendChild(ov); document.body.appendChild(sh);
+    const close = () => s2gCloseApproxSheet();
+    ov.addEventListener('click', close);
+    sh.querySelector('#v6ApproxClose').addEventListener('click', close);
+    return sh;
+}
+
+function s2gCloseApproxSheet() {
+    const sh = document.getElementById('v6ApproxSheet'), ov = document.getElementById('v6ApproxOverlay');
+    if (sh) sh.classList.remove('is-open');
+    if (ov) ov.classList.add('hidden');
+    if (typeof _setFabsVisible === 'function') _setFabsVisible(true);
+}
+
+function s2gOpenApproxSheet(city, spots) {
+    const sh = _s2gEnsureApproxSheet();
+    const ov = document.getElementById('v6ApproxOverlay');
+    const list = sh.querySelector('#v6ApproxList');
+    const cityTxt = city || 'this city';
+    const render = () => {
+        const left = spots.filter(sp => !_s2gHasRealCoords(sp));
+        sh.querySelector('#v6ApproxTitle').textContent = `No exact location · ${city || 'Unknown city'}`;
+        sh.querySelector('#v6ApproxIntro').textContent = left.length
+            ? `${left.length} ${left.length === 1 ? 'spot is' : 'spots are'} saved without a map position, so ${left.length === 1 ? 'it isn’t' : 'they aren’t'} shown as pins. Add a location to put one on the map.`
+            : 'All spots here now have a location.';
+        list.innerHTML = left.map(sp => {
+            const id = _s2gEsc(sp.rowid);
+            const q = encodeURIComponent([sp.spot_name, sp.city].filter(Boolean).join(' '));
+            return `<div class="v6-approx-row" data-rowid="${id}">` +
+                `<div class="v6-approx-row-main"><div class="v6-approx-name">${_s2gEsc(sp.spot_name || 'Unnamed spot')}</div>` +
+                `<div class="v6-approx-meta">${_s2gEsc(sp.category || 'General')}</div></div>` +
+                `<button type="button" class="v6-btn v6-btn-ghost v6-approx-add" aria-expanded="false" aria-label="Add location for ${_s2gEsc(sp.spot_name || 'this spot')}">Add location</button>` +
+                `<div class="v6-approx-edit hidden">` +
+                  `<a class="v6-approx-find" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener"><i class="fa-solid fa-magnifying-glass-location" aria-hidden="true"></i> Find in Google Maps</a>` +
+                  `<label class="v6-approx-label" for="v6ApproxUrl-${id}">Full Google Maps link</label>` +
+                  `<input id="v6ApproxUrl-${id}" class="v6-approx-input" type="url" inputmode="url" autocomplete="off" placeholder="https://www.google.com/maps/…">` +
+                  `<p class="v6-approx-hint" aria-live="polite">Open the place in Google Maps, then copy the link from the address bar.</p>` +
+                  `<div class="v6-btn-row"><button type="button" class="v6-btn v6-btn-ghost v6-approx-cancel">Cancel</button>` +
+                  `<button type="button" class="v6-btn v6-btn-primary v6-approx-save" disabled>Save location</button></div>` +
+                `</div></div>`;
+        }).join('');
+        if (!left.length) setTimeout(s2gCloseApproxSheet, 1200);
+    };
+    render();
+    sh.querySelector('#v6ApproxStatus').textContent = '';
+
+    list.onclick = (e) => {
+        const row = e.target.closest('.v6-approx-row'); if (!row) return;
+        const edit = row.querySelector('.v6-approx-edit'), addBtn = row.querySelector('.v6-approx-add');
+        if (e.target.closest('.v6-approx-add')) {
+            list.querySelectorAll('.v6-approx-edit').forEach(x => { if (x !== edit) { x.classList.add('hidden'); x.parentElement.querySelector('.v6-approx-add').setAttribute('aria-expanded', 'false'); } });
+            const open = edit.classList.toggle('hidden') === false;
+            addBtn.setAttribute('aria-expanded', String(open));
+            if (open) edit.querySelector('input').focus();
+        } else if (e.target.closest('.v6-approx-cancel')) {
+            edit.classList.add('hidden'); addBtn.setAttribute('aria-expanded', 'false'); addBtn.focus();
+        } else if (e.target.closest('.v6-approx-save')) {
+            const url = edit.querySelector('input').value.trim();
+            const c = _s2gCoordsFromMapsUrl(url); if (!c) return;
+            const spot = spots.find(sp => String(sp.rowid) === row.dataset.rowid);
+            _s2gSetLocOverride(row.dataset.rowid, { lat: c.lat, lon: c.lon, url, at: Date.now() });
+            try {
+                fetch(API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'update_location', rowId: row.dataset.rowid, latitude: c.lat, longitude: c.lon,
+                        maps_url: url, spot: spot ? (spot.spot_name || '') : '', user: (typeof currentUser !== 'undefined' && currentUser) || 'Unknown Explorer',
+                        deviceMeta: (typeof cachedHardwareString !== 'undefined') ? cachedHardwareString : '' }) }).catch(() => {});
+            } catch (_) {}
+            sh.querySelector('#v6ApproxStatus').textContent = `Location saved. ${spot ? (spot.spot_name || 'The spot') : 'The spot'} is now on the map.`;
+            render();
+            if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap();
+            if (typeof renderList === 'function') { try { renderList(); } catch (_) {} }
+        }
+    };
+    list.oninput = (e) => {
+        if (!e.target.classList.contains('v6-approx-input')) return;
+        const edit = e.target.closest('.v6-approx-edit');
+        const hint = edit.querySelector('.v6-approx-hint'), save = edit.querySelector('.v6-approx-save');
+        const v = e.target.value.trim();
+        const c = _s2gCoordsFromMapsUrl(v);
+        save.disabled = !c;
+        hint.classList.toggle('is-ok', !!c); hint.classList.toggle('is-warn', !c && !!v);
+        if (!v) hint.textContent = 'Open the place in Google Maps, then copy the link from the address bar.';
+        else if (c) hint.textContent = `✓ Location found (${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}).`;
+        else if (/(^|\/\/)(maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(v)) hint.textContent = '⚠ Short links have no map position. Open it, then copy the full link from the address bar.';
+        else hint.textContent = '⚠ No map position in this link. The full link contains @ and two numbers.';
+    };
+
+    ov.classList.remove('hidden');
+    if (typeof _setFabsVisible === 'function') _setFabsVisible(false);
+    requestAnimationFrame(() => sh.classList.add('is-open'));
 }

@@ -7095,11 +7095,20 @@ async function rteShowRoute() {
         const result = await sgActivateRoute({ start, end, mode: _rteMode });
 
         if (result.ok) {
-            const modeLabel = _rteMode === 'foot' ? 'walking' : 'driving';
+            // Batch 6: say what was planned — mode, distance, time — and flag an estimated time.
+            const modeLabel = result.mode === 'foot' ? 'Walking' : 'Driving';
+            const dist = (typeof _rteFormatDistance === 'function') ? _rteFormatDistance(result.distance) : '';
+            const dur  = (typeof _rteFormatDuration === 'function') ? _rteFormatDuration(result.duration) : '';
             const altNote   = result.routeCount > 1
                 ? ` · ${result.routeCount - 1} other route${result.routeCount > 2 ? 's' : ''} shown`
                 : '';
-            setStatus(`Route shown (${modeLabel})${altNote}`, 'text-emerald-400');
+            const est = result.estimated ? ' · time estimated at walking pace' : '';
+            setStatus(`${modeLabel} · ${dist} · about ${dur}${est}${altNote}`, 'text-emerald-400');
+        } else if (result.reason === 'foot_unavailable') {
+            const km = (typeof _rteFormatDistance === 'function') ? _rteFormatDistance(result.straight) : '';
+            throw new Error(navigator.onLine === false
+                ? "You're offline. Routes need a connection."
+                : `Walking route unavailable right now. Straight-line distance: ${km}. Try again in a minute.`);
         } else {
             throw new Error(result.reason || 'No route found');
         }
