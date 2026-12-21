@@ -604,7 +604,7 @@
         const tripN = farWanted.length - tooFar.reduce((a, g) => a + g.items.length, 0);
         if (tripN) notes.trip.push(`${tripN} ${tripN === 1 ? 'spot is' : 'spots are'} more than ${DAY_RADIUS_KM} km away — kept as day trips`);
         if (tooFar.length) notes.trip.push(`Too far for a day trip (needs its own stay): ${tooFar.slice().sort((a, b) => b.items.length - a.items.length).slice(0, 4).map(g => g.items[0].s.spot_name).join(', ')}${tooFar.length > 4 ? '…' : ''}`);
-        if (leftover) notes.trip.push(`${leftover} more matching ${leftover === 1 ? 'spot' : 'spots'} nearby didn't fit — add a day or recalculate later`);
+        if (leftover) notes.trip.push(`${leftover} more matching ${leftover === 1 ? 'spot' : 'spots'} nearby didn't fit — add a day or move unfinished stops later`);
         if (noLoc.length) notes.trip.push(`${noLoc.length} ${noLoc.length === 1 ? 'spot has' : 'spots have'} no location and ${noLoc.length === 1 ? 'was' : 'were'} left out`);
         notes.placed = placed;
         return { days, notes };
@@ -833,7 +833,7 @@
                     own.forEach(e => { e.missed = true; liftedIds.add(e.id); missed.push(e); });
                     const dn = (itin._planNotes = itin._planNotes || { trip: [], days: {}, dayTrips: [] }).days;
                     dn[day.date] = [];
-                    if (isToday) dn[day.date].push(`Re-planned at ${hhmm(nowMins)} from ${startLabel || 'your base'}`);
+                    if (isToday) dn[day.date].push(`Rearranged at ${hhmm(nowMins)} from ${startLabel || 'your base'}`);
                     if (plan.w.rain) dn[day.date].push('Rain forecast — indoor places first');
                     if (plan.res.missedMeals.length) dn[day.date].push(`No saved food spot open nearby for ${plan.res.missedMeals.join(' and ').toLowerCase()}`);
                 }
@@ -872,7 +872,7 @@
 
                 const moved = [...liftedIds].length;
                 if (todayNote) msgs.unshift(todayNote);
-                else if (future.some(x => x.d.date === today)) msgs.unshift(`Rest of today re-planned from ${hhmm(Math.max(dayStart, nowMins))}.`);
+                else if (future.some(x => x.d.date === today)) msgs.unshift(`Rest of today rearranged from ${hhmm(Math.max(dayStart, nowMins))}.`);
                 if (droppedToday.length) msgs.push(`${droppedToday.length} stop${droppedToday.length !== 1 ? 's' : ''} no longer fit today and moved on: ${droppedToday.slice(0, 2).join(', ')}${droppedToday.length > 2 ? '…' : ''}`);
                 if (moved && affected.size) msgs.push(`${moved} unfinished activit${moved !== 1 ? 'ies' : 'y'} moved to upcoming days.`);
                 if (suggested.length) msgs.push(`${suggested.length} extra day${suggested.length !== 1 ? 's' : ''} suggested. Tap the banner to extend your trip.`);
@@ -885,7 +885,7 @@
                 showRecalcResultBubble(msgs, changed || suggested.length ? 'Plan updated' : 'Nothing to change', changed || suggested.length ? undefined : 'fa-circle-info');
             } catch (err) {
                 console.error('[Planner V6] recalc failed', err);
-                showRecalcResultBubble(['Something went wrong while recalculating. Your plan was not changed.'], 'Recalculate failed', 'fa-triangle-exclamation');
+                showRecalcResultBubble(['Something went wrong while recalculating. Your plan was not changed.'], 'Couldn\'t move stops', 'fa-triangle-exclamation');
                 if (itin._preRecalcSnapshot) { itin.days = itin._preRecalcSnapshot; itin._preRecalcSnapshot = null; }
             }
             loader.classList.add('hidden');
@@ -1011,9 +1011,10 @@
         window.generateIntelligentItinerary = generateV6;
         window.executeRecalculateEngine = recalcV6;
         window.promptRecalculateItinerary = function () {
-            openThematicConfirm('Recalculate plan',
-                'Re-plans the rest of today from now and where you are, and moves unfinished stops from past days into upcoming days. Booked times stay put.',
-                'Recalculate', () => { closeItinDetailMenuDrawer(); recalcV6(); }, 'pink');
+            // UX-F-16 (batch 12, 18 Dec 2026): was "Recalculate plan" / "Recalculate"
+            openThematicConfirm('Move unfinished stops?',
+                'Fits the rest of today around now and where you are, and moves unfinished stops from past days into upcoming days. Booked times stay put.',
+                'Move stops', () => { closeItinDetailMenuDrawer(); recalcV6(); }, 'pink');
         };
         // Recalculate is also useful mid-day on a trip day
         const hasRc = window._hasRecalculatableItems;

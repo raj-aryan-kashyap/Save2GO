@@ -68,6 +68,7 @@
         [() => $('currencyDrawerSheet'),        () => call('closeCurrencyDrawer')],
         [() => $('cdPickerPanel'),              () => call('closeConverterCurrencyPicker')],   // inline picker closes before its sheet (D-C9)
         [() => $('mapDetailTrayHUD'),           () => call('dismissMapDetailTrayHUDCard')],
+        [() => $('mapLayerStyleDropdownDeck'),  el => { el.classList.add('hidden'); }],   // UX-B-15 (batch 8): Escape / Back close the style menu
         [() => $('v6Hub'),                      () => { const b = $('v6HubBackdrop'); if (b) b.click(); }],
         [() => $('itinDetailMenuDrawer'),       () => call('closeItinDetailMenuDrawer')],
         [() => $('profileDrawer'),              () => call('toggleProfileDrawer', false)],

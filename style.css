@@ -1268,9 +1268,13 @@ body {
     96%            { transform: rotate(7deg); }
     98%            { transform: rotate(-3deg); }
 }
-.holiday-notifier-shake {
-    animation: holidayShakeAnim 2.8s ease-in-out infinite;
-    transform-origin: center center;
+/* UX-D-22 (batch 10, 18 Dec 2026): 3 cycles (~8.4 s) then rest; none under reduced motion.
+   Before: `animation: holidayShakeAnim 2.8s ease-in-out infinite` outside any media query. */
+@media (prefers-reduced-motion: no-preference) {
+    .holiday-notifier-shake {
+        animation: holidayShakeAnim 2.8s ease-in-out 3;
+        transform-origin: center center;
+    }
 }
 
 /* ── AI Assist Smart Search input ──────────────────────────────────────── */
@@ -3455,3 +3459,194 @@ button, a, label, select, [role="button"], .v6-chip, .v6-fchip { touch-action: m
     font-size: 14px; color: #ddd6fe; background: rgba(109, 90, 230, 0.18); border: 1px solid rgba(167, 139, 250, 0.45); }
 .v6-cd-switch-x { width: 44px; height: 44px; border-radius: 50%; color: var(--v6-text-2); }
 .v6-cd-note { font-size: 13px; color: #fcd34d; }
+
+/* ══ Batch 8 (18 Dec 2026): map controls ════════════════════════════════════ */
+
+/* ── UX-B-08: secondary map controls keep their look but get 44×44 hit areas ── */
+/* Route HUD ×: was 24×24 with a 10 px glyph → 32 px visual, 44 px hit area */
+.v6-rte-x { position: relative; width: 32px; height: 32px; font-size: 13px; }
+.v6-rte-x::after { content: ''; position: absolute; inset: -6px; border-radius: 12px; }
+.v6-rte-x:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+/* Sky bar ×: was 26×26 → 32 px visual, 44 px hit area */
+.v6-skybar-x { position: relative; width: 32px !important; height: 32px !important; font-size: 12px !important; }
+.v6-skybar-x::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+/* Stop ‹ ›: were 30×30 with a 6 px gap (hit areas could not grow without overlapping).
+   Now each button IS a 44×44 box with no gap; the 32 px circle is drawn by ::before. */
+.v6-dctx-nav { gap: 0 !important; margin: -7px -6px -7px 0; }
+.v6-dctx-nav button { position: relative; width: 44px !important; height: 44px !important; background: transparent !important; font-size: 12px !important; }
+.v6-dctx-nav button::before { content: ''; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, 0.08); z-index: -1; }
+.v6-dctx-nav button { z-index: 0; }
+.v6-dctx-nav button:active::before { background: rgba(255, 255, 255, 0.16); }
+.v6-dctx-nav button:focus-visible { outline: 2px solid #7d869a; outline-offset: -2px; border-radius: 50%; }
+/* Spot card tool row (Star · Mark done · Details): 40 → 44 px */
+.v6-spot-tool, .v6-spot-bar button { height: 44px !important; }
+.v6-spot-bar button:active { transform: scale(0.97); }
+
+/* ── UX-B-09: compass / recenter — three shapes, plus a "finding" ring ── */
+#mapNavigationShortcutsStack > #hardwareCompassRecenterButtonNode.is-following {
+    background: rgba(109, 90, 230, 0.22) !important; border-color: var(--v6-accent-line) !important; color: #c4b5fd !important;
+}
+#hardwareCompassRecenterButtonNode i { font-size: 17px; }
+#hardwareCompassRecenterButtonNode.is-free i { color: transparent; -webkit-text-stroke: 1.6px var(--v6-text-2); }
+#hardwareCompassRecenterButtonNode.is-off i { color: var(--v6-text-3); }
+#hardwareCompassRecenterButtonNode.is-off::after {          /* the slash */
+    content: ''; position: absolute; left: 50%; top: 50%; width: 26px; height: 2px; border-radius: 2px;
+    background: var(--v6-text-2); box-shadow: 0 0 0 2px #161c28; transform: translate(-50%, -50%) rotate(-45deg); pointer-events: none;
+}
+#hardwareCompassRecenterButtonNode.is-finding::before {     /* waiting for a fix */
+    content: ''; position: absolute; inset: 5px; border-radius: 50%; pointer-events: none;
+    border: 2px solid rgba(196, 181, 253, 0.18); border-top-color: #c4b5fd; animation: v6CmpSpin 1.2s linear infinite;
+}
+@keyframes v6CmpSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    #hardwareCompassRecenterButtonNode.is-finding::before { animation: none; border-style: dashed; border-color: #c4b5fd; }
+    #hardwareCompassRecenterButtonNode.compass-explore-glow { animation: none; }
+}
+
+/* ── UX-B-12: "Closed today" fact on the spot card ── */
+.v6-spot-facts > span.v6-fact-closed { color: var(--v6-warn) !important; border-color: rgba(251, 191, 36, 0.45) !important; }
+.v6-spot-facts > span.v6-fact-closed.hidden { display: none !important; }
+@media (prefers-reduced-motion: reduce) { #globalToastSpeechBubbleHUD.bubble-popup-anim { animation: none !important; } }
+
+/* ── UX-B-15: map style menu beside the Layers button ── */
+#mapLayerStyleDropdownDeck.v6-layers-pop {
+    display: flex !important; flex-direction: column; gap: 2px; width: 200px !important; padding: 6px !important;
+    background: var(--v6-surface-solid) !important; border: 1px solid var(--v6-line) !important; border-radius: 14px !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5) !important;
+}
+#mapLayerStyleDropdownDeck.v6-layers-pop.hidden { display: none !important; }
+.v6-layer-opt {
+    display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 0 6px; border-radius: 10px;
+    border: 1.5px solid transparent; color: var(--v6-text); text-align: left; -webkit-tap-highlight-color: transparent;
+}
+.v6-layer-opt:active { background: rgba(255, 255, 255, 0.05); }
+.v6-layer-opt:focus-visible { outline: 2px solid #7d869a; outline-offset: 1px; }
+.v6-layer-opt.is-on { border-color: var(--v6-accent-line); background: var(--v6-accent-soft); }
+#mapLayerStyleDropdownDeck .v6-layer-name { flex: 1; font-size: 14px !important; font-weight: 500 !important; color: var(--v6-text); }
+.v6-layer-sw { width: 30px; height: 30px; border-radius: 8px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+.v6-layer-check { font-size: 13px; color: #c4b5fd; visibility: hidden; }
+.v6-layer-opt.is-on .v6-layer-check { visibility: visible; }
+
+/* ── UX-B-16: info pill — 44 px tall hit areas (visual stays 36 px), steady-width numbers ── */
+.v6-info-pill button { position: relative; font-variant-numeric: tabular-nums; }
+.v6-info-pill button::after { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
+.v6-info-pill button:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; border-radius: 999px; }
+.v6-info-pill button:active { transform: scale(0.97); }
+#v6InfoWeather[aria-busy="true"] #v6InfoWeatherText { color: var(--v6-text-2); }
+
+/* ── UX-C-04 (batch 9, 18 Dec 2026): 44 px hit areas on the chip row, no visual change in pill height ──
+   Before: chips were 32 px targets 6 px apart, the "×" was 10 px at 70 % opacity, sheet chips 34 px,
+   "Edit" / "Clear" links about 20 px tall. Now: the row's clip box grows by 6 px above/below (negative
+   margins keep the layout), each chip gets a vertical-only ::before so its target is 44 px tall with
+   8 px between chips (no overlap); sheet chips reach 40 px (rows are 6 px apart, so they stay flush);
+   the sheet links are 44 px tall; the "×" is 12 px at full opacity. */
+#v6ChipRow.v6-chips { gap: 8px; padding-top: 6px; padding-bottom: 8px; margin-top: -6px; margin-bottom: -6px; }
+#v6ChipRow .v6-chip { position: relative; }
+#v6ChipRow .v6-chip[data-act="filters"] { position: sticky; }
+#v6ChipRow .v6-chip::before { content: ''; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
+#v6ChipRow .v6-chip:active { background: #2a3150; }
+.v6-chip .v6-chip-x { opacity: 1; font-size: 12px; }
+.v6-fchip { position: relative; }
+.v6-fchip::before { content: ''; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; }
+.v6-flink { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; margin: -6px -8px -8px 0; }
+
+/* ── UX-C-28 (batch 9): "3 done spots hidden · Show" line at the top of the Spots list ── */
+.v6-sl-donehint { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 2px 6px; font-size: 13px; color: var(--v6-text-2); }
+.v6-sl-donehint i { color: var(--v6-ok); margin-right: 6px; }
+.v6-sl-donehint button { min-height: 44px; padding: 0 10px; color: #b9b2fa; font-weight: 600; font-size: 13px; }
+.v6-sl-donehint button:focus-visible { outline: 2px solid #7d869a; outline-offset: -4px; border-radius: 8px; }
+@media (prefers-reduced-motion: no-preference) { .v6-sl-donehint.is-new { animation: v6DoneHintIn 0.15s ease-out; } }
+@keyframes v6DoneHintIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* ── UX-C-33 (batch 9): size the filter sheet to the dynamic viewport where supported ── */
+@supports (height: 100dvh) { .v6-fsheet { height: 90dvh; max-height: 90dvh; } }
+
+/* ── UX-D-06 (batch 10, 18 Dec 2026): gauge arc 400 ms ease-out, no motion under reduced motion ──
+   Before: inline `transition: stroke-dashoffset 1.1s` on #sgGaugeArc and an endless glow at ≥80, both
+   ignoring prefers-reduced-motion. */
+#sgGaugeArc { transition: stroke-dashoffset 0.4s ease-out, stroke 0.2s ease; }
+@media (prefers-reduced-motion: reduce) {
+    #sgGaugeArc { transition: none; }
+    .sg-gauge-excellent { animation: none; filter: drop-shadow(0 0 6px rgba(139, 92, 246, 0.4)); }
+}
+
+/* ── UX-D-16 / D-36 (batch 10): currency result code, inline amount error, stale-rate note, Try again ── */
+.v6-conv-result { font-variant-numeric: tabular-nums; }
+.v6-conv-input { font-variant-numeric: tabular-nums; }
+.v6-cd-code { font-size: 15px; font-weight: 500; color: var(--v6-text-2); margin-left: 2px; letter-spacing: 0.02em; }
+.v6-cd-err { margin: 6px 0 0; font-size: 13px; color: #fca5a5; }
+.v6-cd-err::before { content: '\f071'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 11px; margin-right: 6px; }
+.v6-conv-input[aria-invalid="true"] { color: #fca5a5; }
+.v6-cd-stale { margin: 4px 0 0; font-size: 13px; color: #fcd34d; }
+.v6-cd-stale::before { content: '\f1eb'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 11px; margin-right: 6px; opacity: 0.8; }
+.v6-dot-warn { width: 6px; height: 6px; border-radius: 50%; background: var(--v6-warn); display: inline-block; margin-right: 6px; vertical-align: middle; }
+.v6-cd-retry { flex: none; min-height: 44px; padding: 0 14px; font-size: 14px; }
+#cdError .v6-row { align-items: center; }
+#cdError #cdErrorText { color: var(--v6-text); font-size: 14px; }
+
+/* ── UX-D-22 (batch 10, test fix): the holiday badge sat exactly under the + button (both 48×48 at
+   left 16 px, bottom 96 px; the FAB is z 452, the badge z 400), so it could never be seen or tapped.
+   Now it stacks 12 px above the FAB and steps aside while the + menu is open. ── */
+#holidayNotifierWrapper { bottom: calc(6rem + 60px); transition: opacity 0.15s; }
+body.v6-fab-open #holidayNotifierWrapper { opacity: 0; pointer-events: none; }
+#holidayNotifierBtn:focus-visible { outline: 2px solid #7d869a; outline-offset: 3px; }
+
+/* ── UX-D-13 (batch 10): visible keyboard focus on the weather tabs ── */
+#weatherDrawerSheet [role="tab"]:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+
+/* ── UX-E-10 (batch 11, 18 Dec 2026): Add a spot / AI Assist close = the neutral V6 sheet close
+   (32 px circle, 44 px hit area via .v6-sheet-close::after). Before: 28 px, red fill and red icon. ── */
+.v6-qa-close { flex: none; background: var(--v6-surface-solid); border: 1px solid var(--v6-line); color: var(--v6-text-2); font-size: 14px; }
+.v6-qa-close:active { background: rgba(255, 255, 255, 0.08); }
+.v6-qa-close:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+
+/* ── UX-E-07 (batch 11): inline field errors in Add a spot — 1 px red border + icon + text under the field ── */
+.v6-qa-form input.is-invalid, .v6-qa-form textarea.is-invalid { border-color: var(--v6-bad) !important; }
+.v6-qa-form input.is-invalid:focus { border-color: var(--v6-bad) !important; }
+.v6-qa-err { margin: 6px 2px 0; font-size: 13px; line-height: 1.4; color: #fca5a5; }
+.v6-qa-err i { font-size: 12px; margin-right: 4px; }
+.v6-qa-err.v6-qa-sum { margin-top: 10px; }
+.v6-qa-err[hidden], .v6-qa-hint[hidden], .v6-qa-sugg[hidden] { display: none; }
+
+/* ── UX-E-09 (batch 11): existing cities / categories as tappable chips (36 px + 4 px padding = 44 px row) ── */
+.v6-qa-sugg { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; margin-top: 4px; scrollbar-width: none; }
+.v6-qa-sugg::-webkit-scrollbar { display: none; }
+.v6-qa-chip { flex: none; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--v6-line); background: var(--v6-surface-solid); color: var(--v6-text); font-size: 14px; font-weight: 500; transition: background 0.1s; -webkit-tap-highlight-color: transparent; }
+.v6-qa-chip:active { background: var(--v6-accent-soft); }
+.v6-qa-chip:focus-visible { outline: 2px solid #7d869a; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .v6-qa-chip { transition: none; } }
+
+/* ── UX-E-32 (batch 11): the row sub-line wraps to 2 lines between bits instead of cutting the
+   tail; "· 2 saves" and "New" never shrink away behind a long name. ── */
+.v6-sl-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-overflow: clip; }
+.v6-sl-bit { white-space: nowrap; }
+.v6-sl-name { display: flex; align-items: baseline; gap: 4px; }
+.v6-sl-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v6-sl-name em { flex: none; }
+
+/* ── UX-E-34 (batch 11): "New" pill on spots added since your last 24 h baseline ── */
+.v6-sl-new { flex: none; align-self: center; font-size: 12px; font-weight: 600; line-height: 1; padding: 3px 7px; border-radius: 999px; background: var(--v6-accent-soft); color: #c4bcfb; border: 1px solid var(--v6-accent-line); }
+
+/* ── UX-F-10 (batch 12, 18 Dec 2026): trip form step text is readable by screen readers and takes focus on
+   Next/Back; errors carry an icon and a summary line appears when there are 2+ ── */
+.v6-tf-steps .v6-tf-bars { display: inline-flex; gap: 4px; margin-left: 0; }
+#v6TfStepTxt { font-size: 12px; color: var(--v6-text-2); margin-left: 6px; outline: none; border-radius: 4px; }
+#v6TfStepTxt:focus-visible { box-shadow: 0 0 0 2px #7d869a; }
+.v6-tf-err i { font-size: 11px; margin-right: 3px; }
+.v6-tf-sum { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: rgba(240,149,149,.08); border: 1px solid rgba(240,149,149,.25); color: #f09595; font-size: 13px; }
+
+/* ── UX-F-30 (batch 12): first-run card — no text under 12 px (sync/retry line was 11 px), 44 px retry target ── */
+#itinSyncStatusMsg span, #itinSyncStatusMsg button { font-size: 12px !important; }
+#itinSyncStatusMsg button { min-height: 44px; padding: 0 12px; }
+#itinCreateFirstBtn { min-height: 44px; }
+
+/* ── UX-A-33 (batch 12): Tasks provenance caption + distinct empty states ── */
+.v6-tasks-caption { margin: 8px 0 12px; font-size: 12.5px; line-height: 1.4; color: var(--v6-text-2); }
+.v6-task-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.v6-task-empty > i { font-size: 22px; color: #6b7489; margin-bottom: 4px; }
+.v6-task-empty.is-done > i { color: var(--v6-ok); }
+.v6-task-empty-title { font-size: 14px; font-weight: 500; color: var(--v6-text); }
+.v6-task-empty-sub { font-size: 13px; color: var(--v6-text-2); max-width: 280px; line-height: 1.4; }
+.v6-task-empty .v6-btn { min-height: 44px; margin-top: 8px; }
+.v6-task-meta .v6-task-lbl { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v6-task-meta .v6-task-src { flex: none; white-space: nowrap; overflow: visible; color: var(--v6-text-2); }

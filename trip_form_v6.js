@@ -80,15 +80,17 @@
     function ensureSheet() {
         if ($('v6TfSheet')) return;
         const ov = document.createElement('div'); ov.id = 'v6TfOverlay'; ov.className = 'v6-sheet-overlay hidden';
-        const sh = document.createElement('div'); sh.id = 'v6TfSheet'; sh.className = 'v6-sheet v6-tf'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 'v6TfTitle');
+        const sh = document.createElement('div'); sh.id = 'v6TfSheet'; sh.className = 'v6-sheet v6-tf'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 'v6TfTitle v6TfStepTxt');
+        // UX-F-10 (batch 12, 18 Dec 2026): the step text is in the accessibility tree and part of the dialog name.
+        // Before: #v6TfSteps was aria-hidden, so "Step 2 of 3 · What to include" was never read. Now: only the bars are hidden.
         sh.innerHTML = `<div class="v6-sheet-handle"></div>
-          <div class="v6-sheet-head"><div><span id="v6TfTitle" class="v6-sheet-title"></span><div id="v6TfSteps" class="v6-tf-steps" aria-hidden="true"></div></div>
+          <div class="v6-sheet-head"><div><span id="v6TfTitle" class="v6-sheet-title"></span><div id="v6TfSteps" class="v6-tf-steps"><span class="v6-tf-bars" aria-hidden="true"></span><span id="v6TfStepTxt" tabindex="-1"></span></div></div>
             <button id="v6TfClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
           <div id="v6TfBody" class="v6-tf-body"></div>
           <div class="v6-ffoot"><button id="v6TfBack" class="v6-btn v6-btn-ghost">Back</button><button id="v6TfNext" class="v6-btn v6-btn-primary">Next</button></div>`;
         document.body.appendChild(ov); document.body.appendChild(sh);
         ov.onclick = tryClose; $('v6TfClose').onclick = tryClose;
-        $('v6TfBack').onclick = () => { if (st.step > 1) { st.step--; paint(); } else tryClose(); };
+        $('v6TfBack').onclick = () => { if (st.step > 1) { st.step--; paint(); focusStep(); } else tryClose(); };
         $('v6TfNext').onclick = next;
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && sh.classList.contains('is-open')) tryClose(); });
     }
@@ -100,31 +102,45 @@
     }
     async function tryClose() {
         const dirty = st && st.mode !== 'replan' && (st.dates.size || (st.mode === 'new' && st.title)) || (st && st.mode === 'replan' && st.step === 3);
-        if (dirty && has('v6Confirm') && !(await v6Confirm(st.mode === 'replan' ? { title: 'Keep the current plan?', body: 'Nothing will change. You can re-plan any time.', action: 'Keep current plan' } : { title: 'Discard this trip?', body: 'What you entered so far will be lost.', action: 'Discard', danger: true }))) return;
+        if (dirty && has('v6Confirm') && !(await v6Confirm(st.mode === 'replan' ? { title: 'Keep the current plan?', body: 'Nothing will change. You can change dates and places any time.', action: 'Keep current plan' } : { title: 'Discard this trip?', body: 'What you entered so far will be lost.', action: 'Discard', danger: true }))) return;
         $('v6TfSheet').classList.remove('is-open'); $('v6TfOverlay').classList.add('hidden'); st = null;
     }
-    const TITLES = { new: 'Plan a trip', again: 'Plan again', replan: 'Re-plan trip' };
+    // UX-F-16 (batch 12, 18 Dec 2026): one name per action. Before: "Plan a trip" / "Plan again" / "Re-plan trip".
+    // Now: "New trip" (same as the header and first-run button), "Copy to new dates", "Change dates and places".
+    const TITLES = { new: 'New trip', again: 'Copy to new dates', replan: 'Change dates and places' };
+    const STEP_NAMES = () => ['Where and when', 'What to include', st.mode === 'replan' ? 'What changes' : 'Preview'];
+    // UX-F-10: after Next/Back, focus moves to the step label so a screen reader reads "Step 2 of 3 · What to include".
+    function focusStep() { const el = $('v6TfStepTxt'); if (el) try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); } }
     function paint() {
         $('v6TfTitle').textContent = TITLES[st.mode];
-        $('v6TfSteps').innerHTML = [1, 2, 3].map(n => `<i class="${n <= st.step ? 'on' : ''}"></i>`).join('') + `<span>Step ${st.step} of 3 · ${['Where and when', 'What to include', st.mode === 'replan' ? 'What changes' : 'Preview'][st.step - 1]}</span>`;
+        $('v6TfSteps').querySelector('.v6-tf-bars').innerHTML = [1, 2, 3].map(n => `<i class="${n <= st.step ? 'on' : ''}"></i>`).join('');
+        $('v6TfStepTxt').textContent = `Step ${st.step} of 3 · ${STEP_NAMES()[st.step - 1]}`;
         $('v6TfBack').textContent = st.step === 1 ? 'Cancel' : 'Back';
-        $('v6TfNext').textContent = st.step < 3 ? 'Next' : st.mode === 'replan' ? 'Re-plan trip' : 'Build trip';
+        $('v6TfNext').textContent = st.step < 3 ? 'Next' : st.mode === 'replan' ? 'Apply changes' : 'Build trip';
         $('v6TfNext').disabled = st.step === 3 && (!st.preview || st.preview.loading || st.preview.error);
         const body = $('v6TfBody');
         body.innerHTML = st.step === 1 ? step1() : st.step === 2 ? step2() : step3();
+        // UX-F-10: summary line for the multi-error case (DET-32)
+        const nErr = Object.keys(st.errors || {}).length;
+        if (nErr > 1) body.insertAdjacentHTML('afterbegin', `<div class="v6-tf-sum"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${nErr} things to fix below</div>`);
         bind(body);
         body.scrollTop = 0;
     }
 
+    // UX-F-10 (batch 12): inline errors are announced (role="alert"), carry an icon (not colour alone) and are linked
+    // to their field with aria-describedby + aria-invalid. Before: a plain <em> nobody was told about.
+    const errHtml = (k, msg) => msg ? `<em class="v6-tf-err" id="tfErr-${k}" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(msg)}</em>` : '';
+    const errAttr = k => st.errors[k] ? ` aria-invalid="true" aria-describedby="tfErr-${k}"` : '';
     // ── step 1: where & when ─────────────────────────────────────────────────
     function step1() {
         const e = st.errors;
         return `
-          <label class="v6-tf-field"><span>Trip name</span><input id="tfTitle" class="v6-input" maxlength="60" value="${esc(st.title)}" placeholder="${esc(st.city ? st.city + ' in ' + new Date().toLocaleDateString([], { month: 'long' }) : 'My trip')}" autocomplete="off">
-            ${e.title ? `<em class="v6-tf-err">${esc(e.title)}</em>` : ''}</label>
+          <label class="v6-tf-field"><span>Trip name</span><input id="tfTitle" class="v6-input" maxlength="60"${errAttr('title')} value="${esc(st.title)}" placeholder="${esc(st.city ? st.city + ' in ' + new Date().toLocaleDateString([], { month: 'long' }) : 'My trip')}" autocomplete="off">
+            ${errHtml('title', e.title)}</label>
+          ${st.mode === 'new' && st.city && (cities().find(c => c[0] === st.city) || [0, 0])[1] < 3 ? '<div class="v6-fhint">Trips work best with at least 3 saved places in a city.</div>' : ''}
           <label class="v6-tf-field"><span>City</span><select id="tfCity" class="v6-input">${cities().map(([c, n]) => `<option value="${esc(c)}"${c === st.city ? ' selected' : ''}>${esc(c)} · ${n} spot${n !== 1 ? 's' : ''}</option>`).join('')}</select>
-            ${st.mode === 'replan' ? '<em class="v6-tf-hint">Changing the city re-plans every day with that city\'s spots.</em>' : ''}</label>
-          <div class="v6-tf-field"><span>Dates</span>${calendar()}${e.dates ? `<em class="v6-tf-err">${esc(e.dates)}</em>` : ''}</div>
+            ${st.mode === 'replan' ? '<em class="v6-tf-hint">Changing the city rebuilds every day with that city\'s spots.</em>' : ''}</label>
+          <div class="v6-tf-field" role="group" aria-label="Dates"${errAttr('dates')}><span>Dates</span>${calendar()}${errHtml('dates', e.dates)}</div>
           <label class="v6-tf-field"><span>Staying at <i>(optional)</i></span><input id="tfBase" class="v6-input" list="tfBaseList" value="${esc(st.baseText)}" placeholder="Hotel, address or a saved spot" autocomplete="off">
             <datalist id="tfBaseList"><option value="My location"></option>${spots().filter(s => s.city === st.city && parseFloat(s.latitude)).sort((a, b) => HOTEL.test(b.category || '') - HOTEL.test(a.category || '')).slice(0, 150).map(s => `<option value="${esc(s.spot_name)}"></option>`).join('')}</datalist>
             <em class="v6-tf-hint">Each day starts here. Blank = city centre.</em></label>`;
@@ -178,8 +194,8 @@
         const all = cats.length && cats.every(c => st.cats.has(c.label.toLowerCase()));
         return `
           <div class="v6-tf-field"><span>Places <i>· ${st.cats.size} of ${cats.length} types</i> <button class="v6-linkbtn" data-allcats>${all ? 'Clear' : 'Select all'}</button></span>
-            <div class="v6-fchips">${cats.map(c => { const k = c.label.toLowerCase(), on = st.cats.has(k); return `<button class="v6-fchip${on ? ' is-on' : ''}" data-cat="${esc(k)}" aria-pressed="${on}">${esc(c.label)} <b>${c.n}</b></button>`; }).join('') || '<em class="v6-tf-hint">No saved spots in this city yet.</em>'}</div>
-            ${e.cats ? `<em class="v6-tf-err">${esc(e.cats)}</em>` : ''}
+            <div class="v6-fchips" role="group" aria-label="Places"${errAttr('cats')}>${cats.map(c => { const k = c.label.toLowerCase(), on = st.cats.has(k); return `<button class="v6-fchip${on ? ' is-on' : ''}" data-cat="${esc(k)}" aria-pressed="${on}">${esc(c.label)} <b>${c.n}</b></button>`; }).join('') || '<em class="v6-tf-hint">No saved spots in this city yet.</em>'}</div>
+            ${errHtml('cats', e.cats)}
             <em class="v6-tf-hint">The planner picks the best of these for each day — order doesn't matter.</em></div>
           <div class="v6-tf-field"><span>Meals <i>· ${fc} saved food spot${fc !== 1 ? 's' : ''} in ${esc(st.city)}</i></span>
             <div class="v6-grp">${MEAL_KEYS.map(k => `<div class="v6-row"><span class="v6-row-main"><span class="v6-row-title">${k.charAt(0).toUpperCase() + k.slice(1)}</span><span class="v6-row-sub">${{ breakfast: 'Around 8:30', lunch: '11:30–14:00, near where you are', dinner: '18:30–21:00' }[k]}</span></span>
@@ -189,9 +205,9 @@
             <div class="v6-seg v6-tf-seg"><button data-pace="max" aria-pressed="${st.pacing === 'max'}" class="${st.pacing === 'max' ? 'is-on' : ''}"><b>Full days</b><small>Up to 9 places</small></button><button data-pace="relaxed" aria-pressed="${st.pacing === 'relaxed'}" class="${st.pacing === 'relaxed' ? 'is-on' : ''}"><b>Relaxed</b><small>Up to 5 + a break</small></button></div></div>
           <div class="v6-tf-field"><span>Day starts and ends</span>
             <div class="v6-fchips">${[['Early', 480, 1200], ['Standard', 540, 1260], ['Late', 660, 1440], ['Night owl', 720, 1560]].map(([l, a, b]) => `<button class="v6-fchip${st.start === a && st.end === b ? ' is-on' : ''}" data-preset="${a},${b}">${l} <b>${fmtT(a)}–${fmtT(b)}</b></button>`).join('')}</div>
-            <div class="v6-tf-times"><label><small>Start</small><select id="tfStart" class="v6-input">${TIMES_S.map(m => `<option value="${m}"${m === st.start ? ' selected' : ''}>${fmtT(m)}</option>`).join('')}</select></label>
-              <label><small>End</small><select id="tfEnd" class="v6-input">${TIMES_E.map(m => `<option value="${m}"${m === st.end ? ' selected' : ''}>${fmtT(m)}${m >= 1440 ? ' (next day)' : ''}</option>`).join('')}</select></label></div>
-            ${e.time ? `<em class="v6-tf-err">${esc(e.time)}</em>` : ''}</div>`;
+            <div class="v6-tf-times"><label><small>Start</small><select id="tfStart" class="v6-input"${errAttr('time')}>${TIMES_S.map(m => `<option value="${m}"${m === st.start ? ' selected' : ''}>${fmtT(m)}</option>`).join('')}</select></label>
+              <label><small>End</small><select id="tfEnd" class="v6-input"${errAttr('time')}>${TIMES_E.map(m => `<option value="${m}"${m === st.end ? ' selected' : ''}>${fmtT(m)}${m >= 1440 ? ' (next day)' : ''}</option>`).join('')}</select></label></div>
+            ${errHtml('time', e.time)}</div>`;
     }
 
     // ── step 3: preview / what changes ───────────────────────────────────────
@@ -222,7 +238,9 @@
 
     function bind(body) {
         const on = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
-        on('tfTitle', 'oninput', e => { st.title = e.target.value; if (st.errors.title) { delete st.errors.title; } });
+        on('tfTitle', 'oninput', e => { st.title = e.target.value; if (st.errors.title) { delete st.errors.title; setTitleErr(''); } });
+        // UX-F-10: check the name when the field loses focus (UXH-31), updating only the error so focus isn't lost
+        on('tfTitle', 'onblur', () => { if (!st || st.step !== 1) return; const m = titleError(); if (m) st.errors.title = m; else delete st.errors.title; setTitleErr(m); });
         on('tfCity', 'onchange', e => { st.city = e.target.value; st.cats = new Set(catsFor(st.city).map(c => c.label.toLowerCase())); const fc = foodCount(st.city); st.meals = { breakfast: false, lunch: fc > 0, dinner: fc > 0 }; paint(); });
         on('tfBase', 'oninput', e => { st.baseText = e.target.value; });
         on('tfStart', 'onchange', e => { st.start = +e.target.value; delete st.errors.time; paint(); });
@@ -242,12 +260,24 @@
     }
 
     // ── validation + navigation ──────────────────────────────────────────────
+    function titleError() {
+        const typed = (st.title || '').trim(), t = typed || ($('tfTitle') && $('tfTitle').placeholder) || '';
+        if (t.length < 3) return 'Use at least 3 characters';
+        if (itins().some(i => i.id !== st.editId && String(i.title || '').trim().toLowerCase() === t.toLowerCase()))
+            return typed ? 'You already have a trip with this name. Add a month or a year.' : `You already have a trip called “${t}”. Type a different name, e.g. add a year.`;
+        return '';
+    }
+    function setTitleErr(msg) {
+        const inp = $('tfTitle'); if (!inp) return;
+        const old = $('tfErr-title'); if (old) old.remove();
+        if (msg) { inp.insertAdjacentHTML('afterend', errHtml('title', msg)); inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', 'tfErr-title'); }
+        else { inp.removeAttribute('aria-invalid'); inp.removeAttribute('aria-describedby'); }
+    }
     function validate(step) {
         const e = {};
         if (step === 1) {
             const t = (st.title || '').trim() || ($('tfTitle') && $('tfTitle').placeholder) || '';
-            if (t.length < 3) e.title = 'Use at least 3 characters';
-            else if (itins().some(i => i.id !== st.editId && String(i.title || '').trim().toLowerCase() === t.toLowerCase())) e.title = 'You already have a trip with this name';
+            const te = titleError(); if (te) e.title = te;
             if (!st.dates.size) e.dates = 'Pick at least one day';
             if (!e.title) st.title = t;
         }
@@ -261,7 +291,7 @@
     async function next() {
         if (st.step < 3) {
             if (!validate(st.step)) { paint(); const f = $('v6TfBody').querySelector('.v6-tf-err'); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-            st.step++; paint();
+            st.step++; paint(); focusStep();
             if (st.step === 3) runPreview();
             return;
         }
@@ -375,7 +405,7 @@
             if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save');
             close();
             if (has('openItineraryDetailView')) { openItineraryDetailView(it.id); }
-            snack(`“${it.title}” re-planned`, 'Undo', () => { Object.assign(it, JSON.parse(undo)); if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save'); if (I()) I().render(); toast('Back to the earlier plan'); }, 9000);
+            snack(`“${it.title}” updated`, 'Undo', () => { Object.assign(it, JSON.parse(undo)); if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save'); if (I()) I().render(); toast('Back to the earlier plan'); }, 9000);
             return;
         }
         it = { id: Date.now().toString(), title: st.title.trim(), city: cfg.city, user: (typeof currentUser !== 'undefined') ? currentUser : null, days: p.days, config, _planNotes: p.notes };
@@ -416,8 +446,8 @@
           <label class="v6-tf-field"><span>Trip name</span><input id="edTitle" class="v6-input" maxlength="60" value="${esc(it.title)}"><em id="edTitleErr" class="v6-tf-err" hidden></em></label>
           <label class="v6-tf-field"><span>Staying at</span><input id="edBase" class="v6-input" list="edBaseList" value="${esc(b)}" placeholder="Blank = city centre" autocomplete="off">
             <datalist id="edBaseList"><option value="My location"></option>${spots().filter(s => s.city === it.city && parseFloat(s.latitude)).slice(0, 150).map(s => `<option value="${esc(s.spot_name)}"></option>`).join('')}</datalist>
-            <em class="v6-tf-hint">Travel times update. Stops keep their order — use Re-plan trip to reorder around a new base.</em></label>
-          <div class="v6-fhint">Dates: add or remove days from the day strip (+) or a day's options. To change places, meals or pace, use Re-plan trip — your done, booked and noted stops are kept.</div>
+            <em class="v6-tf-hint">Travel times update. Stops keep their order — use Change dates and places to reorder around a new base.</em></label>
+          <div class="v6-fhint">Dates: add or remove days from the day strip (+) or a day's options. To change places, meals or pace, use Change dates and places — your done, booked and noted stops are kept.</div>
           <button class="v6-btn v6-btn-primary v6-btn-block" id="edSave">Save</button>`, body => {
             $('edSave').onclick = async () => {
                 const t = $('edTitle').value.trim();
@@ -456,7 +486,17 @@
     //  HOOKS
     // ════════════════════════════════════════════════════════════════════
     function hook() {
-        window.openItineraryCreationDrawerForm = () => openForm(freshState());
+        // UX-F-30 (batch 12, 18 Dec 2026): never open an empty form. Before: with 0 saved spots the City select was
+        // empty and step 2 said "No saved spots in this city yet". Now: explain and offer the Map instead.
+        window.openItineraryCreationDrawerForm = () => {
+            if (!cities().length) {
+                if (has('v6Confirm')) v6Confirm({ title: 'Save a few places first', body: 'Trips are built from the places you save. Save some spots on the map, then come back to plan days.', action: 'Go to the map', cancel: 'Not now' })
+                    .then(ok => { if (ok && has('v6GoSaveFirstSpots')) v6GoSaveFirstSpots(); });
+                else toast('Save a few places first');
+                return;
+            }
+            openForm(freshState());
+        };
         window.openEditItineraryModal = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'replan')); };
         window.v6TripPlanAgain = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'again')); };
         window.v6TripEditDetails = id => editDetails(id || (typeof activeItineraryId !== 'undefined' ? activeItineraryId : null));
@@ -477,10 +517,11 @@
                 const btn = $('itinBurgerRecalcBtn'); const sub = btn && btn.querySelector('.v6-row-sub');
                 if (btn && sub && it && I()) {
                     const ti = I().tripInfo(it);
-                    sub.textContent = !btn.disabled ? 'Re-plan the rest of today and move unfinished stops'
-                        : it._recalcBaseSnapshot || it._preRecalcSnapshot ? 'Undo the last recalculation first'
+                    // UX-F-16 (batch 12): subtitle no longer borrows the "re-plan" verb; old name shown for one release
+                    sub.textContent = !btn.disabled ? 'Fits what\'s left into today and later days · was Recalculate'
+                        : it._recalcBaseSnapshot || it._preRecalcSnapshot ? 'Undo the last move first'
                         : ti.status === 'upcoming' ? 'Works once your trip has started'
-                        : ti.status === 'past' ? 'This trip has ended — use Re-plan trip instead' : 'Nothing to move right now';
+                        : ti.status === 'past' ? 'This trip has ended — use Change dates and places' : 'Nothing to move right now';
                 }
                 return r;
             };

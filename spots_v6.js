@@ -141,6 +141,21 @@
         return out;
     }
 
+    // ── UX-E-34 (batch 11): what's new. Baseline = highest id seen; it moves up once it is 24 h old,
+    //    so a spot added on this device or by AI / another device shows "New" for 24–48 h. ──
+    const LS_NEW = 'v6_spots_new_base';
+    const idNum = s => { const n = parseInt(s && s.rowid, 10); return isNaN(n) ? -1 : n; };
+    let newBase = null;
+    function refreshNewBase(all) {
+        const max = all.reduce((m, s) => Math.max(m, idNum(s)), -1); if (max < 0) return;
+        try { newBase = JSON.parse(localStorage.getItem(LS_NEW) || 'null'); } catch (_) { newBase = null; }
+        if (!newBase || typeof newBase.max !== 'number' || Date.now() - newBase.at > 864e5 || newBase.max > max) {
+            newBase = { max, at: Date.now() };
+            try { localStorage.setItem(LS_NEW, JSON.stringify(newBase)); } catch (_) {}
+        }
+    }
+    const newSince = s => !!newBase && idNum(s) > newBase.max;
+
     // ── grouping per sort mode ───────────────────────────────────────────────
     let cityCentre = null;
     function rank(o, near) {
@@ -171,6 +186,12 @@
             const m = new Map();
             items.forEach(o => { const k = firstCat(o.s); if (!m.has(k)) m.set(k, []); m.get(k).push(o); });
             return [...m.entries()].sort((a, b) => b[1].length - a[1].length).map(([k, arr]) => ({ key: 'c' + k, label: k, items: arr.sort((a, b) => rank(a, near) - rank(b, near) || a.s.spot_name.localeCompare(b.s.spot_name)) }));
+        }
+        // UX-E-34 (batch 11, 18 Dec 2026): "Newest first" — one flat list by id (the sheet's id column
+        // is max+1 on every append, so it is the add order). A folded row counts as new as its newest save.
+        if (mode === 'new') {
+            const newest = o => Math.max(idNum(o.s), ...o.twins.map(idNum));
+            return [{ key: 'new', label: 'Newest first', items: items.slice().sort((a, b) => newest(b) - newest(a)) }];
         }
         if (mode === 'az') {
             const m = new Map();
@@ -223,6 +244,8 @@
             <div class="v6-row-sub">${navigator.onLine === false ? 'You\u2019re offline. Connect to the internet and try again.' : 'Check your connection and try again.'}</div>
             <button class="v6-btn v6-btn-primary" data-act="retryload"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Try again</button></div>`;
     }
+    let lastDoneHidden = 0;
+    function doneOnlyCount() { try { return has('v6EmptyInfo') ? (v6EmptyInfo().doneOnly || 0) : 0; } catch (_) { return 0; } }
     function render() {
         const box = $('gesture-touch-container'); if (!box) return;
         const keep = box.scrollTop;
@@ -231,6 +254,7 @@
 
         if (!spotsAll().length) { wrap.innerHTML = emptyLibrary(); paintHead([], [], null); bind(wrap); return; }
         const rows = has('getFilteredDatasetRows') ? getFilteredDatasetRows() : spotsAll();
+        refreshNewBase(spotsAll());
         const near = nearSet(rows);
         const dc = dayContext();
         // a day's plan shows every stop as planned (no folding)
@@ -247,6 +271,7 @@
             let html0;
             if (chipsOn.size) html0 = `<i class="fa-regular fa-folder-open"></i><div class="v6-row-title">Nothing matches these quick filters</div><button class="v6-btn v6-btn-ghost" data-act="clearchips">Clear quick filters</button>`;
             else if (starOnly) html0 = `<i class="fa-regular fa-star"></i><div class="v6-row-title">No starred spots here</div><div class="v6-row-sub">Tap the star on any spot to keep it in this list.</div><button class="v6-btn v6-btn-ghost" data-act="allstars">Show all spots</button>`;
+            else if (doneOnlyCount()) html0 = `<i class="fa-solid fa-circle-check"></i><div class="v6-row-title">All your spots here are done</div><div class="v6-row-sub">Done spots are hidden by default.</div><button class="v6-btn v6-btn-ghost" data-act="showdone">Show done spots</button>`;   // UX-C-28 (batch 9)
             else if (spotsAll().length) html0 = `<i class="fa-solid fa-magnifying-glass"></i><div class="v6-row-title">Nothing matches your filters or search</div><button class="v6-btn v6-btn-ghost" data-act="clearall">Clear filters</button>`;
             else html0 = `<i class="fa-regular fa-folder-open"></i><div class="v6-row-title">No saved spots yet</div><div class="v6-row-sub">Use + to save a place from a link.</div>`;
             wrap.innerHTML = `<div class="v6-empty-card">${html0}</div>`;
@@ -254,6 +279,12 @@
         }
 
         let html = '';
+        // UX-C-28 (batch 9, 18 Dec 2026): say when the default "hide done" is keeping spots out.
+        // Before: done spots vanished from the list and only a switch deep in the filter sheet said so.
+        // Now: "3 done spots hidden · Show" at the top of the list (not in a day plan, 0 → no line).
+        const hid = dc ? 0 : (has('v6DoneHiddenCount') ? v6DoneHiddenCount() : 0);
+        if (hid) html += `<div class="v6-sl-donehint${lastDoneHidden ? '' : ' is-new'}"><span><i class="fa-solid fa-circle-check" aria-hidden="true"></i>${hid} done ${hid === 1 ? 'spot' : 'spots'} hidden</span><button type="button" data-act="showdone" aria-label="Show ${hid} done ${hid === 1 ? 'spot' : 'spots'}">Show</button></div>`;
+        lastDoneHidden = hid;
         if (dc) {
             // itinerary-day mode: the day's stops in plan order
             const byId = new Map(shown.map(o => [String(o.s.rowid), o]));
@@ -289,13 +320,19 @@
         const s = o.s, done = isDone(s), star = isStar(s);
         const g = gps(), c = coords(s);
         const d = g && c ? km(g, c) : null;
-        const bits = [esc(firstCat(s))];
-        if (d != null && (d < 50 || showDist)) bits.push(kmTxt(d));
-        if (!done && needsBooking(s)) bits.push('<span class="is-warn">Book ahead</span>');
+        // UX-E-32 (batch 11, 18 Dec 2026): order by decision value and let the line wrap between bits.
+        // Before: category · distance · Book ahead · opening · No location · Ticket · Visited on one
+        // ellipsis line, so at 360 px 64 of 310 rows lost their right end (the states). Now: Visited,
+        // opening status, Book ahead, No location, Ticket, then category and distance; 2 lines max.
+        const bits = [];
+        if (done) bits.push('<span class="is-ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Visited</span>');   // UX-E-13: done = word + icon + colour
         if (o.st && !done) bits.push(`<span class="${o.st.cls ? 'is-' + o.st.cls : ''}">${esc(o.st.txt.replace(/^Today /, ''))}</span>`);
+        if (!done && needsBooking(s)) bits.push('<span class="is-warn">Book ahead</span>');
         if (!c) bits.push('<span class="is-warn">No location</span>');
         if (!done && hasTicket(s)) bits.push('Ticket');
-        if (done) bits.push('<span class="is-ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Visited</span>');   // UX-E-13: done = word + icon + colour
+        bits.push(esc(firstCat(s)));
+        if (d != null && (d < 50 || showDist)) bits.push(kmTxt(d));
+        const isNew = newSince(s);
         // UX-E-14 (18 Dec 2026): the row's spoken label carries what the row shows.
         // Before: aria-label = name only, so VoiceOver/TalkBack never heard category, distance,
         // opening status, "Book ahead", "No location", ticket, visited or the day-plan stop/time.
@@ -305,6 +342,7 @@
         if (leadTxt) spoken.push(leadTxt);
         spoken.push(s.spot_name || 'Unnamed spot');
         if (o.twins.length) spoken.push(`saved ${o.twins.length + 1} times`);
+        if (isNew) spoken.push('new');
         spoken.push(firstCat(s));
         if (d != null && (d < 50 || showDist)) spoken.push(`${kmTxt(d)} away`);
         if (!done && needsBooking(s)) spoken.push('book ahead');
@@ -317,7 +355,7 @@
         return `<div class="v6-sl-row${done ? ' is-done' : ''}" data-id="${esc(s.rowid)}">
             <button class="v6-sl-main" data-act="open" aria-label="${esc(ariaRow)}">
               ${lead || `<span class="v6-sl-ic"><i class="fa-solid ${done ? 'fa-check' : iconFor(s)}"></i></span>`}
-              <span class="v6-sl-txt"><span class="v6-sl-name">${stopNo ? `<b>${stopNo}</b> ` : ''}${esc(s.spot_name)}${o.twins.length ? ` <em>· ${o.twins.length + 1} saves</em>` : ''}</span><span class="v6-sl-sub">${bits.join(' · ')}</span></span>
+              <span class="v6-sl-txt"><span class="v6-sl-name"><span class="v6-sl-nm">${stopNo ? `<b>${stopNo}</b> ` : ''}${esc(s.spot_name)}</span>${o.twins.length ? `<em>· ${o.twins.length + 1} saves</em>` : ''}${isNew ? '<span class="v6-sl-new" aria-hidden="true">New</span>' : ''}</span><span class="v6-sl-sub">${bits.map(b => `<span class="v6-sl-bit">${b}</span>`).join(' · ')}</span></span>
             </button>
             <button class="v6-sl-star${star ? ' is-on' : ''}" data-act="star" aria-pressed="${star}" aria-label="${star ? 'Unstar' : 'Star'} ${esc(s.spot_name)}"><i class="fa-${star ? 'solid' : 'regular'} fa-star"></i></button>
           </div>`;
@@ -343,6 +381,7 @@
             const b = e.target.closest('[data-act]'); if (!b) return;
             const a = b.dataset.act;
             if (a === 'clearchips') { chipsOn.clear(); return render(); }
+            if (a === 'showdone') { if (has('v6ShowDoneSpots')) v6ShowDoneSpots(); return render(); }   // UX-C-28 (batch 9)
             if (a === 'allstars') { if (has('setPriorityFilterState')) setPriorityFilterState(false); else { try { showStarredOnly = false; } catch (_) {} } return render(); }
             if (a === 'toarea') { sortMode = 'area'; localStorage.setItem(LS_SORT, sortMode); render(); const bx = $('gesture-touch-container'); if (bx) bx.scrollTop = 0; return; }
             if (a === 'clearall') { if (has('v6ClearAllFilters')) v6ClearAllFilters(); else { try { checkedCitiesStateArray = []; checkedFilterStateArray = []; showStarredOnly = false; } catch (_) {} if (has('commitFilterChanges')) commitFilterChanges(); } return render(); }

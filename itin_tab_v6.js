@@ -110,8 +110,20 @@
     const pendKey = () => `v6_itin_pending_${userKey()}`;
     const pending = () => { try { return JSON.parse(localStorage.getItem(pendKey()) || '{}'); } catch (_) { return {}; } };
     const setPending = p => { try { localStorage.setItem(pendKey(), JSON.stringify(p)); } catch (_) {} };
-    const syncState = {};   // id → 'syncing' | 'saved' | 'offline'
-    function setSync(id, st) { syncState[id] = st; paintSync(); }
+    // UX-F-15 (batch 12, 18 Dec 2026): honest sync wording. The trip POST is no-cors, so its reply can't be read and
+    // nothing confirms the Sheet stored it. Before: green check + "Saved" as soon as the fetch resolved.
+    // Now: "Saved on this phone · syncing" → "Saved on this phone · sent 14:05" (neutral, no green check);
+    // offline "Will sync when online" (screen readers also hear "saved on this phone"). Changes are read out through a polite live region.
+    const syncState = {};   // id → 'syncing' | 'saved' (= sent, unconfirmed) | 'offline'
+    const sentAt = {};
+    const hm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    function syncLive(id) {
+        let el = $('v6TripSyncLive');
+        if (!el) { el = document.createElement('div'); el.id = 'v6TripSyncLive'; el.className = 'sr-only'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+        const a = active(); if (!a || a.id !== id) return;
+        const tmp = document.createElement('div'); tmp.innerHTML = syncLabel(id); el.textContent = tmp.textContent.trim();
+    }
+    function setSync(id, st) { syncState[id] = st; if (st === 'saved') sentAt[id] = Date.now(); paintSync(); syncLive(id); }
     function paintSync() {
         const it = active();
         const sub = $('v6ItdSub');
@@ -123,9 +135,9 @@
     function syncLabel(id) {
         const p = pending()[id];
         const st = syncState[id];
-        if (st === 'syncing') return '<span class="v6-sync is-busy"><i class="fa-solid fa-arrows-rotate"></i> Saving…</span>';
-        if (p || st === 'offline') return '<span class="v6-sync is-warn"><i class="fa-solid fa-cloud-arrow-up"></i> Offline · will sync</span>';
-        if (st === 'saved') return '<span class="v6-sync is-ok"><i class="fa-solid fa-check"></i> Saved</span>';
+        if (st === 'syncing') return '<span class="v6-sync is-busy"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Saved on this phone · syncing</span>';
+        if (p || st === 'offline') return `<span class="v6-sync is-warn"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> ${navigator.onLine === false ? 'Will sync when online' : 'Will retry sync'}<span class="sr-only">, saved on this phone</span></span>`;
+        if (st === 'saved') return `<span class="v6-sync is-busy"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Saved on this phone · sent ${hm(sentAt[id] || Date.now())}</span>`;
         return '';
     }
     const origSync = window.syncItineraryToCloud;
@@ -340,7 +352,7 @@
             <div class="v6-trip-sub">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)} · ${ti.days} day${ti.days !== 1 ? 's' : ''}${base}</div>
             ${mid}
             ${ti.total ? `<div class="v6-bar"><span style="width:${pct}%"></span></div>` : ''}
-            <div class="v6-trip-foot"><span>${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span>${ti.status === 'past' ? `<button class="v6-trip-again" data-act="again" data-id="${esc(it.id)}">Plan again</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
+            <div class="v6-trip-foot"><span>${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span>${ti.status === 'past' ? `<button class="v6-trip-again" data-act="again" data-id="${esc(it.id)}">Copy to new dates</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
           </div>`;
     }
     async function tripWeather(arr) {
@@ -364,7 +376,9 @@
     // ════════════════════════════════════════════════════════════════════
     function subLine(it) {
         const ti = tripInfo(it);
-        return `${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)}${syncLabel(it.id) ? ' · ' + syncLabel(it.id) : ''}`;
+        // UX-F-15 (batch 12): the sync state gets its own line so the longer honest wording is never cut off by the ellipsis
+        const sl = syncLabel(it.id);
+        return `${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)}${sl ? '<br>' + sl : ''}`;
     }
     const stripReason = r => String(r || '').split(' · ').filter(p => !/(walk|transit|train or car)( from .*)?$/.test(p)).join(' · ');
     function stopState(x, day, i, T) {
@@ -646,7 +660,7 @@
             <button class="v6-row" data-d="share"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share or add to calendar</span></span></button>
             <button class="v6-row v6-danger" data-d="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove this day</span><span class="v6-row-sub">${n ? `${n} stop${n !== 1 ? 's' : ''}${done ? `, ${done} done` : ''} will be removed` : 'It has no stops'}</span></span></button>
           </div>`, body => {
-            const save = () => { const nm = $('v6DayName').value.trim(), nt = $('v6DayNote').value.trim(); if ((day.name || '') === nm && (day.note || '') === nt) return; if (nm) day.name = nm; else delete day.name; if (nt) day.note = nt; else delete day.note; saveAndSync(it); toast('Saved'); };
+            const save = () => { const nm = $('v6DayName').value.trim(), nt = $('v6DayNote').value.trim(); if ((day.name || '') === nm && (day.note || '') === nt) return; if (nm) day.name = nm; else delete day.name; if (nt) day.note = nt; else delete day.note; saveAndSync(it); toast('Saved on this phone'); };   // UX-F-15 (batch 12): was "Saved"
             $('v6DayName').onchange = () => { save(); render(); };
             $('v6DayNote').onchange = () => { save(); render(); };
             if (focusNote) setTimeout(() => $('v6DayNote').focus(), 320);
@@ -808,7 +822,7 @@
           <div class="v6-grp">
             <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Starts</span></span><input type="time" class="v6-input v6-input-time" data-f="start" value="${toHHMM(x.sch_start)}" step="300" ${x.isDone ? 'disabled' : ''}></label>
             <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Time there</span></span><select class="v6-input" data-f="dur" ${x.isDone ? 'disabled' : ''}>${durOpts.map(v => `<option value="${v}"${v === dur ? ' selected' : ''}>${durTxt(v)}</option>`).join('')}</select></label>
-            <div class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Keep this time</span><span class="v6-row-sub">Reordering and Recalculate won't move it</span></span>
+            <div class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Keep this time</span><span class="v6-row-sub">Reordering and moving unfinished stops won't change it</span></span>
               <button class="v6-switch" data-f="pin" aria-pressed="${isFixed(x)}" aria-label="Keep this time" ${x._bookedTime != null || x.isDone ? 'disabled' : ''}><span></span></button></div>
           </div>
           <div class="v6-gl">Booking and notes</div>
@@ -825,7 +839,7 @@
             ${x.isDone ? '' : `<button class="v6-row" data-a="swap"><i class="fa-solid fa-shuffle v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Swap for something similar</span><span class="v6-row-sub">Nearby, open at this time</span></span><i class="fa-solid fa-chevron-right v6-row-ico"></i></button>`}
             <div id="v6SwapList"></div>
             ${otherDays.length && !x.isDone ? `<div class="v6-row v6-row-stack"><span class="v6-row-title">Move to another day</span><div class="v6-fchips">${otherDays.map(o => `<button class="v6-fchip" data-move="${o.k}">Day ${o.k + 1} · ${fmtD(o.d.date, { weekday: 'short', day: 'numeric' })}</button>`).join('')}</div></div>` : ''}
-            ${x.isDone ? '' : x.isSkipped ? `<button class="v6-row" data-a="skip"><i class="fa-solid fa-rotate-left v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Put back in the plan</span></span></button>` : `<button class="v6-row" data-a="skip"><i class="fa-solid fa-forward v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Skip</span><span class="v6-row-sub">Stays on the list, greyed out. Recalculate won't move it.</span></span></button>`}
+            ${x.isDone ? '' : x.isSkipped ? `<button class="v6-row" data-a="skip"><i class="fa-solid fa-rotate-left v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Put back in the plan</span></span></button>` : `<button class="v6-row" data-a="skip"><i class="fa-solid fa-forward v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Skip</span><span class="v6-row-sub">Stays on the list, greyed out. It won't be moved to another day.</span></span></button>`}
             <button class="v6-row v6-danger" data-a="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove from trip</span></span></button>
           </div>`;
         const id = String(x.rowid);
@@ -838,7 +852,7 @@
             if (f('dur')) f('dur').onchange = e => setTime(cur, null, +e.target.value);
             if (f('pin')) f('pin').onclick = e => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); setPin(cur, on); };
             if (f('booked')) f('booked').onchange = e => setBooked(cur, fromHHMM(e.target.value));
-            const saveField = (k, conv) => e => { const c = cur(); if (!c.x) return; const v = conv ? conv(e.target.value) : e.target.value.trim(); if (v === '' || v == null) delete c.x[k]; else c.x[k] = v; saveAndSync(active()); render(); toast('Saved'); };
+            const saveField = (k, conv) => e => { const c = cur(); if (!c.x) return; const v = conv ? conv(e.target.value) : e.target.value.trim(); if (v === '' || v == null) delete c.x[k]; else c.x[k] = v; saveAndSync(active()); render(); toast('Saved on this phone'); };   // UX-F-15 (batch 12): was "Saved"
             f('code').onchange = saveField('_ticketCode');
             f('url').onchange = e => { const v = e.target.value.trim(); if (v && !/^https?:\/\//i.test(v)) { e.target.value = 'https://' + v; } saveField('_ticketUrl')(e); };
             f('note').onchange = saveField('_note');
@@ -1305,7 +1319,7 @@
             window.openItineraryCreationDrawerForm = function () {
                 const r = openNew.apply(this, arguments);
                 restyleForm();
-                if ($('itinDrawerTitle')) $('itinDrawerTitle').textContent = 'Plan a trip';
+                if ($('itinDrawerTitle')) $('itinDrawerTitle').textContent = 'New trip';   // UX-F-16 (batch 12)
                 if ($('itinDrawerTitleIcon')) $('itinDrawerTitleIcon').className = 'fa-solid fa-route';
                 if ($('itinDrawerSubmitLabel')) $('itinDrawerSubmitLabel').textContent = 'Build trip';
                 return r;

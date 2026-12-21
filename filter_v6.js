@@ -250,6 +250,11 @@
     }
     window.v6EmptyInfo = () => ({ names: activeFilterNames(), doneOnly: countIfDoneShown(), fix: singleFix() });
     window.v6ShowDoneSpots = () => { if (G.hideDone()) toggleHideDone(); };
+    // UX-C-28 (batch 9): how many done spots the default "hide done" is keeping out of the current
+    // results (0 when done spots are shown or on the Itinerary tab). Used by the Spots list line
+    // "3 done spots hidden · Show" and the sheet's "Show done spots" row.
+    function doneHiddenCount() { const n = countIfDoneShown(); return n ? Math.max(0, n - resultCount()) : 0; }
+    window.v6DoneHiddenCount = () => { try { return doneHiddenCount(); } catch (_) { return 0; } };
 
     // Clear all — with Undo
     function snapshot() {
@@ -494,7 +499,7 @@
               <button type="submit" class="v6-fgo" aria-label="Search" ${busy ? 'disabled' : ''}>
                 <i class="fa-solid ${busy ? 'fa-circle-notch fa-spin' : 'fa-arrow-up'}"></i></button>
             </form>
-            <div class="v6-fhint">${ai ? 'Describe the vibe. AI turns it into tags you can switch on or off.' : 'Exact words in names, notes and descriptions. Works offline.'}</div>`;
+            <div class="v6-fhint">${ai ? 'Describe the vibe. AI turns it into tags you can switch on or off.' : 'Words in names, notes, descriptions, cities and categories. Works offline.'}</div>`;
         if (!ai && kwResult) {
             h += kwResult.error ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-circle-info"></i>${esc(kwResult.error)}</div>`
                                 : `<div class="v6-fmsg is-ok"><i class="fa-solid fa-check"></i>${esc(kwResult.ok)}</div>`;
@@ -582,10 +587,13 @@
             <div class="v6-row"><i class="fa-solid fa-star v6-row-ico" aria-hidden="true"></i>
               <div class="v6-row-main"><div class="v6-row-title">Starred only</div>${itinTab ? '<div class="v6-row-sub">Starred itineraries</div>' : ''}</div>
               <button class="v6-switch" data-act="starred" aria-pressed="${G.starred()}" aria-label="Starred only"><span></span></button></div>` +
-            (itinTab ? '' : `
+            // UX-C-28 (batch 9): positive label. Before: "Hide done spots", on by default (a double
+            // negative that hid spots silently). Now: "Show done spots", off by default, and the sub-line
+            // says how many are hidden right now. Same state (hideCompletedSpotsStateBool), inverted switch.
+            (itinTab ? '' : (() => { const hid = doneHiddenCount(); return `
             <div class="v6-row"><i class="fa-solid fa-circle-check v6-row-ico" aria-hidden="true"></i>
-              <div class="v6-row-main"><div class="v6-row-title">Hide done spots</div><div class="v6-row-sub">Places you've already visited</div></div>
-              <button class="v6-switch" data-act="hidedone" aria-pressed="${G.hideDone()}" aria-label="Hide done spots"><span></span></button></div>`) +
+              <div class="v6-row-main"><div class="v6-row-title">Show done spots</div><div class="v6-row-sub">${hid ? `${hid} done ${hid === 1 ? 'spot' : 'spots'} hidden now` : "Places you've already visited"}</div></div>
+              <button class="v6-switch" data-act="hidedone" aria-pressed="${!G.hideDone()}" aria-label="Show done spots"><span></span></button></div>`; })()) +
             `</div>`;
     }
 
@@ -813,11 +821,35 @@
         else if (a === 'delsearch') deleteSearch(v);
         else if (a === 'delall') deleteAllSearches();
     }
-    function onSubmit(e) {
+    // UX-C-33 (batch 9, 18 Dec 2026): close the keyboard when a sheet search runs and bring the
+    // result into view. Before: #v6FInput kept focus, so on a phone the keyboard covered the banner,
+    // tags and counts. Now: success → blur + scroll the banner into view; 0 results / error → the
+    // text stays, focused and selected, for retyping.
+    function showResultBanner() {
+        requestAnimationFrame(() => { const m = document.querySelector('#v6FBody .v6-fmsg'); if (m && m.scrollIntoView) m.scrollIntoView({ block: 'nearest' }); });
+    }
+    function refocusInput(text) {
+        const i = $('v6FInput'); if (!i || !isOpen()) return;
+        if (text != null && !i.value) i.value = text;
+        i.focus(); try { i.select(); } catch (_) {}
+    }
+    async function onSubmit(e) {
         e.preventDefault();
-        const q = ($('v6FInput') || {}).value || '';
-        if (getMode() === 'keyword') { if (keywordSearch(q)) $('v6FInput').value = ''; }
-        else aiSearch(q);
+        const inp = $('v6FInput');
+        const q = (inp || {}).value || '';
+        if (getMode() === 'keyword') {
+            if (keywordSearch(q)) { $('v6FInput').value = ''; $('v6FInput').blur(); showResultBanner(); }
+            else refocusInput(q);
+            return;
+        }
+        if (!q.trim() || busy) return;
+        if (inp) inp.blur();
+        const p = aiSearch(q);
+        showResultBanner();
+        try { await p; } catch (_) {}
+        const st = aiStatus && aiStatus.state;
+        if (st === 'zero' || st === 'error') refocusInput(q);
+        else showResultBanner();
     }
 
     function init() {
@@ -828,6 +860,8 @@
         body.addEventListener('submit', onSubmit);
         body.addEventListener('change', e => { const t = e.target; if (t.dataset.act === 'rename') renameSearch(t.dataset.val, t.value); });
         body.addEventListener('keydown', e => { const t = e.target; if (t.dataset && t.dataset.act === 'rename' && e.key === 'Enter') t.blur(); });
+        // UX-C-33 (batch 9): keep the rename field above the on-screen keyboard
+        body.addEventListener('focusin', e => { const t = e.target; if (t.dataset && t.dataset.act === 'rename') setTimeout(() => { if (document.activeElement === t && t.scrollIntoView) t.scrollIntoView({ block: 'center' }); }, 300); });
         $('v6FOverlay').addEventListener('click', close);
         $('v6FClose').addEventListener('click', close);
         $('v6FShow').addEventListener('click', close);

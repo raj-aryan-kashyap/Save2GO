@@ -279,16 +279,24 @@
         });
         return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, limit).map(e => e[0]);
     }
-    function chip({ label, icon, on, cls, x, count, act, val, title }) {
-        return `<button class="v6-chip${on ? ' is-on' : ''}${cls ? ' ' + cls : ''}" data-act="${act}"` +
+    // UX-C-03 (batch 9, 18 Dec 2026): role and name follow what the chip does.
+    // Before: every chip had aria-pressed and a fixed aria-label ("Choose city", "All filters",
+    // "Remove X filter, on") that dropped the visible text. Now: toggles (Starred, categories) keep
+    // aria-pressed; openers (City, Filters) are plain buttons with aria-haspopup="dialog" and a name
+    // that contains the visible label ("City: Paris", "Filters, 2 active"); removable chips have no
+    // pressed state and read "<label>, remove filter".
+    function chip({ label, icon, on, cls, x, count, act, val, title, opener }) {
+        const state = (x || opener) ? '' : ` aria-pressed="${on ? 'true' : 'false'}"`;
+        return `<button type="button" class="v6-chip${on ? ' is-on' : ''}${cls ? ' ' + cls : ''}" data-act="${act}"` +
                (val != null ? ` data-val="${esc(val)}"` : '') +
-               ` aria-pressed="${on ? 'true' : 'false'}"${title ? ` aria-label="${esc(title)}"` : ''}>` +
+               state + (opener ? ' aria-haspopup="dialog"' : '') + `${title ? ` aria-label="${esc(title)}"` : ''}>` +
                (icon ? `<i class="${icon}" aria-hidden="true"></i>` : '') +
                (label ? `<span>${esc(label)}</span>` : '') +
                (count ? `<span class="v6-chip-count">${count}</span>` : '') +
                (x ? `<i class="fa-solid fa-xmark v6-chip-x" aria-hidden="true"></i>` : '') +
                `</button>`;
     }
+    const spoken = t => String(t || '').replace(/\s*·\s*/g, ', ');   // VoiceOver reads "·" as "dot"
     function renderChips() {
         const row = $('v6ChipRow');
         if (!row) return;
@@ -304,7 +312,7 @@
 
         let html = '';
         html += chip({ act: 'star', icon: 'fa-solid fa-star', label: 'Starred', on: read.starred(), cls: 'is-star' });
-        html += chip({ act: 'city', icon: 'fa-solid fa-location-dot', label: city || 'All cities', on: !!city, title: 'Choose city' });
+        html += chip({ act: 'city', icon: 'fa-solid fa-location-dot', label: city || 'All cities', on: !!city, opener: true, title: city ? `City: ${city}` : 'City: all cities' });
 
         if (spotsTab) {
             if (itin) {
@@ -315,10 +323,10 @@
                 const dd = dc && dc.day && dc.day.date ? new Date(dc.day.date + 'T00:00:00') : null;
                 const lbl = dc ? `Day ${dc.dayNo}${dd && !isNaN(dd) ? ' · ' + dd.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : (nm ? ' · ' + nm : '')}`
                                : `Day ${(itin.dayIndex || 0) + 1}${nm ? ' · ' + nm : ''}`;
-                html += chip({ act: 'itin-off', icon: 'fa-solid fa-route', label: lbl, on: true, x: true, title: 'Remove itinerary day filter' });
+                html += chip({ act: 'itin-off', icon: 'fa-solid fa-route', label: lbl, on: true, x: true, title: `${spoken(lbl)}, remove filter` });
             }
             custom.forEach(f => {
-                html += chip({ act: 'custom-off', val: f.id, icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', label: f.name, on: true, x: true, title: `Remove ${f.name} filter` });
+                html += chip({ act: 'custom-off', val: f.id, icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', label: f.name, on: true, x: true, title: `${spoken(f.name)}, remove filter` });
             });
             // Active categories first, then the most common ones for this city.
             // While an itinerary day is on, categories are paused → no category chips.
@@ -329,8 +337,12 @@
             });
         }
 
-        const total = (spotsTab ? cats.length + (itin ? 1 : 0) + custom.length : 0) + (city ? 1 : 0);
-        html += chip({ act: 'filters', icon: 'fa-solid fa-sliders', label: total ? '' : 'Filters', count: total || 0, title: 'All filters' });
+        // UX-C-28 (batch 9): "Show done spots" on is a filter change too, so it counts in the badge
+        // (same rule as "Clear all (n)" in the sheet; Starred has its own chip and is not repeated).
+        let showDone = false; try { showDone = !hideCompletedSpotsStateBool; } catch (_) {}
+        const total = (spotsTab ? cats.length + (itin ? 1 : 0) + custom.length + (showDone ? 1 : 0) : 0) + (city ? 1 : 0);
+        html += chip({ act: 'filters', icon: 'fa-solid fa-sliders', label: total ? '' : 'Filters', count: total || 0, opener: true,
+                       title: total ? `Filters, ${total} active` : 'Filters' });
         row.innerHTML = html;
     }
     function chipAction(btn) {
@@ -368,16 +380,35 @@
         $('v6InfoSep').classList.toggle('hidden', !(showW && showC));
         $('v6InfoPill').classList.toggle('hidden', !(showW || showC));
 
-        // map.js rewrites the widget's innerHTML, so read from the widget itself
-        const tm = ((ww && ww.textContent) || '').match(/(-?\d+)\s*°\s*C/i);
-        $('v6InfoWeatherText').textContent = tm ? tm[1] + '°' : '—°';
+        // UX-B-16 (batch 8, 18 Dec 2026): Before: the pill showed "—°" with no data and both buttons were named
+        // "Open weather" / "Open currency exchange", so VoiceOver never heard the temperature or the rate.
+        // Now: the number comes from data (map.js sets data-temp / data-desc; the text regex is only a fallback),
+        // "Weather" shows while there is no reading, and both labels are rebuilt from the visible values.
+        let temp = ww && ww.dataset.temp !== undefined && ww.dataset.temp !== '' ? ww.dataset.temp : null;
+        if (temp === null && !(ww && ww.dataset.temp === '')) {
+            const tm = ((ww && ww.textContent) || '').match(/(-?\d+)\s*°\s*C/i);
+            if (tm) temp = tm[1];
+        }
+        const desc = (ww && ww.dataset.desc) || '';
+        const wb = $('v6InfoWeather');
+        $('v6InfoWeatherText').textContent = temp !== null ? temp + '°' : 'Weather';
+        if (temp !== null) {
+            const n = Number(temp);
+            wb.setAttribute('aria-label', `Weather, ${n < 0 ? 'minus ' + Math.abs(n) : n} ${Math.abs(n) === 1 ? 'degree' : 'degrees'} Celsius${desc ? ', ' + desc.toLowerCase() : ''}. Opens forecast`);
+            wb.removeAttribute('aria-busy');
+        } else {
+            wb.setAttribute('aria-label', 'Weather, no reading yet. Opens forecast');
+            wb.setAttribute('aria-busy', 'true');
+        }
         const wi = ww && ww.querySelector('i');
-        if (wi && tm) {
+        if (wi && temp !== null) {
             const faCls = Array.from(wi.classList).filter(c => /^fa-/.test(c) && c !== 'fa-solid').join(' ');
             $('v6InfoWeatherIcon').className = 'fa-solid ' + (faCls || 'fa-cloud');
         }
         const fx = (($('mapCurrencyRateA') || {}).textContent || '').trim();
-        $('v6InfoCurrencyText').textContent = (!fx || /^exchange$/i.test(fx)) ? 'Currency' : fx;
+        const hasRate = !!fx && !/^exchange$/i.test(fx);
+        $('v6InfoCurrencyText').textContent = hasRate ? fx : 'Currency';
+        $('v6InfoCurrency').setAttribute('aria-label', hasRate ? `Currency, ${fx.replace(/\s*=\s*/, ' is ')}. Opens converter` : 'Currency, no rate yet. Opens converter');
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -631,9 +662,14 @@
     // Quick-amount chips show the "you pay" currency symbol (€10, €50 …)
     function syncQuickAmounts() {
         const sym = (($('cdConvFromSymbol') || {}).textContent || '').trim();
+        const code = (($('cdConvFromCode') || {}).textContent || '').trim();
         document.querySelectorAll('#v6QuickAmounts button').forEach(b => {
             const n = b.getAttribute('onclick').match(/\((\d+)\)/);
-            if (n) b.textContent = sym + Number(n[1]).toLocaleString();
+            if (!n) return;
+            // UX-D-36 (batch 10): same Intl formatter as the result (symbol position per locale)
+            b.textContent = (code && typeof window._cdFmtMoney === 'function')
+                ? window._cdFmtMoney(Number(n[1]), code, { whole: true })
+                : sym + Number(n[1]).toLocaleString();
         });
     }
 
@@ -806,6 +842,153 @@
     }
 
     // ════════════════════════════════════════════════════════════════════
+    //  ADD A SPOT form: inline validation (UX-E-07) + existing city/category (UX-E-09)
+    // ════════════════════════════════════════════════════════════════════
+    const fold = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const tidy = t => String(t || '').replace(/\s+/g, ' ').trim();
+    // Existing values, most used first. Category cells can hold "Food, Cafe" → count each part.
+    function existingValues(field) {
+        let rows = []; try { rows = travelSpots || []; } catch (_) {}
+        const m = new Map();
+        rows.forEach(s => {
+            const parts = field === 'category' ? String(s.category || '').split(',') : [s.city];
+            parts.forEach(p => {
+                const v = tidy(p); if (!v || /^(global|general|n\/a)$/i.test(v)) return;
+                const k = fold(v), e = m.get(k);
+                if (e) e.n++; else m.set(k, { v, n: 1 });
+            });
+        });
+        return [...m.values()].sort((a, b) => b.n - a.n || a.v.localeCompare(b.v)).map(e => e.v);
+    }
+    // UX-E-09: typed text is matched to the existing spelling (case, accents, spaces) on save.
+    function matchExisting(field, typed) {
+        const t = tidy(typed); if (!t) return '';
+        const hit = existingValues(field).find(v => fold(v) === fold(t));
+        return hit || t;
+    }
+    // UX-E-07: links — add https:// when missing, strip tracking, reject non-web schemes.
+    function normaliseLink(raw) {
+        let v = String(raw || '').trim();
+        if (!v) return { ok: true, value: '' };
+        if (/^(javascript|data|vbscript|file|ftp):/i.test(v)) return { ok: false };
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) { if (/\s/.test(v) || !/^[^/]+\.[a-z]{2,}/i.test(v)) return { ok: false }; v = 'https://' + v; }
+        let u; try { u = new URL(v); } catch (_) { return { ok: false }; }
+        if (!/^https?:$/.test(u.protocol) || !/\./.test(u.hostname)) return { ok: false };
+        ['igsh', 'igshid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid'].forEach(k => u.searchParams.delete(k));
+        return { ok: true, value: u.toString() };
+    }
+    function setFieldError(inputId, errId, msg) {
+        const inp = $(inputId), er = $(errId); if (!inp || !er) return;
+        const base = (inp.getAttribute('aria-describedby') || '').split(/\s+/).filter(x => x && x !== errId);
+        if (msg) {
+            er.innerHTML = '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ' + esc(msg);
+            er.hidden = false; inp.setAttribute('aria-invalid', 'true'); inp.classList.add('is-invalid');
+            inp.setAttribute('aria-describedby', base.concat(errId).join(' '));
+        } else {
+            er.hidden = true; er.textContent = ''; inp.removeAttribute('aria-invalid'); inp.classList.remove('is-invalid');
+            if (base.length) inp.setAttribute('aria-describedby', base.join(' ')); else inp.removeAttribute('aria-describedby');
+        }
+    }
+    const BAD_LINK = 'That doesn’t look like a link. Check it and try again.';
+    // Returns cleaned values, or null after marking the fields (no dialog). Required checks on Save,
+    // format checks on blur too; the first invalid field gets focus.
+    window.v6ValidateAddSpot = function () {
+        const g = id => ($(id) ? $(id).value : '');
+        const name = tidy(g('new-keyword')), ref = normaliseLink(g('new-url')), maps = normaliseLink(g('new-maps-url'));
+        const errs = [];
+        setFieldError('new-keyword', 'new-keyword-err', ''); setFieldError('new-url', 'new-url-err', ''); setFieldError('new-maps-url', 'new-maps-err', '');
+        if (!name) { setFieldError('new-keyword', 'new-keyword-err', 'Add a name so you can find this spot'); errs.push('new-keyword'); }
+        else if (name.length > 100) { setFieldError('new-keyword', 'new-keyword-err', `Shorten the name to 100 characters or fewer (now ${name.length})`); errs.push('new-keyword'); }
+        if (!ref.ok) { setFieldError('new-url', 'new-url-err', BAD_LINK); errs.push('new-url'); }
+        if (!maps.ok) { setFieldError('new-maps-url', 'new-maps-err', BAD_LINK); errs.push('new-maps-url'); }
+        if (ref.ok && maps.ok && !ref.value && !maps.value) {
+            setFieldError('new-url', 'new-url-err', 'Add a link or a Google Maps link'); errs.push('new-url');
+            const mi = $('new-maps-url'); if (mi) { mi.setAttribute('aria-invalid', 'true'); mi.classList.add('is-invalid'); }
+        }
+        const sum = $('new-form-err');
+        const fields = [...new Set(errs)];
+        if (sum) { if (fields.length > 1) { sum.textContent = `Fix the ${fields.length} fields marked above to save.`; sum.hidden = false; } else { sum.hidden = true; sum.textContent = ''; } }
+        if (fields.length) {
+            const first = $(fields.sort((a, b) => ['new-url', 'new-maps-url', 'new-keyword'].indexOf(a) - ['new-url', 'new-maps-url', 'new-keyword'].indexOf(b))[0]);
+            if (first) { try { first.focus({ preventScroll: true }); } catch (_) { first.focus(); } first.scrollIntoView({ block: 'center', behavior: 'auto' }); }
+            try { const k = 'v6_addspot_fail'; sessionStorage.setItem(k, String((+sessionStorage.getItem(k) || 0) + 1)); } catch (_) {}   // Measure: local count
+            return null;
+        }
+        return { name, url: ref.value, mapsUrl: maps.value, city: matchExisting('city', g('new-city')), category: matchExisting('category', g('new-category')), notes: String(g('new-notes')).trim() };
+    };
+    function renderSugg(field) {
+        const inp = $('new-' + field), box = $('new-' + field + '-sugg'); if (!inp || !box) return;
+        const all = existingValues(field);
+        const q = fold(inp.value);
+        const exact = q && all.some(v => fold(v) === q);
+        // already one of yours (e.g. the default city) → offer the others, so switching is one tap
+        let list = exact ? all.filter(v => fold(v) !== q) : q ? all.filter(v => fold(v).includes(q)).sort((a, b) => (fold(b).startsWith(q) - fold(a).startsWith(q))) : all;
+        list = list.slice(0, 5);
+        if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
+        box.innerHTML = list.map(v => `<button type="button" class="v6-qa-chip" data-v="${esc(v)}">${esc(v)}</button>`).join('');
+        box.hidden = false;
+    }
+    function initAddSpotForm() {
+        if (!$('quickAddModal')) return;
+        // inline errors clear as soon as the field is edited (MI-36), format is checked on blur
+        [['new-keyword', 'new-keyword-err'], ['new-url', 'new-url-err'], ['new-maps-url', 'new-maps-err']].forEach(([i, e]) => {
+            const el = $(i); if (!el) return;
+            el.addEventListener('input', () => {
+                if (el.getAttribute('aria-invalid')) {
+                    setFieldError(i, e, '');
+                    // "Add a link or a Google Maps link" covers both link fields: typing in either clears it
+                    if (i !== 'new-keyword') {
+                        if (/link or a Google Maps/.test($('new-url-err').textContent)) setFieldError('new-url', 'new-url-err', '');
+                        const mi = $('new-maps-url'); if (mi && $('new-maps-err').hidden) { mi.removeAttribute('aria-invalid'); mi.classList.remove('is-invalid'); }
+                    }
+                    const sum = $('new-form-err');
+                    const left = document.querySelectorAll('#quickAddForm .v6-qa-err:not(.v6-qa-sum):not([hidden])').length;
+                    if (sum && left < 2) { sum.hidden = true; sum.textContent = ''; } else if (sum && !sum.hidden) sum.textContent = `Fix the ${left} fields marked above to save.`;
+                }
+            });
+            if (i !== 'new-keyword') el.addEventListener('blur', () => { const r = normaliseLink(el.value); if (!r.ok) setFieldError(i, e, BAD_LINK); });
+        });
+        // UX-E-09: suggestion chips
+        ['city', 'category'].forEach(f => {
+            const inp = $('new-' + f), box = $('new-' + f + '-sugg'); if (!inp || !box) return;
+            inp.addEventListener('focus', () => renderSugg(f));
+            inp.addEventListener('input', () => { renderSugg(f); if (f === 'city') cityHint(false); });
+            inp.addEventListener('blur', () => { const m = matchExisting(f, inp.value); if (m && m !== inp.value) inp.value = m; renderSugg(f); });
+            // pointerdown keeps focus in the field so the keyboard stays up while picking
+            ['pointerdown', 'mousedown'].forEach(ev => box.addEventListener(ev, e => { if (e.target.closest('.v6-qa-chip')) e.preventDefault(); }));
+            box.addEventListener('click', e => {
+                const c = e.target.closest('.v6-qa-chip'); if (!c) return;
+                inp.value = c.dataset.v; if (f === 'city') cityHint(false);
+                renderSugg(f);
+            });
+        });
+        const hint = $('new-city-hint');
+        function cityHint(show) {
+            if (!hint) return;
+            if (!show) { hint.hidden = true; hint.innerHTML = ''; return; }
+            hint.innerHTML = 'Filled from your city filter. <button type="button" class="v6-linkbtn" id="new-city-clear">Clear</button>';
+            hint.hidden = false;
+            $('new-city-clear').onclick = () => { $('new-city').value = ''; cityHint(false); renderSugg('city'); $('new-city').focus(); };
+        }
+        // default City to the single active city filter when the form opens empty
+        const orig = window.toggleQuickAddModal;
+        if (typeof orig === 'function' && !orig.__v6qa) {
+            const wrapped = function (show) {
+                const r = orig.apply(this, arguments);
+                if (show) {
+                    const ci = $('new-city');
+                    let cities = []; try { cities = checkedCitiesStateArray || []; } catch (_) {}
+                    if (ci && !ci.value.trim() && cities.length === 1) { ci.value = cities[0]; cityHint(true); } else if (ci && !ci.value.trim()) cityHint(false);
+                    ['city', 'category'].forEach(f => { const b = $('new-' + f + '-sugg'); if (b) { b.hidden = true; } });
+                }
+                return r;
+            };
+            wrapped.__v6qa = true;
+            window.toggleQuickAddModal = wrapped;
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
     //  INIT
     // ════════════════════════════════════════════════════════════════════
     function init() {
@@ -833,6 +1016,7 @@
             mu.addEventListener('blur', check);
             mu.addEventListener('change', check);
         }
+        initAddSpotForm();
         // UX-A-04: react to the connection right away; sync again when it comes back
         window.addEventListener('offline', () => { offlineStrip(true); refreshAvatar(); });
         window.addEventListener('online', () => {

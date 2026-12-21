@@ -6,6 +6,389 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-18 · Batch 12: a trip form you can hear, honest sync words, and Tasks that say why
+
+**Release:** service worker `save2go-v5-r51` → `save2go-v5-r52`. Files changed: `trip_form_v6.js`, `itin_tab_v6.js`, `itinerary.js`, `planner_v6.js`, `aap.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-18j/`.
+
+**Why these five:** creating and changing a trip is the planner's main job, and Tasks is the only list the app writes for you. Before this batch a screen reader never heard which form step it was on or why Next did nothing, a no-cors POST whose result can't be read was shown as a green "Saved", four actions used "re-plan"-style verbs, a new user with no spots could open a form with an empty City list, and Tasks never said where a task came from while every empty case wore the same "done" check.
+
+### 1 · Step progress and errors are announced in the trip form (UX-F-10)
+
+| | Before | After |
+|---|---|---|
+| Step text | inside `aria-hidden="true"`: never read | only the bars are hidden; dialog name is "New trip, Step 1 of 3 · Where and when" (`aria-labelledby="v6TfTitle v6TfStepTxt"`) |
+| Next / Back | focus stayed on the sheet | focus moves to the step label (`tabindex="-1"`), so "Step 2 of 3 · What to include" is read; tested on Next and Back |
+| Errors | plain `<em>`, no role, field not linked | `role="alert"`, warning icon (not colour alone), field gets `aria-invalid="true"` + `aria-describedby="tfErr-title"`; Dates and Places groups linked the same way |
+| Title check | only after Next | also on leaving the field ("ab" → "Use at least 3 characters"); updates only the message so focus isn't lost |
+| Duplicate name | "You already have a trip with this name" (even for the placeholder you never typed) | typed: "… Add a month or a year."; blank: names the placeholder: "You already have a trip called “Test_1”. Type a different name, e.g. add a year." |
+| 2+ errors | none | "2 things to fix below" line at the top of the step |
+
+![before](ux-changes/2026-12-18j/f10-before-form-errors.png)
+![after](ux-changes/2026-12-18j/f10-after-form-errors.png)
+
+### 2 · An unconfirmed save is no longer called "Saved" (UX-F-15)
+
+| | Before | After |
+|---|---|---|
+| While sending | "Saving…" | "Saved on this phone · syncing" |
+| After the no-cors POST | green check "Saved" (`.is-ok`) | "Saved on this phone · sent 22:33", neutral colour and cloud icon, no green check (the reply can't be read, so nothing is claimed beyond "sent") |
+| Offline | "Offline · will sync", often cut off by the ellipsis | "Will sync when online" (amber), screen readers also hear "saved on this phone"; failed fetch while online: "Will retry sync" |
+| Layout | one 12 px line, scrollWidth 316 > 246 px: the state was truncated | the sync state has its own line under city · dates (246/246 px, nothing cut) |
+| Announcements | none | polite live region `#v6TripSyncLive` reads each change |
+| Toasts | "Saved" after a day note or stop field | "Saved on this phone" |
+
+The hub's spot sync text ("Up to date · 14:32" from `s2g_last_sync_at`) is unchanged; trips now use the same honest tone. A real confirmation needs the backend to return readable JSON (backlog I-13).
+
+![before](ux-changes/2026-12-18j/f15-before-saved.png)
+![after](ux-changes/2026-12-18j/f15-after-offline.png)
+
+### 3 · Each "re-do" action is named by what it changes (UX-F-16)
+
+| | Before | After |
+|---|---|---|
+| Trip actions | "Recalculate" (sub "Re-plan the rest of today…"), "Undo recalculate", "Re-plan trip" | "Move unfinished stops" (sub "Fits what's left into today and later days · was Recalculate"), "Undo moved stops", "Change dates and places" (sub "Rebuilds the plan, keeps done, booked and noted stops") |
+| Confirm | "Recalculate plan" / "Recalculate" | "Move unfinished stops?" / "Move stops" |
+| Form titles | "Plan a trip", "Re-plan trip", "Plan again"; last button "Re-plan trip" | "New trip", "Change dates and places", "Copy to new dates"; last button "Apply changes" |
+| First-run button | "New Itinerary" | "New trip" (matches the header) |
+| Past trip card | "Plan again" | "Copy to new dates" |
+| Other copy | "Undo recalculation", "before Recalculate", "Recalculate won't move it", "Recalculation undone…", "re-planned" toasts | "Undo moved stops", "before you moved unfinished stops", "It won't be moved to another day", "Moved stops are back where they were.", "“Trip” updated" |
+
+"Plan this day again" (Day options) keeps its name. Not changed: `Save2Go_UI_Strings.xlsx` and the legacy result-bubble default title (never shown in V6).
+
+![after](ux-changes/2026-12-18j/f16-after-trip-actions.png)
+
+### 4 · No empty form for a new user; first-run card trimmed (UX-F-30)
+
+| | Before | After |
+|---|---|---|
+| 0 saved spots | "New Itinerary" opened the form with an empty City select | card reads "Save a few places first / Trips are built from the places you save." with one button "Save your first spots" → Map tab, search field focused, hint "Search for a place, then save it to your spots" |
+| Header or Tasks "New trip" with 0 spots | empty form | dialog "Save a few places first" with "Go to the map" / "Not now"; the form never opens (checked: `is-open` false) |
+| Spots loading | n/a | the "no spots" card is shown only once the spot load has finished (`s2gSpotsSync.state === 'ok'`), so it never flashes |
+| Spots, no trips | "New Itinerary" + 3 feature pills | "Plan your first trip / Turn your saved spots into a day-by-day plan." + "New trip"; pills removed (0, was 3) |
+| City with < 3 spots | nothing | step 1 hint "Trips work best with at least 3 saved places in a city." |
+| Card text | sync/retry line 11 px, icon 9 px | no text under 12 px; button 44 px, retry 44 px |
+
+![before](ux-changes/2026-12-18j/f30-before-first-run.png)
+![after](ux-changes/2026-12-18j/f30-after-no-spots.png)
+
+### 5 · Tasks say where they come from; each empty state has its own message (UX-A-33)
+
+| | Before | After |
+|---|---|---|
+| Row reason | "Booking required" | "Booking required · from booking info" / "· from your note" / "· from the spot details"; the label clamps, the source never does (5/5 rows checked) |
+| Caption | none | first open only: "Suggested from your spots' notes and booking info. Tick when booked, or mark Not needed." (`s2g_tasks_caption_seen`) |
+| No spots | check icon "No saved spots yet"; badge stayed at 83 | bookmark icon "Save a spot to get booking reminders" + "Save your first spots" button; badge hidden, summary 0/0 |
+| No spots in this city | same | location icon "No open spots in this city" |
+| No trips | check icon "No itineraries yet" | route icon "Plan a trip to see tasks by day" + "New trip" (closes Tasks, opens the Itinerary tab and the form) |
+| Nothing to book | check icon "No action items found…" | clipboard icon "Nothing to book" |
+| All done | "All booked. Nothing left to do." | green check "All caught up" (the only state that uses the check); badge hidden |
+| Mute | "Muted" link, bell "Don't remind me" | "Not needed" link and aria-label "Not needed: Conciergerie"; empty view "Nothing marked Not needed" |
+| Hub row | "Open tasks for your spots" | "83 to do", or "Booking reminders from your spots" at 0 |
+
+The phrase matching is English only (noted in code).
+
+![before](ux-changes/2026-12-18j/a33-before-tasks.png)
+![after](ux-changes/2026-12-18j/a33-after-tasks-reasons.png)
+![after](ux-changes/2026-12-18j/a33-after-no-trips.png)
+
+**Tests:** all five in the 390×780 harness. Form: dialog name, step text after Next and Back, focus target, blur error with role/aria-invalid/describedby, blank-title duplicate naming the placeholder, 2-error summary, re-plan title. Sync: syncing → sent text and class (no `.is-ok`), offline label and live region, flush on reconnect (one intercepted `sync_itinerary` POST each time; nothing reached the Sheet), subline width 246/246. Labels: Trip actions, confirm (opened and cancelled), past card, form titles. First run: 0 spots card, guard dialog (cancelled), button → Map with search focused, spots-but-no-trips card, < 3 spots hint, font-size scan (0 elements under 12 px). Tasks: reasons on all 83 rows, caption once, five empty states with icons, badge and hub text at 0, "New trip" button route. Trips created or changed only in the iframe's memory. Fixed during testing: the longer sync text was cut off (moved to its own line, offline wording shortened); long booking labels hid the source (split into two spans). `node` syntax check on the five JS files touched; no new console errors; localStorage restored (36 keys, identical).
+
+## 2026-12-18 · Batch 11: an Add a spot form that helps, and rows that keep their state
+
+**Release:** service worker `save2go-v5-r50` → `save2go-v5-r51`. Files changed: `aap.js`, `ui_v6.js`, `spots_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-18i/`.
+
+**Why these five:** adding a spot is the app's core loop, and the Saved Spots list is where you check what you added. Before this batch a missing name or link stopped you with a dialog, a name of only spaces was saved, any text passed as a link, "paris" and "Paris" became two cities, the close × was a 28 px red button, 64 of 310 rows at 360 px lost "Book ahead", "No location" or the opening hours off the end of the line, and a new or AI-added spot was hidden among 300 rows with no way to sort by recency.
+
+### 1 · Errors show next to the field, not in a dialog (UX-E-07)
+
+| | Before | After |
+|---|---|---|
+| Empty name | blocking `v6Alert` "Add a name" | under Spot name: warning icon + "Add a name so you can find this spot", 1 px `--v6-bad` border, `aria-invalid`, `aria-describedby` → the message; no dialog (0 open in the test) |
+| Name "   " | accepted: the harness caught a POST with `spot_name: "   "` | rejected with the same message; names are trimmed and inner spaces collapsed ("  Test   spot  " → "Test spot") |
+| No link | blocking dialog "Add a link" | "Add a link or a Google Maps link" under Reference link; both link fields marked; typing in either clears it |
+| Bad link | any text accepted | checked on leaving the field and on Save: "That doesn't look like a link. Check it and try again." for "not a link", `javascript:…`, `ftp:…`; "instagram.com/p/abc" gets `https://`; `igsh`, `utm_*`, `fbclid` removed |
+| Long name | no limit | "Shorten the name to 100 characters or fewer (now 120)" |
+| Focus | stayed on Save behind the dialog | first invalid field (top-down) gets focus and is scrolled into view; with 2+ errors a line above Save says "Fix the 2 fields marked above to save." (`role="status"`), updated as fields are fixed |
+| Clearing | n/a | each error clears as soon as that field is edited; Save stays enabled |
+
+Network errors still use the dialog from UX-E-04 (they are not field errors). A local counter `v6_addspot_fail` (sessionStorage) counts failed Saves for the Measure line.
+
+### 2 · City and Category offer what you already use (UX-E-09)
+
+| | Before | After |
+|---|---|---|
+| Fields | two half-width free-text inputs | full-width inputs, each with a row of up to 5 chips from your spots, most used first (City: Paris · Spain · France; Category: Nature · Landmark · Culture · Photo · Food) |
+| Typing | nothing offered | chips filter as you type, accent- and case-insensitive ("ca" → Camping); once a value matches, the other values stay offered so switching is one tap |
+| Chip size | n/a | 36 px chips in a 44 px row; tapping keeps focus (and the keyboard) in the field |
+| Default | empty | when exactly one city filter is on, City is filled with it, with "Filled from your city filter. Clear" under it (Clear empties it in one tap) |
+| Spelling | saved as typed: "paris" ≠ "Paris" | matched on leaving the field and again on Save: "  pARIS " → intercepted POST `city: "Paris"`; unknown values keep the typed spelling (trimmed) |
+| First add | n/a | no spots → no chip row |
+
+![after](ux-changes/2026-12-18i/e07-e09-e10-after-inline-errors-chips-close.png)
+![before](ux-changes/2026-12-18i/e07-e10-before-name-dialog-red-close.png)
+
+### 3 · A neutral, labelled close in both add sheets (UX-E-10)
+
+| | Before | After |
+|---|---|---|
+| Add a spot × | 28×28 px, red fill `rgba(69,10,10,.4)`, red icon `#f87171` | `.v6-sheet-close`: 32×32 px circle, 44×44 px hit area (`::after` inset −6 px), `--v6-text-2` icon on `--v6-surface-solid` with a `--v6-line` border, `type="button"`, 2 px `#7d869a` focus ring |
+| AI Assist × | same 28 px red, no `aria-label` | same neutral button, `aria-label="Close"` |
+
+Both still close their sheet (checked); Back/Escape handling from `back_v6.js` is unchanged.
+
+### 4 · Row sub-lines keep the states that matter (UX-E-32)
+
+| | Before | After |
+|---|---|---|
+| Order | category · distance · Book ahead · opening · No location · Ticket · Visited | Visited · opening · Book ahead · No location · Ticket · category · distance |
+| Overflow | one line, ellipsis: at 360 px 64 of 310 rows cut, all of them losing a state bit (11 at 390 px) | wraps between bits (each bit `nowrap`) up to 2 lines: 0 rows cut at 360 and 390 px; 73 rows use a second line at 360 px (11 at 390) |
+| Example | "Food · Book ahead · 12:00–14:30, 18:…" | "12:00–14:30, 18:30–22:30 · Book ahead · Food"; a row with all three warnings: "09:30–23:45 · Book ahead · No location · Landmark" |
+| "· 2 saves" | inside the ellipsis: cut on 14 of 53 folded rows at 360 px | never shrinks (name ellipsizes before it): 0 of 53 cut |
+
+![before](ux-changes/2026-12-18i/e32-before-subline-truncated.png)
+![after](ux-changes/2026-12-18i/e32-after-subline-wraps.png)
+
+### 5 · "Newest first" sort and a "New" pill (UX-E-34)
+
+| | Before | After |
+|---|---|---|
+| Sort options | Smart order, By area, Nearest, By category, A–Z | + **Newest first**: one flat group "Newest first", by the sheet's id column descending (the Apps Script gives each new row max id + 1, so id = add order); folded twins sort by their newest save |
+| Persisted | n/a | yes, in `v6_spots_sort` (reload kept "new") |
+| New marker | none | "New" pill (12 px, violet) on spots with an id above a baseline stored in `v6_spots_new_base`; the baseline moves up once it is 24 h old, so a spot added here, by AI or on another device stays "New" for 24–48 h; screen readers hear "…, new, …" in the row label |
+| Test | n/a | 3 spots added in memory with ids 685–687: Newest first listed them 1–3, each with "New" |
+
+![after](ux-changes/2026-12-18i/e34-after-newest-first-new-pill.png)
+
+**Tests:** all five in the 390×780 harness (and the list again at 360 px). Add a spot: empty Save, spaces-only name, no link, "not a link", `javascript:`, 120-char name, error clearing on input, summary line count, focus target; chips on focus, filter, a real click on a chip (value set, focus kept), city default + Clear, blur matching "paris" → "Paris". One valid Save was sent only to the harness interceptor to check the payload (city "Paris", trimmed name, normalised link, nothing reached the Sheet). Close buttons measured and clicked in both sheets. List: truncation counts at 360/390 px before and after, "N saves" visibility, Newest first order, pill and aria-label, persistence after reload. Fixed during testing: the City chip row was empty when the default city already matched; the 2+ error summary kept the old count after a fix; chips are re-rendered after blur matching. `node` syntax check on `aap.js`, `ui_v6.js`, `spots_v6.js`; localStorage restored (36 keys, identical).
+
+---
+
+## 2026-12-18 · Batch 10: weather and currency sheets that explain themselves
+
+**Release:** service worker `save2go-v5-r49` → `save2go-v5-r50`. Files changed: `aap.js`, `ui_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-18h/` (after only: the batch was implemented before testing, so "before" is taken from the code and the code comments).
+
+**Why these five:** the weather and currency sheets are opened on most trip days. VoiceOver heard neither sheet as a dialog nor which tab was on; the sky gauge had no text alternative and a 6 px label; the converter went blank with no reason (and kept another pair's rate under it), printed "1,500.00" yen and rejected "12,50"; and the holiday badge shook forever without saying which holiday it was. Testing also found that the holiday badge sat exactly under the + button, so nobody could see it.
+
+### 1 · The sky gauge has one text alternative and no 6 px label (UX-D-06)
+
+| | Before | After |
+|---|---|---|
+| Screen reader | unlabelled SVG; "47" and "SEEING" read as loose text | `role="img"`, "Tonight's sky score 47 of 100, fair" (adds "No dark hours tonight" when there are none); inner text `aria-hidden` |
+| Sub-label | "SEEING", `font-size="7"` in a 120-unit viewBox = about 6.3 px, 65 % opacity | removed; the only SVG text left is the 26-unit score (23.5 px rendered) |
+| Arc animation | 1.1 s `stroke-dashoffset`, no reduced-motion rule; endless glow at ≥ 80 | 400 ms ease-out; under reduced motion no transition and a static glow |
+| Changed verdict | not announced | quality word becomes `aria-live="polite"` after the first render (checked: null on first render, "polite" on refresh) |
+| Labels | "Very Poor" | "Very poor" (sentence case) |
+
+![after](ux-changes/2026-12-18h/d06-d13-gauge-tonights-sky-tab-after.png)
+
+### 2 · Weather and currency sheets are named dialogs; the tabs carry state (UX-D-13)
+
+| | Before | After |
+|---|---|---|
+| Sheets | plain `div`s, readable by VoiceOver even while parked off-screen | `role="dialog"`, `aria-modal="true"`, named "Weather" / "Currency"; `inert` + `aria-hidden="true"` while closed |
+| Tabs | `role="tab"` only, both in the Tab order | `aria-selected`, `aria-controls` → `role="tabpanel"` panels, roving `tabindex` (0 / −1); ArrowLeft/Right, Home/End select and keep focus on the tab; 2 px `#7d869a` focus ring |
+| Esc / focus | (from back_v6.js since batch 1) | still works: focus moves into the sheet on open, Esc closes, focus returns to the opener (`v6InfoWeather` in the test); with the currency list open, Esc closes the list first |
+| Converted amount | no announcement | separate `role="status"` region, `aria-atomic`, announces "€12.50 is about ¥2,158" 600 ms after typing stops (not every keystroke) |
+
+### 3 · Currency: say why the result is blank, keep the stale rate (UX-D-16)
+
+| | Before | After |
+|---|---|---|
+| Picking a currency | cleared the whole rate cache | cache kept (entries are per pair, 24 h fresh) |
+| Offline after 24 h | no rate, though one was cached | last cached rate of any age is used: "¥17,262 JPY" with "Offline rate from 17 Dec" under the result and in the source line (amber dot) |
+| No rate at all | "—", no message, the previous pair's rate line still shown; whole converter hidden on first load | rate line cleared; "Rate unavailable for EUR → KWD. Check your connection." with **Try again** (shows "Trying…"); typed amount kept; first-ever offline open says "Rates need a connection once." |
+| Bad input | "—" or "0", silent | inline under the field after 300 ms, `aria-invalid`: "Enter an amount, like 12.50" / "Enter a positive amount" / "Amount is too large. Enter up to 1,000,000,000,000." |
+| Swap with no rate | silent "—" | tries to fetch the rate |
+
+![after](ux-changes/2026-12-18h/d16-d36-offline-rate-jpy-after.png)
+![after](ux-changes/2026-12-18h/d16-d36-no-rate-invalid-amount-after.png)
+
+### 4 · The holiday badge names the holiday and stops (UX-D-22)
+
+| | Before | After |
+|---|---|---|
+| Motion | `holidayShakeAnim 2.8s infinite`, outside any media query | 3 cycles (8.4 s, measured: 1 animation at 0 s, 0 at 9 s), only under `prefers-reduced-motion: no-preference`; once per city per day (`s2g_holiday_seen`); stops when tapped |
+| Colour | red (`bg-red-600`, the app's error hue) | amber `#fbbf24` with a dark icon |
+| Name | "Public holiday reminder" | "Public holiday today in Paris: Bastille Day" (+ "and 1 more") |
+| Bubble | "Public holiday reminder! Check the calendar of the selected city.", 2.6 s | "Today is Bastille Day in Paris." (+ "(and 1 more holiday)"), 6 s |
+| Position (found in testing) | 48×48 at left 16 / bottom 96 px, exactly under the + button (z 452 over z 400): never visible | 12 px above the + button (top 576 vs 636 px); fades out while the + menu is open |
+
+![after](ux-changes/2026-12-18h/d22-holiday-badge-bubble-after.png)
+![found](ux-changes/2026-12-18h/d22-holiday-badge-hidden-under-fab-found.png)
+
+### 5 · Money formatted per currency and locale; "12,50" accepted (UX-D-36)
+
+| | Before | After |
+|---|---|---|
+| Format | decimals from the size of the number: "1,500.00" yen, KWD cut to 2 dp, no code | `Intl.NumberFormat` currency style: "¥3,452 JPY", "KWD 33.363" (3 dp), "$5.00"; ISO code in `--v6-text-2` (not repeated when Intl already shows it); unknown codes fall back to "5.00 ZZZ"; quick-amount chips use the same formatter |
+| Tiny amounts | rounded to 0 | 3 significant digits ("¥0.069") |
+| Input | `type=number min=0`, "12,50" browser-dependent | `type=text inputmode=decimal`; "12,50" → 12.5, "1.234,56" → 1,234.56, "1,234.50" → 1,234.5, "1.234.567,89", "€ 20", "0,0004" all parse; "12..5" and "1.23.4" are rejected as typos |
+| Overflow | "0" | "Amount is too large…" (limit 1e12) |
+| Figures | proportional | `tabular-nums` |
+
+**Tests:** all five in the 390×780 harness (weather sheet open/close, arrows on the tabs, Esc and focus return, Tonight's sky render and refresh; currency sheet with `_populateCurrencyDrawerContent('JP','Tokyo')`, 9 typed values, KWD / INR / USD / unknown formats, picker Esc order, a 3-day-old cached rate with `__block=/currency-api|jsdelivr/`, an uncached pair offline, Try again offline then online; holiday simulated by stubbing `_fetchPublicHolidaysRich` for today in Paris). Fixed during testing: the parser accepted "12..5" as 125; the bubble read "Paris. (and 1 more)"; the badge was hidden under the + button; the amount error is now `aria-live`. `node` syntax check on `aap.js`; no POSTs; localStorage restored (36 keys, identical).
+
+---
+
+## 2026-12-18 · Batch 9: filter chips and search that say what they do
+
+**Release:** service worker `save2go-v5-r48` → `save2go-v5-r49`. Files changed: `ui_v6.js`, `filter_v6.js`, `spots_v6.js`, `smart_search.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-18g/`.
+
+**Why these five:** the chip row and the search field are used on almost every visit. Chips were hard to hit and read wrongly to VoiceOver, done spots disappeared without a word, the phone keyboard covered sheet results, and keyword search matched links ("www" found 680 of 683 spots).
+
+### 1 · Chip names contain the visible label and match the role (UX-C-03)
+
+| | Before | After |
+|---|---|---|
+| City chip | "Choose city, toggle button, on" (city name never read) | "City: Paris, button", `aria-haspopup="dialog"`, no pressed state; "City: all cities" when none |
+| Filters chip | "All filters" (count not in the name) | "Filters, 2 active" (or "Filters"), `aria-haspopup="dialog"` |
+| Removable chips (day, saved search) | "Remove Lanchatra filter, on" | "Lanchatra, remove filter" (no `aria-pressed`; "·" in day labels read as a comma) |
+| Starred, categories | toggle with `aria-pressed` | unchanged (they are toggles) |
+| Chip row | `role="toolbar"` without arrow-key support | `role="group"`, label "Filters" |
+
+Test: read `aria-label` / `aria-pressed` / `aria-haspopup` of every chip on the Map and Itinerary tabs, with a city on, a saved search on and the badge at 1 and 2.
+
+![after](ux-changes/2026-12-18g/after-all-done-empty-state-and-remove-chip.png)
+
+### 2 · 44 px chip targets with no change in pill height (UX-C-04)
+
+| | Before | After |
+|---|---|---|
+| Header chip target | 32 px tall, 6 px apart | 44 px tall (measured hit 58–102 px), pill still 32 px, 8 px apart (gaps hit the row, not a neighbour) |
+| Filters chip (sticky) | 32 px | 44 px (hit 5 px above and below the pill lands on it) |
+| Remove "×" | 10 px at 70 % opacity | 12 px, full opacity (whole chip still removes) |
+| Pressed state | scale 0.97 | scale 0.97 plus a darker fill |
+| Sheet chips | 34 px | 40 px hit (rows 6 px apart, so hit areas are flush, no overlap) |
+| Sheet "Edit" / "Clear" links | ~20 px | 44 px tall, no overlap with the chips below (397–441 px, chips start at 441) |
+| Header height | 108 px | 108 px (row clip box grows with negative margins) |
+
+![before](ux-changes/2026-12-18g/before-chip-row.png)
+![after](ux-changes/2026-12-18g/after-spots-list-done-hidden-line.png)
+
+### 3 · Hidden done spots are counted on screen (UX-C-28)
+
+| | Before | After |
+|---|---|---|
+| Spots list | Done spots vanished; nothing said so | "3 done spots hidden · Show" line at the top of the list (fades in 150 ms, not with reduced motion); none when 0, none in a day plan |
+| Mark a spot done | Card slides out, list silent | Line goes 3 → 4; Undo brings it back to 3 |
+| Sheet switch | "Hide done spots", on by default (double negative) | "Show done spots", off by default, sub-line "3 done spots hidden now" |
+| Everything matching is done | "Nothing matches your filters or search · Clear filters" | "All your spots here are done · Done spots are hidden by default · Show done spots" |
+| Counts | Show done on: "Clear all (2)" but badge 1 | Show done on: "Clear all (2)", badge "Filters, 2 active"; off again: both 1 |
+
+![before](ux-changes/2026-12-18g/before-sheet-show-hide-done.png)
+![after](ux-changes/2026-12-18g/after-sheet-show-done-switch.png)
+![before](ux-changes/2026-12-18g/before-spots-list-top.png)
+
+### 4 · Sheet search closes the keyboard and shows the result (UX-C-33)
+
+| | Before | After |
+|---|---|---|
+| Keyword submit that finds spots | Field kept focus (keyboard stays up over the result) | Field blurs, "“Bakery” · 3 spots · saved" scrolled into view |
+| Keyword with 0 results | Focus kept, text not selected | Focus kept, text kept and selected for retyping |
+| AI submit | Focus kept during and after | Blurs at once; banner scrolled into view at start and when done; zero / error puts the words back, focused and selected |
+| Sheet height | `90vh` | `90dvh` where supported (fits the visible area on iOS) |
+| Rename in Saved searches | Could sit under the keyboard | Scrolled to the centre 300 ms after focus |
+
+Test: `requestSubmit()` in keyword and AI mode (AI offline via `__block`, falls back to quick matches); checked `activeElement`, banner inside the sheet body box, selection range [0,5] on "zzqxv". Phone keyboard behaviour itself not verified on a device.
+
+![after](ux-changes/2026-12-18g/after-sheet-ai-submit-banner-visible.png)
+
+### 5 · Keyword search matches readable text only (UX-C-34)
+
+| Query (683 spots) | Before | After |
+|---|---|---|
+| instagram | 680 | 11 (spots that mention it in text) |
+| www / https | 680 / 680 | 0 / 0 |
+| tickets | 8 | 2 |
+| done | 199 (status + fuzzy "dine", "bone"…) | 5 (words in text; status no longer searched) |
+| park / bar | 109 / 159 | 94 / 159 |
+| bakery / "bakry" (typo) | 3 / – | 3 / 1 (fuzzy still works on names) |
+
+Searched fields: names, city, categories, notes, descriptions, opening hours, search keywords. Removed: links, status, priority. Fuzzy (1 edit, 4+ letters) now only on names, city, categories and search keywords. Hint: "Exact words in names, notes and descriptions" → "Words in names, notes, descriptions, cities and categories. Works offline." Saved keyword searches re-run on load and may show smaller counts (this profile has none saved).
+
+**Tests:** all five in the 390×780 harness (Map, Spots and Itinerary tabs, sheet open/closed, offline AI); `node` syntax check on every touched JS file; POSTs intercepted (2 captured from the mark-done / Undo test, none sent); localStorage restored (35 keys, identical).
+
+---
+
+## 2026-12-18 · Batch 8: map controls you can hit, read and hear
+
+**Release:** service worker `save2go-v5-r47` → `save2go-v5-r48`. Files changed: `map.js`, `ui_v6.js`, `aap.js`, `back_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-18f/` (one before shot for the style menu; the other before states are measured or described from the code).
+
+**Why these five:** all on the Map tab, which every session opens: the controls people press most (recenter, layers, route ×, info pill) were too small, unnamed or silent, and the "Closed today" hint pointed at a button that does not exist.
+
+### 1 · Secondary map controls get 44 px targets (UX-B-08)
+
+| | Before | After |
+|---|---|---|
+| Route HUD × | 24×24, 10 px glyph, no name | 32 px visual, 44×44 hit area, "Clear route" |
+| Clearing a route by mistake | Gone for good | "Route cleared" snackbar with **Undo** (6 s) restores route and HUD |
+| Sky bar × | 26×26 | 32 px visual, 44×44 hit area |
+| Stop ‹ › (day context) | 30×30, 6 px gap | Two touching 44×44 buttons, 32 px circle drawn inside (hit areas do not overlap) |
+| Spot card tool row | 40 px high | 44 px, pressed scale 0.97 |
+| Card / sheet close | 44 px hit already (UX-A-17) | unchanged |
+
+Test: measured hit boxes 44×44 for each control; HUD shown, × → hidden and stored route removed → Undo → HUD and storage back.
+
+![after](ux-changes/2026-12-18f/b08-b16-after-route-hud-info-pill.png)
+
+### 2 · Compass button shows and says its state (UX-B-09)
+
+| | Before | After |
+|---|---|---|
+| Following | Same look as GPS off | Filled violet arrow on a tinted button, `aria-pressed=true`, "Following your location" |
+| Free (moved away) | Pink border pulse only | Outline arrow (plus the pulse, which stops with reduced motion) |
+| Off / blocked | Same look as following | Slashed arrow, "Location is off" |
+| Waiting for a fix | Icon spin only, map did not follow the first fix | Spinning ring (dashed and still with reduced motion), camera locked so the first fix centres the map |
+| Spoken feedback | Only "already here" | Every press: "Centered on you" / "You're already at your location" / "Finding your location…" / "Location is off. Allow it in your browser settings." |
+| 360° spin | Every press, even when nothing moved | Removed; the press scale and the state change are the feedback |
+
+Test: drag → `free`, `aria-pressed=false`; press → `following`, "Centered on you"; press again → "You're already at your location"; denied → slashed, dialog + message; no cached fix → ring, camera locked, "Finding your location…". Not done: an "approximate" state for coarse Wi-Fi fixes.
+
+![after](ux-changes/2026-12-18f/b09-after-compass-states.png)
+
+### 3 · "Closed today" names the real button and stays on the card (UX-B-12)
+
+| | Before | After |
+|---|---|---|
+| Bubble text | "Closed today — tap Extra Info for the full schedule." | "Closed today. See hours under Details." |
+| Bubble lifetime | Until the next tap, even after the card closed | 4 s or any tap; cancelled if the card closes within 480 ms |
+| Lasting signal | None | Amber "Closed today" chip next to weather and distance |
+| Half-day closure ("9–12, closed 12–14") | Counted as closed today | Not counted; only "Monday: Closed" |
+| Legacy "Extra Info" labels | 3 in code | 0 in UI copy (renamed "Details") |
+
+Test: bubble visible at 0.6 s and 3.6 s, gone at 4.6 s, chip still shown; open → close within 200 ms → no bubble; normal spot → no chip, no bubble.
+
+![after](ux-changes/2026-12-18f/b12-after-closed-today.png)
+
+### 4 · Map style menu beside the Layers button (UX-B-15)
+
+| | Before | After |
+|---|---|---|
+| Layout | 4 cards in a row, 53–55×73 px | 200 px menu, four 44 px rows, 8 px left of the Layers button, top-aligned |
+| Labels | 11 px (8 px in markup), "Sat" | 14 px, "Satellite" |
+| Selected | Pink/violet border only | Accent border + tint + check, `aria-pressed` |
+| Layers button | No state | `aria-expanded`, focus moves into the menu and back |
+| Closing | Outside tap | Outside tap, Escape / phone Back (added to `back_v6.js` layers), picking a style |
+
+Test: open → `aria-expanded=true`, focus on "Dark"; Escape → closed, focus on Layers; pick Satellite → `aria-pressed` moves, menu closes. Not done: "Needs internet" on Terrain/Satellite when offline.
+
+![before](ux-changes/2026-12-18f/b15-before-layers.png)
+![after](ux-changes/2026-12-18f/b15-after-style-menu.png)
+
+### 5 · Info pill reads the temperature and the rate (UX-B-16)
+
+| | Before | After |
+|---|---|---|
+| Weather name | "Open weather" | "Weather, 11 degrees Celsius, cloudy. Opens forecast" ("minus 3" for −3°) |
+| Currency name | "Open currency exchange" | "Currency, €1 is ₹99. Opens converter" |
+| No reading | "—°" | "Weather", `aria-busy=true`, "Weather, no reading yet" |
+| Source of the number | Regex on the hidden widget's text | `data-temp` / `data-desc` set from the weather data (regex only as fallback) |
+| Hit area | 57×36 / 89×36 | 61×44 / 91×44 (visual stays 36 px), tabular numbers |
+
+Test: fallback → "Weather" + busy; data −3 °C code 2 → "−3°", "minus 3 degrees Celsius, partly cloudy"; cached reading without code → description from the icon. Not done: data age in the pill.
+
+**Tests:** harness (390×780 iframe, POSTs intercepted), `node` syntax check on every JS file touched, fresh boot with no new console errors (the only error is the harness's disabled service worker), localStorage restored (`[true, 35]`).
+
 ## 2026-12-18 · Batch 7: five more High items
 
 **Release:** service worker `save2go-v5-r45` → `save2go-v5-r47` (r46 was an internal step). Files changed: `map.js`, `aap.js`, `filter_v6.js`, `ui_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-18e/` (after only; the before states are described from the code).

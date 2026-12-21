@@ -1785,6 +1785,27 @@ function setItinFilterState(starredOnly) {
     renderItineraryMasterDashboardWorkspace();
 }
 
+// UX-F-30 (batch 12, 18 Dec 2026): first-run card routing + the "go save spots" path.
+function v6GoSaveFirstSpots() {
+    if (typeof switchMasterMenuDashboardTab === 'function') switchMasterMenuDashboardTab('map');
+    setTimeout(() => {
+        const si = document.getElementById('v6SearchInput');
+        if (si) { try { si.focus({ preventScroll: true }); } catch (_) { si.focus(); } }
+        if (typeof v6Toast === 'function') v6Toast('Search for a place, then save it to your spots', 4000);
+    }, 250);
+}
+function _itinPaintFirstRunCard(btn) {
+    let n = 0; try { n = Array.isArray(travelSpots) ? travelSpots.length : 0; } catch (_) {}
+    const loaded = !window.s2gSpotsSync || window.s2gSpotsSync.state === 'ok';
+    const noSpots = !n && loaded;
+    const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+    set('itinFirstTitle', noSpots ? 'Save a few places first' : 'Plan your first trip');
+    set('itinFirstText', noSpots ? 'Trips are built from the places you save.' : 'Turn your saved spots into a day-by-day plan.');
+    set('itinFirstBtnTxt', noSpots ? 'Save your first spots' : 'New trip');
+    const ico = document.getElementById('itinFirstBtnIco'); if (ico) ico.className = 'fa-solid ' + (noSpots ? 'fa-location-dot' : 'fa-plus');
+    if (btn) btn.onclick = noSpots ? v6GoSaveFirstSpots : () => openItineraryCreationDrawerForm();
+}
+
 function renderItineraryMasterDashboardWorkspace() {
     const masterList  = document.getElementById('itineraryMasterListScroll');
     const container   = document.getElementById('itineraryMasterListView');
@@ -1839,6 +1860,10 @@ function renderItineraryMasterDashboardWorkspace() {
             if (createBtn) createBtn.disabled = false;
             if (statusMsg) statusMsg.classList.add('hidden');
         }
+        // UX-F-30 (batch 12, 18 Dec 2026): the first action matches the data. With 0 saved spots (and the spot
+        // load finished, so this never flashes while loading) the card offers "Save your first spots" instead
+        // of a "New trip" button that would open an empty form.
+        _itinPaintFirstRunCard(createBtn);
         // ─────────────────────────────────────────────────────────────────
 
         // Remove any previously rendered itinerary cards
@@ -2509,7 +2534,7 @@ function _s2gToggleSuggestBanner(e, show) {
 async function _s2gUndoRecalcFromBanner(e) {
     if (e) e.stopPropagation();
     const ok = (typeof v6Confirm === 'function')
-        ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before Recalculate, and the suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
+        ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before you moved unfinished stops, and the suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
         : window.confirm('Restore the plan from before?');
     if (ok) _dismissSuggestedBanner();
 }
@@ -2541,7 +2566,7 @@ function _createSuggestedTimelineBanner(itin) {
                 <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i> Add ${count === 1 ? 'this day' : 'these days'} to my trip
             </button>
             <button type="button" class="v6-sugg-undo" onclick="_s2gUndoRecalcFromBanner(event)">
-                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo recalculation
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo moved stops
             </button>
         </div>`;
     return wrap;
@@ -2635,7 +2660,7 @@ function _createRecalcMoveGuidanceBanner(itin, isSourceDay = true) {
     const wrap      = document.createElement('div');
     wrap.className  = 'suggested-timeline-banner recalc-move-guidance-banner v6-sugg';
     wrap.innerHTML = `
-        <div class="v6-sugg-card" role="region" aria-label="Stops moved by Recalculate">
+        <div class="v6-sugg-card" role="region" aria-label="Stops moved to other days">
             <div class="v6-sugg-head">
                 <span class="v6-sugg-ic" aria-hidden="true"><i class="fa-solid fa-arrows-turn-right"></i></span>
                 <div class="v6-sugg-txt">
@@ -2648,7 +2673,7 @@ function _createRecalcMoveGuidanceBanner(itin, isSourceDay = true) {
                 <i class="fa-solid fa-arrow-right" aria-hidden="true"></i> See the moved stops on ${dayLabel}
             </button>
             ${canUndo ? `<button type="button" class="v6-sugg-undo" onclick="_s2gUndoRecalcFromGuidance(event)">
-                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo recalculation
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo moved stops
             </button>` : ''}
         </div>`;
     return wrap;
@@ -2674,7 +2699,7 @@ async function _s2gUndoRecalcFromGuidance(e) {
     const anchor = itin._recalcBaseSnapshot || itin._preRecalcSnapshot;
     if (!anchor) { if (typeof v6Toast === 'function') v6Toast('Nothing to undo'); return; }
     const ok = (typeof v6Confirm === 'function')
-        ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before Recalculate, and any suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
+        ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before you moved unfinished stops, and any suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
         : window.confirm('Restore the plan from before?');
     if (!ok) return;
     itin.days = JSON.parse(JSON.stringify(anchor));
@@ -3994,7 +4019,7 @@ function executeRecalculateEngine() {
             msgs.push(`${totalRemain} activit${totalRemain !== 1 ? 'ies' : 'y'} couldn't fit even with suggested days.`);
         }
         if (isPastNoon) {
-            msgs.push("Morning-only spots (cafés, museums) deferred. Recalculated against remaining hours.");
+            msgs.push("Morning-only spots (cafés, museums) deferred. Fitted into the remaining hours.");
         }
         if (msgs.length === 0) msgs.push("All activities already optimally placed!");
 
@@ -4043,7 +4068,7 @@ function undoRecalculate() {
     renderDetailViewTimeline();
     _updateBurgerMenuUndoBtn();
     showRecalcResultBubble(
-        ["Recalculation undone. Old schedule restored."],
+        ["Moved stops are back where they were."],   // UX-F-16 (batch 12): was "Recalculation undone. Old schedule restored."
         "Undo Successful",
         "fa-arrow-rotate-left"
     );
@@ -4098,7 +4123,7 @@ function deferActivityToLastDay(dayIndex, spotIndex) {
     closeSpotContextMenu();
     renderDetailViewTimeline();
     if (typeof showFormErrorSpeechBubble === 'function') {
-        showFormErrorSpeechBubble([`Deferred to Day ${itin.days.indexOf(lastDay) + 1}. Will re-sort on next recalculate.`]);
+        showFormErrorSpeechBubble([`Deferred to Day ${itin.days.indexOf(lastDay) + 1}. Will re-sort next time you move unfinished stops.`]);
     }
 }
 

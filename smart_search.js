@@ -1471,7 +1471,7 @@ function _kwEditDist(a, b, max) {
 /**
  * Run a keyword search across all spot fields.
  * Multi-word queries apply AND logic: every word must hit at least one field.
- * Fuzzy tolerance: words ≥4 chars accept 1 edit error within any field word.
+ * Fuzzy tolerance: words ≥4 chars accept 1 edit error within a name / city / category / keyword word.
  * @param  {string}   query
  * @returns {string[]} matched rowIds
  */
@@ -1483,14 +1483,19 @@ function _kwRunSearch(query) {
 
     const spots = (typeof travelSpots !== 'undefined') ? travelSpots : [];
     return spots.filter(spot => {
-        // Concatenate every searchable field into one normalised haystack
+        // UX-C-34 (batch 9, 18 Dec 2026): search only words a person can read on the spot.
+        // Before: the haystack also held status, priority, instagram_url and ticket_url, so
+        // "instagram", "www", "https" matched 680 of 683 spots and "done" matched every done spot;
+        // fuzzy (1 edit) ran over notes and long descriptions too ("done" → dine, bone, zone…).
+        // Now: exact words in names, city, categories, notes, descriptions, hours and search keywords;
+        // fuzzy only on names, city, categories and search keywords. Starred / done stay switches.
         const haystack = _kwNorm([
             spot.spot_name, spot.city, spot.category,
             spot.notes, spot.long_description, spot.opening_hours,
-            spot.status, spot.priority, spot.search_keywords,
-            spot.instagram_url, spot.ticket_url
+            spot.search_keywords
         ].join(' '));
-        const hwWords = haystack.split(' ').filter(w => w.length > 0);
+        const hwWords = _kwNorm([spot.spot_name, spot.city, spot.category, spot.search_keywords].join(' '))
+            .split(' ').filter(w => w.length > 0);
 
         // Every query word must match somewhere in the haystack
         return words.every(word => {

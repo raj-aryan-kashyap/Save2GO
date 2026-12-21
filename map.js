@@ -594,7 +594,7 @@ function setMapBaseLayerProviderSource(styleKey) {
         updateWhenZooming: false,
     };
     let providerUrl, bgColour;
-    const visibleLabel = { dark: 'Style: Dark', light: 'Style: Light', terrain: 'Style: Terrain', satellite: 'Style: Sat' }[styleKey];
+    const visibleLabel = { dark: 'Style: Dark', light: 'Style: Light', terrain: 'Style: Terrain', satellite: 'Style: Satellite' }[styleKey];
 
     if (styleKey === 'satellite') {
         providerUrl = _ESRI_SAT.url;
@@ -623,14 +623,12 @@ function setMapBaseLayerProviderSource(styleKey) {
     const displayLabelNode = document.getElementById('activeLayerDisplayLabel');
     if(displayLabelNode) displayLabelNode.innerText = visibleLabel;
 
+    // UX-B-15 (batch 8, 18 Dec 2026): selected style = accent border + check + aria-pressed (was a pink border only)
     ['dark', 'light', 'terrain', 'satellite'].forEach(k => {
         const card = document.getElementById(`styleCard-${k}`);
         if(card) {
-            if(k === styleKey) {
-                card.className = "flex flex-col items-center gap-1 p-1 bg-slate-900 rounded-xl border-2 border-pink-500 shadow-lg scale-105 transform duration-150";
-            } else {
-                card.className = "flex flex-col items-center gap-1 p-1 bg-slate-950 rounded-xl border border-slate-800/80 hover:bg-slate-900 transition-all duration-150 opacity-70";
-            }
+            card.classList.toggle('is-on', k === styleKey);
+            card.setAttribute('aria-pressed', k === styleKey ? 'true' : 'false');
         }
     });
 
@@ -676,6 +674,8 @@ function updateGpsHudStatus(statusKey, labelText) {
 
     // Notify the HUD cycle controller so it can persist or resume cycling
     if (typeof onHudGpsStateChange === 'function') onHudGpsStateChange();
+    // UX-B-09 (batch 8): the compass button mirrors every GPS state change (finding / live / off)
+    if (typeof syncCameraLockVisualUIState === 'function') syncCameraLockVisualUIState();
 }
 
 /**
@@ -897,6 +897,7 @@ function startLiveHardwareGPSTracking() {
 
                 if (isCameraLocked) {
                     leafletMapInstance.setView([userLat, userLon], leafletMapInstance.getZoom());
+                    if (_compassAwaitingFix) { _compassAwaitingFix = false; _compassAnnounce('Centered on you'); }   // UX-B-09
                 }
             }
         },
@@ -1153,6 +1154,8 @@ function triggerRecenterToGpsHardwareAction(event) {
     if (!navigator.geolocation || gpsLastKnownDenied) {
         _showGpsErrorModal('permission_denied');
         updateGpsHudStatus('off', 'GPS Off');
+        syncCameraLockVisualUIState();
+        _compassAnnounce('Location is off. Allow it in your browser settings.');   // UX-B-09
         return;
     }
 
@@ -1183,19 +1186,15 @@ function triggerRecenterToGpsHardwareAction(event) {
         }
     }
 
-    // ── Compass animation: the spin plays on every press ───────────────────────
-    {
-        if (compassIcon) {
-            compassIcon.style.transition = 'none';
-            compassIcon.style.transform  = '';
-            compassIcon.classList.remove('compass-spin-active');
-            void compassIcon.offsetWidth;
-            compassIcon.classList.add('compass-spin-active');
-            setTimeout(() => {
-                compassIcon.classList.remove('compass-spin-active');
-                compassIcon.style.transition = '';
-            }, 700);
-        }
+    // UX-B-09 (batch 8): the 360° spin on every press is gone (it also played when nothing moved, against
+    // the "You're here" pulse). The press scale above stays; the state change itself is the feedback.
+    if (!alreadyHere && cachedUserCoords && leafletMapInstance) {
+        _compassAnnounce('Centered on you');
+    } else if (!cachedUserCoords) {
+        // No fix yet: lock the camera so the first fix centres the map, and say we are looking.
+        isCameraLocked = true;
+        _compassAwaitingFix = true;
+        _compassAnnounce('Finding your location…');
     }
 
     // ── 3. Background GPS refresh ─────────────────────────────────────────────
@@ -1242,9 +1241,29 @@ function triggerRecenterToGpsHardwareAction(event) {
         // Debounce only applies here: the snap above always ran regardless.
         startLiveHardwareGPSTracking();
     }
+    syncCameraLockVisualUIState();   // UX-B-09: show "finding" ring / following state at once
     // If _gpsSyncingInProgress: a stream is already starting (e.g. from app load
     // or GPS badge tap). Its success callback will update the marker shortly.
     // The cached snap already gave the user zero-latency visual feedback.
+}
+
+// UX-B-09 (batch 8, 18 Dec 2026): three states, three shapes, plus name / pressed / busy for screen readers.
+// Before: "following" and "GPS off" had identical classes; only free-explore added a pink pulse; no aria-pressed.
+// Now:  following = filled violet arrow on a tinted button (aria-pressed=true)
+//       free      = outline arrow (GPS live, map moved away)
+//       off       = arrow with a slash (blocked, unsupported, or no location yet)
+//       + a spinning ring while we are waiting for a fix ("Finding your location…").
+const _CMP_BASE = "w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 transition-all duration-300 select-none overflow-hidden relative text-[19px] v6-cmp";
+function _compassState() {
+    const blocked = !navigator.geolocation || gpsLastKnownDenied;
+    const finding = !blocked && !gpsStatusCachedBool &&
+        (_gpsSyncingInProgress || (typeof _gpsQuietRetryTimer !== 'undefined' && _gpsQuietRetryTimer !== null));
+    let mode;
+    if (blocked) mode = 'off';
+    else if (isCameraLocked && (cachedUserCoords || finding)) mode = 'following';
+    else if (liveGpsWatchId !== null && gpsStatusCachedBool) mode = 'free';
+    else mode = 'off';
+    return { mode, finding, blocked };
 }
 
 function syncCameraLockVisualUIState() {
@@ -1256,24 +1275,29 @@ function syncCameraLockVisualUIState() {
     const liveAnimClasses = ['thematic-pink-glow', 'recenter-button-press']
         .filter(cls => compassBtn.classList.contains(cls));
 
-    // GPS is considered "live" whenever the watch stream is running
-    const gpsLive = liveGpsWatchId !== null;
-
-    if (isCameraLocked) {
-        // ── State: Following — original grey/black, no extra indicator ────────
-        compassBtn.className = "w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 transition-all duration-300 select-none overflow-hidden relative text-[19px]";
-    } else if (gpsLive) {
-        // ── State: Free explore — default look + pink border breathe ─────────
-        compassBtn.className = "w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 transition-all duration-300 select-none overflow-hidden relative text-[19px]";
-        compassBtn.classList.add('compass-explore-glow');
-    } else {
-        // ── State: GPS off — original default styling, no indicator ──────────
-        compassBtn.className = "w-12 h-12 bg-slate-900/95 border border-slate-800 rounded-full shadow-2xl flex items-center justify-center text-slate-300 active:bg-slate-800 transition-all duration-300 select-none overflow-hidden relative text-[19px]";
-    }
+    const st = _compassState();
+    compassBtn.className = _CMP_BASE + ' is-' + st.mode + (st.finding ? ' is-finding' : '');
+    if (st.mode === 'free') compassBtn.classList.add('compass-explore-glow');
+    compassBtn.dataset.state = st.mode;
+    compassBtn.setAttribute('aria-pressed', st.mode === 'following' ? 'true' : 'false');
+    compassBtn.setAttribute('aria-busy', st.finding ? 'true' : 'false');
+    compassBtn.setAttribute('aria-label',
+        st.blocked                 ? 'Location is off. Center on my location'
+      : st.finding                 ? 'Finding your location'
+      : st.mode === 'following'    ? 'Following your location'
+      :                              'Center on my location');
 
     // Restore mid-flight animation classes
     liveAnimClasses.forEach(cls => compassBtn.classList.add(cls));
 }
+
+// UX-B-09: every compass press answers in words (polite live region, shared with "You're already at your location").
+function _compassAnnounce(msg) {
+    let live = document.getElementById('v6HereLive');
+    if (!live) { live = document.createElement('div'); live.id = 'v6HereLive'; live.className = 'sr-only'; live.setAttribute('aria-live', 'polite'); document.body.appendChild(live); }
+    live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 50);
+}
+let _compassAwaitingFix = false;
 
 function snapMapViewportToSelectedCityBounds(event) {
     if(event) event.stopPropagation();
@@ -2046,7 +2070,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
         const _ticketRow = document.getElementById('trayTicketRow');
         if (_ticketRow) _ticketRow.classList.add('hidden');
 
-        // Extra Info flip button — grey + no-click
+        // Details flip button — grey + no-click
         if (_flipBtn) _flipBtn.className =
             'text-slate-600 bg-slate-950/50 border border-slate-800/30 px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto opacity-40 pointer-events-none';
 
@@ -2098,22 +2122,31 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     tray.addEventListener('animationend',
         () => tray.classList.remove('tray-spring-in'), { once: true });
 
-    // ── Closed-today bubble ───────────────────────────────────────────────────
-    // Only fires when: the spot has opening hours, today's entry says Closed,
-    // and the spot is not already marked Done (done = user has been there).
-    if (!isDone) {
-        var _closedCheck = _checkSpotClosedToday(spotObj.opening_hours || '');
-        if (_closedCheck && _closedCheck.isClosed) {
-            var _extraInfoBtn = document.getElementById('trayFlipToBackBtn');
-            if (_extraInfoBtn) {
-                // Short delay so the tray finishes its slide-in before the bubble appears
-                setTimeout(function() { triggerTrayClosedStatusBubble(_extraInfoBtn); }, 480);
-            }
+    // ── Closed-today chip + bubble ────────────────────────────────────────────
+    // UX-B-12 (batch 8, 18 Dec 2026): Before: a bubble said "tap Extra Info" (no such button; it is "Details")
+    // and stayed until the next tap, even after the card closed. Now: an amber "Closed today" chip on the card
+    // (durable), plus a 4 s bubble pointing at "Details" that is cancelled when the card closes.
+    clearTimeout(window._s2gClosedBubbleTimer);
+    var _closedCheck = _checkSpotClosedToday(spotObj.opening_hours || '');
+    var _isClosedToday = !!(_closedCheck && _closedCheck.isClosed);
+    var _closedChip = document.getElementById('trayClosedTodayChip');
+    if (_closedChip) _closedChip.classList.toggle('hidden', !_isClosedToday);
+    // The bubble only fires when the spot is not already marked Done (done = user has been there).
+    if (!isDone && _isClosedToday) {
+        var _detailsBtn = document.getElementById('trayFlipToBackBtn');
+        if (_detailsBtn) {
+            // Short delay so the tray finishes its slide-in before the bubble appears
+            window._s2gClosedBubbleTimer = setTimeout(function() {
+                if (!tray.classList.contains('hidden')) triggerTrayClosedStatusBubble(_detailsBtn);
+            }, 480);
         }
     }
 }
 
 function dismissMapDetailTrayHUDCard() {
+    // UX-B-12 (batch 8): a pending or visible "Closed today" bubble must not outlive the card
+    clearTimeout(window._s2gClosedBubbleTimer);
+    if (window._s2gClosedBubbleShown && typeof killLiveSpeechBubbleHUDState === 'function') { window._s2gClosedBubbleShown = false; killLiveSpeechBubbleHUDState(); }
     _mapDetailTrayVisible = false;  // unfreeze programmatic viewport changes immediately
     _s2gClearSelectedPin();
 
@@ -2183,15 +2216,16 @@ function _checkSpotClosedToday(hoursString) {
         var token = tokens[i].trim();
         if (!token) continue;
         if (token.toLowerCase().startsWith(todayName.toLowerCase())) {
-            return { isClosed: /closed/i.test(token), entry: token };
+            // UX-B-12 (batch 8): only a whole-day closure counts ("Monday: Closed"), not "9–12, closed 12–14"
+            var rest = token.slice(todayName.length).replace(/^[\s:,\-\u2013\u2014]+/, '');
+            return { isClosed: /^closed\b/i.test(rest), entry: token };
         }
     }
     return null; // Day not found — insufficient data, no bubble
 }
 
-// Shows the "closed today" speech bubble anchored to the Extra Info button.
-// Unlike the standard triggerCuteSpeechBubbleHUD, this has NO auto-dismiss —
-// it persists until the user taps anywhere on screen.
+// Shows the "closed today" speech bubble anchored to the "Details" button.
+// UX-B-12 (batch 8): auto-dismisses after 4 s (or on any tap); the card keeps a "Closed today" chip.
 function triggerTrayClosedStatusBubble(anchorElement) {
     var hud      = document.getElementById('globalToastSpeechBubbleHUD');
     var textNode = document.getElementById('speechBubbleTextContainer');
@@ -2201,7 +2235,7 @@ function triggerTrayClosedStatusBubble(anchorElement) {
     // Kill any bubble currently on screen (including pending auto-dismiss timer)
     if (typeof killLiveSpeechBubbleHUDState === 'function') killLiveSpeechBubbleHUDState();
 
-    textNode.textContent = 'Closed today — tap Extra Info for the full schedule.';
+    textNode.textContent = 'Closed today. See hours under Details.';
 
     if (anchorElement) {
         var rect         = anchorElement.getBoundingClientRect();
@@ -2224,8 +2258,17 @@ function triggerTrayClosedStatusBubble(anchorElement) {
     void hud.offsetWidth;
     hud.classList.add('bubble-popup-anim');
 
-    // No auto-dismiss — click anywhere to close
+    window._s2gClosedBubbleShown = true;
+    // Auto-dismiss after 4 s (killLiveSpeechBubbleHUDState clears speechBubbleHideTimer), or on any tap
+    if (typeof speechBubbleHideTimer !== 'undefined') {
+        clearTimeout(speechBubbleHideTimer);
+        speechBubbleHideTimer = setTimeout(function () {
+            window._s2gClosedBubbleShown = false;
+            if (typeof killLiveSpeechBubbleHUDState === 'function') killLiveSpeechBubbleHUDState();
+        }, 4000);
+    }
     document.addEventListener('click', function _closedBubbleDismiss() {
+        window._s2gClosedBubbleShown = false;
         if (typeof killLiveSpeechBubbleHUDState === 'function') killLiveSpeechBubbleHUDState();
         document.removeEventListener('click', _closedBubbleDismiss, true);
     }, { capture: true, once: true });
@@ -2345,7 +2388,23 @@ function _setMapWeatherWidgetContent(html) {
 
 // Shows the animated three-icon state when no location data is available.
 // Icons are spread evenly across the full w-full widget width.
+// UX-B-16 (batch 8): description from the icon class, for cached readings saved before the code was stored.
+function _s2gDescFromIcon(cls) {
+    const c = String(cls || '');
+    if (/fa-cloud-bolt/.test(c)) return 'Thunderstorm';
+    if (/fa-snowflake/.test(c)) return 'Snow';
+    if (/fa-cloud-showers-heavy/.test(c)) return 'Showers';
+    if (/fa-cloud-rain/.test(c)) return 'Rain';
+    if (/fa-smog/.test(c)) return 'Foggy';
+    if (/fa-cloud-sun|fa-cloud-moon/.test(c)) return 'Partly cloudy';
+    if (/fa-sun|fa-moon/.test(c)) return 'Clear';
+    if (/fa-cloud/.test(c)) return 'Cloudy';
+    return '';
+}
+
 function _showMapWeatherAnimatedFallback() {
+    const _ww = document.getElementById('mapWeatherWidget');
+    if (_ww) { _ww.dataset.temp = ''; _ww.dataset.desc = ''; }   // UX-B-16: no reading
     if (_mapWeatherFallbackActive) return; // already showing
     _mapWeatherFallbackActive = true;
     _setMapWeatherWidgetContent(
@@ -2360,6 +2419,14 @@ function _showMapWeatherAnimatedFallback() {
 // Renders real weather data: icon · temp · divider · scrolling feels-like ticker
 function _applyMapWeatherData(w) {
     _mapWeatherFallbackActive = false;
+    // UX-B-16 (batch 8): hand the numbers to the V6 info pill as data, so its label never depends on
+    // parsing the widget's text ("°F", "-3°" or a markup change would break the regex).
+    const _ww = document.getElementById('mapWeatherWidget');
+    if (_ww) {
+        _ww.dataset.temp = (w.temp != null && isFinite(w.temp)) ? String(w.temp) : '';
+        _ww.dataset.desc = (w.code != null && typeof _wmoDescription === 'function') ? _wmoDescription(w.code)
+                         : _s2gDescFromIcon(w.iconClass);
+    }
     _setMapWeatherWidgetContent(
         `<i class="fa-solid ${w.iconClass} text-[12px] shrink-0"></i>` +
         `<span class="text-[10px] font-black uppercase tracking-wider text-slate-300 shrink-0 leading-none">${w.temp}°C</span>` +
@@ -3998,6 +4065,19 @@ function sgClearRoute() {
     try { localStorage.removeItem('save2go_rte_v1'); } catch (_) {}
 }
 
+// UX-B-08 (batch 8, 18 Dec 2026): the route HUD × is now a 44 px target, so an accidental clear must be
+// undoable. Before: one tap removed the route for good. Now: "Route cleared" snackbar with Undo (6 s).
+function sgClearRouteFromHud() {
+    let saved = null;
+    try { saved = localStorage.getItem('save2go_rte_v1'); } catch (_) {}
+    sgClearRoute();
+    if (!saved || typeof window.v6Snack !== 'function') return;
+    window.v6Snack('Route cleared', 'Undo', () => {
+        try { localStorage.setItem('save2go_rte_v1', saved); } catch (_) { return; }
+        _rteRestoreFromStorage();
+    }, 6000);
+}
+
 // ── Route persistence ─────────────────────────────────────────────────────
 
 /**
@@ -4257,3 +4337,27 @@ function _s2gClearSelectedPin() {
     _s2gSelSpot = null;
     const el = document.getElementById('v6SelPin'); if (el) { el.hidden = true; el.innerHTML = ''; }
 }
+
+// UX-B-15 (batch 8, 18 Dec 2026): the Layers button reports aria-expanded, and focus returns to it when the
+// style menu closes while focus was inside (style picked, Escape via back_v6.js, or outside tap).
+(function _s2gLayersMenuA11y() {
+    function init() {
+        const deck = document.getElementById('mapLayerStyleDropdownDeck');
+        const btn  = document.getElementById('v6LayersBtn');
+        if (!deck || !btn || deck._s2gObs) return;
+        const sync = () => {
+            const open = !deck.classList.contains('hidden');
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) {
+                const on = deck.querySelector('.v6-layer-opt.is-on') || deck.querySelector('.v6-layer-opt');
+                if (on && btn === document.activeElement) setTimeout(() => on.focus({ preventScroll: true }), 0);
+            } else if (deck.contains(document.activeElement)) {
+                btn.focus({ preventScroll: true });
+            }
+        };
+        deck._s2gObs = new MutationObserver(sync);
+        deck._s2gObs.observe(deck, { attributes: true, attributeFilter: ['class'] });
+        sync();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

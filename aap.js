@@ -643,17 +643,23 @@ async function updateCloudAction(rowId, action, value) {
 }
 
 async function submitNewSpotToCloud() {
-    const url = document.getElementById('new-url').value;
-    const mapsUrl = document.getElementById('new-maps-url').value;
-    const city = document.getElementById('new-city').value;
-    const cat = document.getElementById('new-category').value;
-    const keyword = document.getElementById('new-keyword').value;
-    const notes = document.getElementById('new-notes').value;
+    // UX-E-07 (batch 11, 18 Dec 2026): validate inline, next to the field (ui_v6.js v6ValidateAddSpot).
+    // Before: blocking v6Alert dialogs "Add a name" / "Add a link"; a name of only spaces was accepted
+    // and any text passed as a link. Now: message under the field, focus moves there, values trimmed,
+    // links normalised (https:// added, tracking stripped, javascript:/ftp: rejected).
+    // UX-E-09 (batch 11): City/Category are matched to an existing spelling ("paris" → "Paris").
     const submitBtn = document.getElementById('form-submit-btn');
+    let url, mapsUrl, city, cat, keyword, notes;
+    if (typeof window.v6ValidateAddSpot === 'function') {
+        const v = window.v6ValidateAddSpot(); if (!v) return;
+        ({ url, mapsUrl, city, category: cat, name: keyword, notes } = v);
+    } else {
+        const val = id => String(document.getElementById(id).value || '').trim();
+        url = val('new-url'); mapsUrl = val('new-maps-url'); city = val('new-city'); cat = val('new-category'); keyword = val('new-keyword'); notes = val('new-notes');
+        if(!keyword) { v6Alert('Add a name', 'Give this spot a name so you can find it later.'); return; }
+        if(!url && !mapsUrl) { v6Alert('Add a link', 'Paste a reference link (Instagram, website) or a Google Maps link.'); return; }
+    }
 
-    if(!keyword) { v6Alert('Add a name', 'Give this spot a name so you can find it later.'); return; }
-    if(!url && !mapsUrl) { v6Alert('Add a link', 'Paste a reference link (Instagram, website) or a Google Maps link.'); return; }
-    
     submitBtn.innerHTML = "<i class='fa-solid fa-arrows-rotate animate-spin mr-2'></i> Saving to database..."; 
     submitBtn.disabled = true;
 
@@ -2766,7 +2772,7 @@ async function fetchWeatherForCoords(lat, lon, opts = {}) {
             const iconClass = _wmoIconClass(cur.weather_code, cur.is_day === 1);
             const temp      = Math.round(cur.temperature_2m      ?? 0);
             const feelsLike = Math.round(cur.apparent_temperature ?? cur.temperature_2m ?? 0);
-            const result    = { iconClass, temp, feelsLike, country: (geo || {}).country || '', city: (geo || {}).city || '', fetchedAt: Date.now() };
+            const result    = { iconClass, temp, feelsLike, code: cur.weather_code, country: (geo || {}).country || '', city: (geo || {}).city || '', fetchedAt: Date.now() };
             weatherCache.set(key, result);
             _wxPersist();
             return result;
@@ -2955,6 +2961,7 @@ function openWeatherDrawer() {
 
     // Reveal overlay + animate sheet in
     overlay.classList.remove('hidden');
+    _s2gSheetA11y(sheet, true);   // UX-D-13 (batch 10)
     requestAnimationFrame(() => {
         requestAnimationFrame(() => {
             sheet.style.transform = 'translateY(0)';
@@ -3048,6 +3055,7 @@ function closeWeatherDrawer() {
     // Hide overlay immediately — removes blur/dim at the moment of close
     overlay.classList.add('hidden');
     sheet.style.transform = 'translateY(100%)';
+    _s2gSheetA11y(sheet, false);   // UX-D-13 (batch 10)
     // Stop both in-drawer timers
     clearInterval(_wdRefreshInterval);
     clearInterval(_wdStatusTickId);
@@ -3546,7 +3554,7 @@ function _sgSeeingLabel(score) {
     if (score >= 60) return { label: 'Good',      color: '#34d399' };
     if (score >= 40) return { label: 'Fair',       color: '#fbbf24' };
     if (score >= 20) return { label: 'Poor',       color: '#f87171' };
-    return                  { label: 'Very Poor',  color: '#ef4444' };
+    return                  { label: 'Very poor',  color: '#ef4444' };   // sentence case (batch 10)
 }
 
 /**
@@ -3617,6 +3625,32 @@ function _wdSwitchTabUI(tab) {
         if (btnW) { btnW.className = btnW.className.replace(/wd-tab-active-wx|wd-tab-active-sg/g, '').trim() + ' wd-tab-inactive'; }
         if (btnS) { btnS.className = btnS.className.replace(/wd-tab-inactive|wd-tab-active-wx/g, '').trim() + ' wd-tab-active-sg'; }
     }
+    // UX-D-13 (batch 10, 18 Dec 2026): state is in the markup, not only in the colour.
+    // Before: role="tab" with no aria-selected / aria-controls; both tabs in the Tab order.
+    const wx = tab === 'weather';
+    if (btnW) { btnW.setAttribute('aria-selected', String(wx));  btnW.tabIndex = wx ? 0 : -1; }
+    if (btnS) { btnS.setAttribute('aria-selected', String(!wx)); btnS.tabIndex = wx ? -1 : 0; }
+}
+/** UX-D-13 (batch 10): ArrowLeft/Right, Home/End move between and select the tabs; focus stays on the tab. */
+function _wdTabKeys(e) {
+    const order = ['weather', 'stargazing'];
+    const ids = { weather: 'wdTabWeather', stargazing: 'wdTabStargazing' };
+    const cur = order.indexOf(_wdActiveTab || 'weather');
+    let next = null;
+    if (e.key === 'ArrowRight') next = order[(cur + 1) % order.length];
+    else if (e.key === 'ArrowLeft') next = order[(cur - 1 + order.length) % order.length];
+    else if (e.key === 'Home') next = order[0];
+    else if (e.key === 'End') next = order[order.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    if (next !== _wdActiveTab) switchWeatherTab(next);
+    const b = document.getElementById(ids[next]); if (b) b.focus();
+}
+/** UX-D-13 (batch 10): a sheet parked off-screen is hidden from screen readers and the Tab order. */
+function _s2gSheetA11y(sheet, open) {
+    if (!sheet) return;
+    if (open) { sheet.removeAttribute('inert'); sheet.setAttribute('aria-hidden', 'false'); }
+    else { sheet.setAttribute('inert', ''); sheet.setAttribute('aria-hidden', 'true'); }
 }
 
 /**
@@ -3854,6 +3888,13 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     }
     if (gaugeScore) gaugeScore.textContent = overallScore;
     if (gaugeQual)  gaugeQual.setAttribute('fill', qual.color + 'aa');
+    // UX-D-06 (batch 10, 18 Dec 2026): the gauge is read once as one image with the score + word.
+    // Before: unlabelled SVG with a 5.4 px "SEEING" sub-label (now removed from index.html).
+    const gaugeSvg = document.getElementById('sgGaugeSvg');
+    if (gaugeSvg) {
+        const noDark = bestWindow === 'No night hours in forecast';
+        gaugeSvg.setAttribute('aria-label', `Tonight's sky score ${overallScore} of 100, ${qual.label.toLowerCase()}` + (noDark ? '. No dark hours tonight' : ''));
+    }
     if (gaugeWrap && overallScore >= 80) {
         gaugeWrap.classList.add('sg-gauge-excellent');
     } else if (gaugeWrap) {
@@ -3864,7 +3905,11 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     const qualLabelEl  = document.getElementById('sgQualLabel');
     const bestWindowEl = document.getElementById('sgBestWindow');
     const bortleEl     = document.getElementById('sgBortleText');
-    if (qualLabelEl)  { qualLabelEl.textContent = qual.label; qualLabelEl.style.color = qual.color; }
+    if (qualLabelEl)  {
+        // UX-D-06 (batch 10): live only after the first render, so a changed verdict on refresh is announced
+        if (qualLabelEl.textContent && qualLabelEl.textContent !== '—') qualLabelEl.setAttribute('aria-live', 'polite');
+        qualLabelEl.textContent = qual.label; qualLabelEl.style.color = qual.color;
+    }
     if (bestWindowEl) bestWindowEl.textContent = bestWindow;
     if (bortleEl)     bortleEl.textContent = `${bortle.label} — ${bortle.desc}`;
 
@@ -5293,14 +5338,20 @@ async function _fetchFXRate(fromCur, toCur) {
 
             _fxRateCache[cacheKey] = { rate, fetchedAt: Date.now(), date: json.date || null };   // UX-D-15: keep the rate date
             try { localStorage.setItem(_FX_CACHE_LS_KEY, JSON.stringify(_fxRateCache)); } catch (_) {}
+            delete _fxStaleKeys[cacheKey];
             return rate;
         } catch (_) {
             // try next URL
         }
     }
 
+    // UX-D-16 (batch 10, 18 Dec 2026): offline → use the last cached rate of any age, flagged.
+    // Before: after 24 h nothing was used even though a rate was cached.
+    if (hit && hit.rate != null) { _fxStaleKeys[cacheKey] = true; return hit.rate; }
     return null;
 }
+/** Pairs whose shown rate is an old cached one used because the network failed (UX-D-16). */
+const _fxStaleKeys = {};
 
 /**
  * Format a rate number to a readable string based on its magnitude.
@@ -5392,6 +5443,7 @@ function openCurrencyDrawer() {
     _setCurrencyHideToggle(false);
 
     overlay.classList.remove('hidden');
+    _s2gSheetA11y(sheet, true);   // UX-D-13 (batch 10)
     requestAnimationFrame(() => {
         requestAnimationFrame(() => {
             sheet.style.transform  = 'translateY(0)';
@@ -5452,6 +5504,7 @@ function closeCurrencyDrawer() {
     if (overlay) overlay.classList.add('hidden');
     sheet.style.transition = 'transform 0.28s cubic-bezier(0.32,0.72,0,1)';
     sheet.style.transform  = 'translateY(100%)';
+    _s2gSheetA11y(sheet, false);   // UX-D-13 (batch 10)
     // Post-animation cleanup only (nav + FAB restore)
     setTimeout(() => {
         const _cdNav = document.getElementById('masterGlobalNavigationBarDeck');
@@ -5527,11 +5580,10 @@ async function _populateCurrencyDrawerContent(countryCode, cityLabel) {
     if (loadingEl) loadingEl.classList.add('hidden');
 
     if (rate == null) {
-        if (errorBlock) {
-            const errTxt = document.getElementById('cdErrorText');
-            if (errTxt) errTxt.textContent = `Rate for ${fromCur} → ${toCur} unavailable`;
-            errorBlock.classList.remove('hidden');
-        }
+        // UX-D-16 (batch 10): keep the converter usable (amount, pickers) and explain with Try again.
+        // Before: the whole converter was hidden behind "Rate for EUR → JPY unavailable".
+        _initCurrencyConverter(fromCur, toCur, null);
+        _cdShowRateError(fromCur, toCur);
         _updateCurrencyCapsuleText(null, null, null, null);
         return;
     }
@@ -5794,8 +5846,8 @@ function selectConverterCurrency(code) {
         const labelEl = document.getElementById('cdLocalCurrencyLabel');
         if (labelEl) labelEl.textContent = `To ${_CURRENCY_NAMES[code] || code} (${code})`;
     }
-    _fxRateCache = {};
-    try { localStorage.removeItem(_FX_CACHE_LS_KEY); } catch (_) {}
+    // UX-D-16 (batch 10): keep the rate cache (entries are per pair and expire after 24 h);
+    // wiping it on every pick removed the offline fallback. Before: _fxRateCache = {} + removeItem.
 
     _updateConverterRowUI(_cdPickerSide, code);
     closeConverterCurrencyPicker();
@@ -5852,6 +5904,83 @@ function _cdDefaultAmount(rate) {
     return rate > 20 ? 10 : (rate < 0.05 ? 1000 : 10);
 }
 
+// ── UX-D-36 (batch 10, 18 Dec 2026): money is formatted by currency and locale ──────────
+// Before: decimals came from the size of the number ("1,500.00" yen, KWD cut to 2 dp), no code,
+// and the amount field was type=number so "12,50" was rejected. Now Intl picks the currency's own
+// decimals (JPY 0, KWD 3), the ISO code is shown next to the amount, and the parser accepts
+// "12,50", "1.234,50", "1,234.50", "€ 20" and says what is wrong otherwise.
+const _CD_MAX_AMOUNT = 1e12;
+function _cdFmtMoney(v, code, opts) {
+    opts = opts || {};
+    if (!isFinite(v)) return '';
+    const base = { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' };
+    if (opts.whole) { base.minimumFractionDigits = 0; base.maximumFractionDigits = 0; }
+    try {
+        let nf = new Intl.NumberFormat(undefined, base);
+        const dp = nf.resolvedOptions().maximumFractionDigits;
+        // Very small amounts would round to 0: keep 3 significant digits instead
+        if (!opts.whole && v > 0 && v < Math.pow(10, -dp) * 10) {
+            nf = new Intl.NumberFormat(undefined, Object.assign({}, base, { maximumSignificantDigits: 3 }));
+        }
+        return nf.format(v);
+    } catch (_) {
+        // Currency Intl does not know: plain number + code
+        return v.toLocaleString(undefined, { maximumFractionDigits: opts.whole ? 0 : 2 }) + ' ' + code;
+    }
+}
+/** "¥16,340" + muted "JPY" (code skipped when the formatted text already shows it). */
+function _cdMoneyHTML(v, code) {
+    const txt = _cdFmtMoney(v, code);
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    return txt.indexOf(code) >= 0 ? esc(txt) : `${esc(txt)} <span class="v6-cd-code">${esc(code)}</span>`;
+}
+/**
+ * Parse a typed amount. Returns { value } or { error: 'empty'|'invalid'|'negative'|'tooLarge' }.
+ * The last "." or "," is the decimal mark when 1–2 digits follow it (or the whole part is 0);
+ * otherwise separators are thousands marks.
+ */
+function _cdParseAmount(raw) {
+    let s = String(raw == null ? '' : raw).replace(/[  ]/g, ' ').trim();
+    if (!s) return { error: 'empty' };
+    if (/^-?\d+(\.\d+)?e[+-]?\d+$/i.test(s)) {                     // "1e15"
+        const v = Number(s);
+        if (v < 0) return { error: 'negative' };
+        return !isFinite(v) || v > _CD_MAX_AMOUNT ? { error: 'tooLarge' } : { value: v };
+    }
+    let neg = false;
+    s = s.replace(/^[^\d\-.,]+/, '').replace(/[^\d.,]+$/, '');   // "€ 20", "20 EUR", "kr 5"
+    if (s.startsWith('-')) { neg = true; s = s.slice(1).replace(/^[^\d.,]+/, ''); }
+    s = s.replace(/[\s'’]/g, '');                                   // "1 234", "1'234"
+    if (!/^[\d.,]+$/.test(s) || !/\d/.test(s)) return { error: 'invalid' };
+    // "12..5", "1.23.4": doubled separators or uneven thousands groups are typos, not numbers (batch 10 test fix)
+    if (/[.,]{2,}/.test(s)) return { error: 'invalid' };
+    if (!(s.indexOf('.') >= 0 && s.indexOf(',') >= 0) && (s.match(/[.,]/g) || []).length > 1 &&
+        !/^\d{1,3}([.,]\d{3})+$/.test(s)) return { error: 'invalid' };
+    const last = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+    let num;
+    if (last < 0) num = s;
+    else {
+        const intPart = s.slice(0, last).replace(/[.,]/g, '');
+        const frac = s.slice(last + 1);
+        const sepCount = (s.match(/[.,]/g) || []).length;
+        const mixed = s.indexOf('.') >= 0 && s.indexOf(',') >= 0;
+        const isDecimal = frac.length > 0 && (frac.length <= 2 || mixed || /^0*$/.test(intPart) || (sepCount === 1 && frac.length !== 3));
+        if (frac.length === 0) num = intPart;                       // "12," while typing
+        else if (isDecimal && !(sepCount > 1 && !mixed)) num = intPart + '.' + frac;
+        else num = intPart + frac;                                  // "1,234" / "1.234.567"
+    }
+    const v = parseFloat(num);
+    if (!isFinite(v)) return { error: num.length > 15 ? 'tooLarge' : 'invalid' };
+    if (neg && v > 0) return { error: 'negative' };
+    if (v > _CD_MAX_AMOUNT) return { error: 'tooLarge' };
+    return { value: v };
+}
+const _CD_AMOUNT_ERRORS = {
+    invalid:  'Enter an amount, like 12.50',
+    negative: 'Enter a positive amount',
+    tooLarge: 'Amount is too large. Enter up to 1,000,000,000,000.',
+};
+
 function _fmtAmount(v) {
     if (!isFinite(v) || v === 0) return '0';
     if (v >= 10000) return v.toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -5902,18 +6031,88 @@ function _cdRenderSwitchChip() {
     };
     document.getElementById('cdSwitchDismiss').onclick = () => { _cdChipDismissed = true; chip.hidden = true; chip.innerHTML = ''; };
 }
+/** "10 Dec" from the cached rate's date (API date, else the day we fetched it). */
+function _cdRateWhen(hit) {
+    if (!hit) return '';
+    try {
+        const d = hit.date ? new Date(hit.date + 'T12:00:00') : new Date(hit.fetchedAt);
+        return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    } catch (_) { return hit.date || ''; }
+}
 function _cdRenderRateSource(fromCur, toCur) {
     const el = document.getElementById('cdRateAttrib'); if (!el) return;
-    const hit = _fxRateCache[`${fromCur}→${toCur}`];
-    let when = '';
-    if (hit && hit.date) {
-        try { when = new Date(hit.date + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch (_) { when = hit.date; }
+    const key = `${fromCur}→${toCur}`;
+    const hit = _fxRateCache[key];
+    const when = _cdRateWhen(hit);
+    // UX-D-16 (batch 10): an old cached rate used offline says so, here and next to the result
+    const stale = !!_fxStaleKeys[key] && fromCur !== toCur;
+    el.textContent = stale ? `Offline rate from ${when || 'an earlier day'} · currency-api`
+        : when ? `Rate of ${when} · currency-api` : (fromCur === toCur ? 'Same currency' : 'Daily rate · currency-api');
+    const dot = el.previousElementSibling;
+    if (dot) dot.className = stale ? 'v6-dot-warn' : 'v6-dot-ok';
+    const note = document.getElementById('cdResultNote');
+    if (note) { note.textContent = stale ? `Offline rate from ${when || 'an earlier day'}` : ''; note.hidden = !stale; }
+}
+
+// ── UX-D-16 (batch 10, 18 Dec 2026): say why the result is blank, keep the stale rate ─────
+// Before: a failed refetch left "—" with no message and the previous pair's rate line beneath
+// it; after 24 h offline no rate was used though one was cached; "-5" and overflow showed "—"
+// or "0" silently. Now: an old rate is used offline and flagged; with no rate at all the rate
+// line is cleared and "Rate unavailable for EUR → JPY. Check your connection." shows with
+// Try again (the typed amount is kept); bad input gets an inline message under the field;
+// a polite live region announces the result 600 ms after typing stops.
+function _cdShowRateError(fromCur, toCur) {
+    const errorBlock = document.getElementById('cdError');
+    const errTxt = document.getElementById('cdErrorText');
+    const rateBlock = document.getElementById('cdRateBlock');
+    if (rateBlock) rateBlock.classList.add('hidden');            // never show another pair's rate
+    const note = document.getElementById('cdResultNote'); if (note) { note.hidden = true; note.textContent = ''; }
+    const anyCached = Object.keys(_fxRateCache || {}).length > 0;
+    if (errTxt) errTxt.textContent = anyCached
+        ? `Rate unavailable for ${fromCur} → ${toCur}. Check your connection.`
+        : 'Rates need a connection once. Check your connection and try again.';
+    if (errorBlock) errorBlock.classList.remove('hidden');
+    _cdAnnounce(`Rate unavailable for ${fromCur} to ${toCur}.`);
+}
+function _cdHideRateError() {
+    const errorBlock = document.getElementById('cdError');
+    if (errorBlock) errorBlock.classList.add('hidden');
+}
+function cdRetryRate() {
+    const b = document.getElementById('cdRetryBtn');
+    if (b) { b.disabled = true; b.textContent = 'Trying…'; }
+    const done = () => { if (b) { b.disabled = false; b.textContent = 'Try again'; } };
+    if (_cdFromCur && _cdToCur) _refreshConverterRate().then(done, done);
+    else _populateCurrencyDrawerContent(_currencyCurrentCountryCode, _currencyCurrentCityLabel).then(done, done);
+}
+let _cdAnnounceTimer = null;
+function _cdAnnounce(msg, delay) {
+    const live = document.getElementById('cdResultLive'); if (!live) return;
+    clearTimeout(_cdAnnounceTimer);
+    _cdAnnounceTimer = setTimeout(() => { live.textContent = msg; }, delay == null ? 0 : delay);
+}
+let _cdAmountErrTimer = null;
+function _cdShowAmountError(code) {
+    const inputEl = document.getElementById('cdConverterInput');
+    const errEl = document.getElementById('cdAmountErr');
+    clearTimeout(_cdAmountErrTimer);
+    if (!errEl) return;
+    if (!code || code === 'empty') {
+        errEl.hidden = true; errEl.textContent = '';
+        if (inputEl) inputEl.removeAttribute('aria-invalid');
+        return;
     }
-    el.textContent = when ? `Rate of ${when} · currency-api` : (fromCur === toCur ? 'Same currency' : 'Daily rate · currency-api');
+    // shown after a 300 ms pause so it doesn't flash while typing
+    _cdAmountErrTimer = setTimeout(() => {
+        errEl.textContent = _CD_AMOUNT_ERRORS[code] || _CD_AMOUNT_ERRORS.invalid;
+        errEl.hidden = false;
+        if (inputEl) inputEl.setAttribute('aria-invalid', 'true');
+    }, 300);
 }
 
 function _updateLiveRateBlock(fromCur, toCur, rate) {
     _cdRenderSwitchChip();
+    _cdHideRateError();
     _cdRenderRateSource(fromCur, toCur);
     const primaryEl = document.getElementById('cdRatePrimary');
     const inverseEl = document.getElementById('cdRateInverse');
@@ -5934,14 +6133,18 @@ function _updateLiveRateBlock(fromCur, toCur, rate) {
  * Updates the result field, Live Rate block, and map capsule ticker from the
  * current converter state.  Pass null to reset the result to "—".
  */
-function _updateConverterDisplay(amount) {
+function _updateConverterDisplay(amount, announceDelay) {
     const resultEl = document.getElementById('cdConverterResult');
     const validAmt = (amount != null && !isNaN(amount) && amount >= 0);
     if (resultEl) {
         if (!validAmt || _cdCurrentRate == null) {
             resultEl.textContent = '—';
         } else {
-            resultEl.textContent = _fmtAmount(amount * _cdCurrentRate);
+            // UX-D-36 (batch 10): Intl currency format + ISO code. Before: _fmtAmount (size-based decimals, no code)
+            resultEl.innerHTML = _cdMoneyHTML(amount * _cdCurrentRate, _cdToCur);
+            // UX-D-13 / D-16 (batch 10): one polite, debounced announcement instead of every keystroke
+            _cdAnnounce(`${_cdFmtMoney(amount, _cdFromCur)} is about ${_cdFmtMoney(amount * _cdCurrentRate, _cdToCur)}` +
+                (_fxStaleKeys[`${_cdFromCur}→${_cdToCur}`] ? ', offline rate' : ''), announceDelay == null ? 600 : announceDelay);
         }
     }
     if (_cdCurrentRate != null) {
@@ -5962,8 +6165,8 @@ async function _refreshConverterRate() {
     if (_cdFromCur === _cdToCur) {
         _cdCurrentRate = 1;
         const inputEl = document.getElementById('cdConverterInput');
-        const amt = parseFloat(inputEl?.value);
-        _updateConverterDisplay(!isNaN(amt) && amt >= 0 ? amt : 1);
+        const p = _cdParseAmount(inputEl?.value);
+        _updateConverterDisplay(p.error ? (p.error === 'empty' ? 1 : null) : p.value);
         return;
     }
 
@@ -5971,15 +6174,22 @@ async function _refreshConverterRate() {
     const inputEl  = document.getElementById('cdConverterInput');
     const resultEl = document.getElementById('cdConverterResult');
     if (resultEl) resultEl.textContent = '…';
+    // UX-D-16 (batch 10): the old pair's rate line must not stay under a new pair
+    const rateBlock = document.getElementById('cdRateBlock');
+    if (rateBlock) rateBlock.classList.add('hidden');
 
+    const pairAtStart = `${_cdFromCur}→${_cdToCur}`;
     const rate = await _fetchFXRate(_cdFromCur, _cdToCur);
+    if (pairAtStart !== `${_cdFromCur}→${_cdToCur}`) return;     // user changed the pair meanwhile
     _cdCurrentRate = rate;
     if (rate == null) {
         if (resultEl) resultEl.textContent = '—';
+        _cdShowRateError(_cdFromCur, _cdToCur);                  // typed amount is kept
+        _updateCurrencyCapsuleText(null, null, null, null);
         return;
     }
-    const currentInput = parseFloat(inputEl?.value);
-    _updateConverterDisplay(isNaN(currentInput) || currentInput < 0 ? null : currentInput);
+    const p = _cdParseAmount(inputEl?.value);
+    _updateConverterDisplay(p.error ? null : p.value);
 }
 
 /**
@@ -5991,7 +6201,8 @@ function swapCurrencyDirection() {
 
     // Capture the current numeric result (input × rate) to use as the new input
     const inputEl    = document.getElementById('cdConverterInput');
-    const prevAmt    = parseFloat(inputEl ? inputEl.value : '');
+    const _pp        = _cdParseAmount(inputEl ? inputEl.value : '');   // UX-D-36: accepts "12,50"
+    const prevAmt    = _pp.error ? NaN : _pp.value;
     const prevResultNum = (!isNaN(prevAmt) && _cdCurrentRate) ? prevAmt * _cdCurrentRate : NaN;
 
     // Swap codes and invert the cached rate so we don't need to re-fetch
@@ -6018,6 +6229,9 @@ function swapCurrencyDirection() {
     }
     if (inputEl) inputEl.value = _cdInputValue(newAmt);
     try { localStorage.setItem(_CD_AMOUNT_LS_KEY, String(newAmt)); } catch (_) {}
+    _cdShowAmountError(null);
+    // UX-D-16 (batch 10): swapping while no rate is known tries to fetch one (was a silent "—")
+    if (_cdCurrentRate == null) { _refreshConverterRate(); return; }
     _updateConverterDisplay(newAmt);
 }
 
@@ -6059,6 +6273,7 @@ function _initCurrencyConverter(fromCur, toCur, rate) {
     }
 
     if (inputEl) inputEl.value = _cdInputValue(displayAmt);
+    _cdShowAmountError(null);
     _updateConverterDisplay(displayAmt);
 }
 
@@ -6071,18 +6286,20 @@ function setConverterAmount(v) {
     const inputEl = document.getElementById('cdConverterInput');
     if (!inputEl) return;
     inputEl.value = _cdInputValue(v);
-    onCurrencyConverterInput();
+    onCurrencyConverterInput(0);
 }
 
-function onCurrencyConverterInput() {
+function onCurrencyConverterInput(announceDelay) {
     const inputEl = document.getElementById('cdConverterInput');
     if (!inputEl) return;
-    const amount = parseFloat(inputEl.value);
-    const valid  = !isNaN(amount) && amount >= 0;
-    if (valid) {
-        try { localStorage.setItem(_CD_AMOUNT_LS_KEY, String(amount)); } catch (_) {}
+    // UX-D-16 / D-36 (batch 10): flexible parse + inline message. Before: parseFloat on a
+    // type=number field; "12,50", "-5" and 1e400 all gave a silent "—" (or "0").
+    const p = _cdParseAmount(inputEl.value);
+    if (!p.error) {
+        try { localStorage.setItem(_CD_AMOUNT_LS_KEY, String(p.value)); } catch (_) {}
     }
-    _updateConverterDisplay(valid ? amount : null);
+    _cdShowAmountError(p.error || null);
+    _updateConverterDisplay(p.error ? null : p.value, typeof announceDelay === 'number' ? announceDelay : 600);
 }
 
 // ── Currency capsule visibility preference ────────────────────────────────────
@@ -6999,7 +7216,7 @@ function renderList() {
                         ${ticketLink.trim() !== "" && !isDone ? `<a href="${ticketLink}" target="_blank" class="w-full mt-1 bg-emerald-600 text-center text-xs font-bold py-2.5 rounded-xl text-white block">View Ticket Details</a>` : ''}
                         <div class="flex gap-2 mt-1 justify-end items-center">
                             <button onclick="handleManualInlineCardFlipExecution(event, '${uniqueCardContainerId}', 'forward')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto ${isDone ? 'text-slate-600 bg-slate-950/50 border border-slate-800/30 opacity-40 pointer-events-none' : 'text-sky-400 bg-sky-500/10 border border-sky-500/20 active:bg-sky-500/20'}">
-                                <i class="fa-solid fa-circle-info mr-1"></i> Extra Info
+                                <i class="fa-solid fa-circle-info mr-1"></i> Details
                             </button>
                             <button onclick="updateCloudAction(${spot.rowid}, 'update_status', '${isDone ? 'Pending' : 'Done'}')" class="text-xs px-3 py-1.5 font-bold rounded-lg ${isDone ? 'bg-pink-600/10 border border-pink-600/20 text-pink-400 active:bg-pink-600/20' : 'bg-slate-950 border border-slate-800 text-slate-400 active:bg-slate-855'}">${isDone ? '<i class="fa-solid fa-arrow-rotate-left mr-1"></i> Undo' : '<i class="fa-solid fa-check mr-1"></i> Mark Done'}</button>
                             <button onclick="updateCloudAction(${spot.rowid}, 'toggle_priority', '${isHigh ? 'Normal' : 'Starred'}')" class="text-xs px-2 py-1.5 rounded-lg ${isDone ? 'bg-slate-950/50 border border-slate-800/30 text-slate-600 opacity-40 pointer-events-none' : 'bg-slate-950 border border-slate-800 text-amber-400'}">${isHigh ? '<i class="fa-solid fa-star-half-stroke mr-1"></i> Unstar' : '<i class="fa-solid fa-star mr-1"></i> Star'}</button>
@@ -7008,7 +7225,7 @@ function renderList() {
                 </div>
                 <div class="flip-card-back-face w-full h-full p-4 rounded-2xl border bg-slate-900 ${isHigh ? 'starred-gold-glow' : 'border-slate-800'} flex flex-col justify-between overflow-hidden">
                     <div class="flex border-b border-slate-800/60 pb-1.5 shrink-0 items-center justify-between">
-                        <span class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Extra Info</span>
+                        <span class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Details</span>
                         <span class="text-[8px] text-slate-600 font-mono">ID: #${spot.rowid}</span>
                     </div>
                     <div class="flex-1 overflow-y-auto subtle-scrollbar my-2 pr-0.5 space-y-3 text-[11px]">
@@ -8591,12 +8808,46 @@ async function updateHolidayNotifierVisibility() {
         return;
     }
 
-    const isHoliday = await _isTodayPublicHoliday(checkedCitiesStateArray[0]);
-    if (isHoliday) {
+    // UX-D-22 (batch 10, 18 Dec 2026): name the holiday and pulse only the first time each day per city.
+    // Before: generic "Public holiday reminder", red, shaking forever (2.8 s infinite) on every filter change.
+    const city = checkedCitiesStateArray[0];
+    const info = await _todayHolidayInfo(city);
+    if (info) {
+        _holidayNow = info;
+        const btn = document.getElementById('holidayNotifierBtn');
+        if (btn) {
+            btn.setAttribute('aria-label', `Public holiday today in ${info.city}: ${info.name}${info.more ? ` and ${info.more} more` : ''}`);
+            const seenKey = `${info.city}|${info.date}`;
+            let seen = [];
+            try { seen = JSON.parse(localStorage.getItem('s2g_holiday_seen') || '[]'); } catch (_) {}
+            const wasHidden = wrapper.classList.contains('hidden');
+            if (!seen.includes(seenKey)) {
+                btn.classList.add('holiday-notifier-shake');          // 3 cycles (~8 s), none with reduced motion
+                seen.unshift(seenKey);
+                try { localStorage.setItem('s2g_holiday_seen', JSON.stringify(seen.slice(0, 10))); } catch (_) {}
+            } else if (wasHidden) {
+                btn.classList.remove('holiday-notifier-shake');       // seen today: static badge
+            }
+        }
         wrapper.classList.remove('hidden');
     } else {
+        _holidayNow = null;
         wrapper.classList.add('hidden');
     }
+}
+let _holidayNow = null;
+/** { city, name, date, more } for today's public holiday in a city, or null (UX-D-22). */
+async function _todayHolidayInfo(cityName) {
+    if (!cityName) return null;
+    const countryCode = _CITY_COUNTRY_MAP[String(cityName).toLowerCase().trim()];
+    if (!countryCode) return null;
+    const t = new Date();
+    const ymd = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    const list = (await _fetchPublicHolidaysRich(countryCode, t.getFullYear())).filter(h => h.date === ymd);
+    if (!list.length) return null;
+    // de-duplicate (some countries list the same day once per region)
+    const names = [...new Set(list.map(h => h.name || h.localName).filter(Boolean))];
+    return { city: cityName, name: names[0] || 'a public holiday', date: ymd, more: Math.max(0, names.length - 1) };
 }
 
 /**
@@ -8615,8 +8866,15 @@ function handleHolidayNotifierTap(event) {
     // Dismiss any live bubble first
     if (typeof killLiveSpeechBubbleHUDState === 'function') killLiveSpeechBubbleHUDState();
 
-    // Two-line message via innerHTML (content is hardcoded / safe)
-    textNode.innerHTML = 'Public holiday reminder!<br>Check the calendar of the selected city.';
+    // UX-D-22 (batch 10): the bubble carries the information. Before: "Public holiday reminder!
+    // Check the calendar of the selected city." (no name, 2.6 s). Now: "Today is Christmas Day in
+    // London." for 6 s; textContent because the name comes from an API.
+    const h = _holidayNow;
+    textNode.textContent = h
+        ? `Today is ${h.name} in ${h.city}${h.more ? ` (and ${h.more} more holiday${h.more > 1 ? 's' : ''})` : ''}.`
+        : 'Today is a public holiday here.';
+    const _hb = document.getElementById('holidayNotifierBtn');
+    if (_hb) _hb.classList.remove('holiday-notifier-shake');   // tapped: stop any remaining pulse
 
     // Position bubble above the notifier button
     const btn = document.getElementById('holidayNotifierBtn');
@@ -8646,10 +8904,10 @@ function handleHolidayNotifierTap(event) {
     void hud.offsetWidth; // force reflow
     hud.classList.add('bubble-popup-anim');
 
-    // Auto-dismiss after 2.6 s
+    // Auto-dismiss after 6 s (UX-D-22: was 2.6 s, shorter than reading time) or on any tap
     speechBubbleHideTimer = setTimeout(() => {
         if (typeof killLiveSpeechBubbleHUDState === 'function') killLiveSpeechBubbleHUDState();
-    }, 2600);
+    }, 6000);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -8729,7 +8987,7 @@ function _tasksComputeAction(spot) {
 
         const raw = (spot.booking_requirement || '').trim();
         const label = raw.length <= 48 ? raw : (urgency >= 3 ? 'Booking required' : 'Booking recommended');
-        return { label, urgency };
+        return { label, urgency, source: 'from booking info' };   // UX-A-33 (batch 12): every task says where it came from
     }
 
     // ── Before Tiers 2+3: bail out if any non-actionable phrase appears
@@ -8782,7 +9040,9 @@ function _tasksComputeAction(spot) {
     if (score < 2)    return null;
     if (!label)       label = 'Check availability';
 
-    return { label, urgency };
+    // UX-A-33 (batch 12): name the field the keyword came from. Heuristic is English-only phrase matching.
+    const inNotes = BOOK_KW.some(kw => String(spot.notes || '').toLowerCase().includes(kw));
+    return { label, urgency, source: inNotes ? 'from your note' : 'from the spot details' };
 }
 
 // ── Drawer open/close ─────────────────────────────────────────────────────
@@ -8801,6 +9061,7 @@ function toggleTasksDrawer(show) {
         _syncTasksTabUI();
         _syncTasksFilterUI();
         _renderTasksList();
+        _tasksPaintCaption();
     } else {
         // Ensure the spot panel is hidden when the drawer closes
         document.getElementById('tasksSpotPanel')?.classList.add('hidden');
@@ -8820,7 +9081,8 @@ function _syncTasksTabUI() {
 function _syncTasksFilterUI() {
     // Single "Muted" link toggles between the to-do list and muted items
     const mutedBtn = document.getElementById('tasksToggleBtnMuted');
-    if (mutedBtn) mutedBtn.textContent = _tasksFilter === 'muted' ? 'Back to tasks' : 'Muted';
+    // UX-A-33 (batch 12): "Muted" → "Not needed" (a wrong guess is dismissed for good)
+    if (mutedBtn) mutedBtn.textContent = _tasksFilter === 'muted' ? 'Back to tasks' : 'Not needed';
 }
 
 function switchTasksTab(tab) {
@@ -8843,6 +9105,9 @@ function _tasksUpdateBadge(count) {
         el.classList.toggle('hidden', count < 1);
         el.textContent = count > 99 ? '99+' : String(count);
     });
+    // UX-A-33 (batch 12): hub row says the count in words. Before: always "Open tasks for your spots".
+    const hs = document.getElementById('v6HubTasksSub');
+    if (hs) hs.textContent = count > 0 ? `${count} to do` : 'Booking reminders from your spots';
 }
 
 /** Updates the "X/Y Pending" notch below the drawer header. */
@@ -8902,7 +9167,10 @@ function _tasksBuildRow(spot, taskKey, action, isDone, isMuted) {
     const _esc    = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const safeKey = _esc(taskKey);
     const rowid   = _esc(String(spot.rowid || ''));
+    // UX-A-33 (batch 12): the meta line carries the reason ("Booking required · from booking info"); the label
+    // clamps to one line and the short source never gets cut off
     const label   = isDone ? 'Booked' : action.label;
+    const srcHtml = !isDone && action.source ? `<span class="v6-task-src">· ${_esc(action.source)}</span>` : '';
     const dotCls  = action.urgency >= 3 ? 'is-urgent' : 'is-normal';
 
     const row = document.createElement('div');
@@ -8918,10 +9186,10 @@ function _tasksBuildRow(spot, taskKey, action, isDone, isMuted) {
         </button>
         <div class="v6-task-main">
             <div class="v6-task-name">${_esc(spot.spot_name)}</div>
-            <div class="v6-task-meta">${isDone ? '' : `<span class="v6-task-dot ${dotCls}"></span>`}<span>${_esc(label)}</span></div>
+            <div class="v6-task-meta">${isDone ? '' : `<span class="v6-task-dot ${dotCls}"></span>`}<span class="v6-task-lbl">${_esc(label)}</span>${srcHtml}</div>
         </div>
         <button class="v6-task-mute" onclick="event.stopPropagation(); tasksToggleMute('${safeKey}')"
-                aria-label="${isMuted ? 'Remind me again' : "Don't remind me"}" title="${isMuted ? 'Remind me again' : "Don't remind me"}">
+                aria-label="${isMuted ? 'Needed after all' : 'Not needed'}: ${_esc(spot.spot_name)}" title="${isMuted ? 'Needed after all' : 'Not needed'}">
             <i class="fa-solid ${isMuted ? 'fa-bell' : 'fa-bell-slash'}"></i>
         </button>`;
     return row;
@@ -8936,11 +9204,42 @@ function _tasksGroupHeader(container, text, count) {
 }
 
 // ── Empty-state helper ────────────────────────────────────────────────────
-function _tasksEmptyState(container, msg) {
+// UX-A-33 (batch 12, 18 Dec 2026): each empty case has its own icon, message and (where useful) action;
+// only "all done" uses the check icon. Before: every empty state was a 50%-opacity check, so "no data" looked like "done".
+function _tasksEmptyState(container, msg, opt) {
+    const o = opt || {};
     const el = document.createElement('div');
-    el.className = 'v6-empty';
-    el.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size:22px;opacity:.5;display:block;margin-bottom:8px"></i>${msg}`;
+    el.className = 'v6-empty v6-task-empty' + (o.kind === 'done' ? ' is-done' : '');
+    el.setAttribute('role', 'status');
+    const ico = o.icon || (o.kind === 'done' ? 'fa-circle-check' : 'fa-clipboard-list');
+    el.innerHTML = `<i class="fa-solid ${ico}" aria-hidden="true"></i><div class="v6-task-empty-title">${msg}</div>`
+        + (o.sub ? `<div class="v6-task-empty-sub">${o.sub}</div>` : '')
+        + (o.btn ? `<button class="v6-btn v6-btn-primary" type="button">${o.btn}</button>` : '');
+    if (o.btn && o.onBtn) el.querySelector('button').onclick = o.onBtn;
     container.appendChild(el);
+}
+function _tasksGoNewTrip() {
+    toggleTasksDrawer(false);
+    if (typeof switchMasterMenuDashboardTab === 'function') switchMasterMenuDashboardTab('itinerary');
+    setTimeout(() => { if (typeof openItineraryCreationDrawerForm === 'function') openItineraryCreationDrawerForm(); }, 300);
+}
+function _tasksGoSaveSpots() {
+    toggleTasksDrawer(false);
+    if (typeof v6GoSaveFirstSpots === 'function') v6GoSaveFirstSpots();
+}
+// One-time caption under the title: where tasks come from (shown on the first open only).
+function _tasksPaintCaption() {
+    const head = document.querySelector('#tasksDrawer .v6-tasks-head'); if (!head) return;
+    let cap = document.getElementById('tasksCaption');
+    const KEY = 's2g_tasks_caption_seen';
+    let seen = false; try { seen = localStorage.getItem(KEY) === '1'; } catch (_) {}
+    if (seen) { if (cap) cap.remove(); return; }
+    if (!cap) {
+        cap = document.createElement('p'); cap.id = 'tasksCaption'; cap.className = 'v6-tasks-caption';
+        cap.textContent = "Suggested from your spots' notes and booking info. Tick when booked, or mark Not needed.";
+        const sh = head.querySelector('.v6-sh-head'); if (sh) sh.insertAdjacentElement('afterend', cap); else head.prepend(cap);
+    }
+    try { localStorage.setItem(KEY, '1'); } catch (_) {}
 }
 
 // ── Main render ───────────────────────────────────────────────────────────
@@ -8956,7 +9255,13 @@ function _renderTasksList() {
 // ── Saved Spots tab ───────────────────────────────────────────────────────
 function _tasksRenderSavedTab(container) {
     const rows = _tasksScopedRows();
-    if (!rows.length) { _tasksEmptyState(container, 'No saved spots yet'); return; }
+    if (!rows.length) {
+        _tasksUpdateBadge(0); _tasksUpdatePendingNotch(0, 0);   // UX-A-33 / A-24: reset counts on empty
+        const anySpots = Array.isArray(travelSpots) && travelSpots.length > 0;
+        if (anySpots) _tasksEmptyState(container, 'No open spots in this city', { icon: 'fa-location-dot', sub: 'Pick another city, or save more places here.' });
+        else _tasksEmptyState(container, 'Save a spot to get booking reminders', { icon: 'fa-bookmark', sub: 'Tasks are suggested from the notes and booking info of the places you save.', btn: 'Save your first spots', onBtn: _tasksGoSaveSpots });
+        return;
+    }
 
     const done  = _tasksGetDone();
     const muted = _tasksGetMuted();
@@ -8970,7 +9275,7 @@ function _tasksRenderSavedTab(container) {
         all.push({ row, action, key, isDone: done.has(key), isMuted: muted.has(key) });
     }
 
-    if (!all.length) { _tasksUpdatePendingNotch(0, 0); _tasksEmptyState(container, 'No action items found in your saved spots.'); return; }
+    if (!all.length) { _tasksUpdateBadge(0); _tasksUpdatePendingNotch(0, 0); _tasksEmptyState(container, 'Nothing to book', { icon: 'fa-clipboard-list', sub: "None of your spots' notes or booking info mention tickets or reservations." }); return; }
 
     // Update HUD badge and pending notch with live counts
     const pendingCount = all.filter(i => !i.isDone && !i.isMuted).length;
@@ -8981,7 +9286,8 @@ function _tasksRenderSavedTab(container) {
     const visible = _tasksFilter === 'muted' ? all.filter(i => i.isMuted)
                                               : all.filter(i => !i.isMuted);
     if (!visible.length) {
-        _tasksEmptyState(container, _tasksFilter === 'muted' ? 'Nothing muted.' : 'All booked. Nothing left to do.');
+        if (_tasksFilter === 'muted') _tasksEmptyState(container, 'Nothing marked Not needed', { icon: 'fa-bell-slash' });
+        else _tasksEmptyState(container, 'All caught up', { kind: 'done', sub: 'Everything here is booked.' });
         return;
     }
 
@@ -8992,10 +9298,11 @@ function _tasksRenderSavedTab(container) {
     });
 
     if (_tasksFilter === 'muted') {
-        _tasksGroupHeader(container, 'Muted', visible.length);
+        _tasksGroupHeader(container, 'Not needed', visible.length);
         visible.forEach(i => container.appendChild(_tasksBuildRow(i.row, i.key, i.action, i.isDone, i.isMuted)));
         return;
     }
+    if (!pendingCount) _tasksEmptyState(container, 'All caught up', { kind: 'done', sub: 'Everything here is booked.' });   // UX-A-33
     const groups = [
         ['Book now',    visible.filter(i => !i.isDone && i.action.urgency >= 3)],
         ['Recommended', visible.filter(i => !i.isDone && i.action.urgency <  3)],
@@ -9011,7 +9318,7 @@ function _tasksRenderSavedTab(container) {
 // ── Itinerary tab ─────────────────────────────────────────────────────────
 function _tasksRenderItinTab(container) {
     const itins = Array.isArray(savedItineraries) ? savedItineraries : [];
-    if (!itins.length) { _tasksEmptyState(container, 'No itineraries yet'); return; }
+    if (!itins.length) { _tasksUpdatePendingNotch(0, 0); _tasksEmptyState(container, 'Plan a trip to see tasks by day', { icon: 'fa-route', sub: 'Bookings for the stops in your upcoming trips show up here.', btn: 'New trip', onBtn: _tasksGoNewTrip }); return; }
 
     const today = new Date().toISOString().slice(0, 10);
     const done  = _tasksGetDone();
@@ -9046,7 +9353,7 @@ function _tasksRenderItinTab(container) {
         }
     }
 
-    if (!all.length) { _tasksUpdatePendingNotch(0, 0); _tasksEmptyState(container, 'No upcoming itinerary items need action.'); return; }
+    if (!all.length) { _tasksUpdatePendingNotch(0, 0); _tasksEmptyState(container, 'Nothing to book in your upcoming trips', { icon: 'fa-calendar-day', sub: 'Past days and stops without booking info are left out.' }); return; }
 
     // Update pending notch
     _tasksUpdatePendingNotch(all.filter(i => !i.isDone && !i.isMuted).length, all.length);
@@ -9054,7 +9361,8 @@ function _tasksRenderItinTab(container) {
     const visible = _tasksFilter === 'muted' ? all.filter(i => i.isMuted)
                                               : all.filter(i => !i.isMuted);
     if (!visible.length) {
-        _tasksEmptyState(container, _tasksFilter === 'muted' ? 'Nothing muted.' : 'All booked. Nothing left to do.');
+        if (_tasksFilter === 'muted') _tasksEmptyState(container, 'Nothing marked Not needed', { icon: 'fa-bell-slash' });
+        else _tasksEmptyState(container, 'All caught up', { kind: 'done', sub: 'Every stop that needs booking is booked.' });
         return;
     }
 
@@ -9065,6 +9373,7 @@ function _tasksRenderItinTab(container) {
         return b.action.urgency - a.action.urgency;
     });
 
+    if (_tasksFilter !== 'muted' && !visible.some(i => !i.isDone)) _tasksEmptyState(container, 'All caught up', { kind: 'done', sub: 'Every stop that needs booking is booked.' });   // UX-A-33
     // Render grouped by itinerary name
     let lastTitle = null;
     for (const item of visible) {
@@ -9309,7 +9618,7 @@ function tasksOpenTray(rowid) {
             'px-4 bg-slate-800/30 border border-slate-700/20 text-slate-600 flex items-center justify-center rounded-xl text-xs font-bold h-12 whitespace-nowrap opacity-40 pointer-events-none';
         // Ticket row — hide when done
         if (ticketRow) ticketRow.classList.add('hidden');
-        // Extra Info flip button — grey + no-click
+        // Details flip button — grey + no-click (UX-B-12, batch 8: legacy "Extra Info" label renamed)
         if (flipBtn) flipBtn.className =
             'text-slate-600 bg-slate-950/50 border border-slate-800/30 px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto opacity-40 pointer-events-none';
         // Star toggle — grey + no-click
