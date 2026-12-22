@@ -62,6 +62,7 @@
     const LAYERS = [
         [() => $('v6Dialog'),                   el => { el.click(); }],                  // click on the backdrop = Cancel
         [() => document.querySelector('.v6-sgcal-ov'), () => call('_sgpCloseCalendar')],
+        [() => $('sgpLimitOverlay'),            () => call('_sgpCloseLimit')],          // UX-D-32 (batch 20): "keep 10 places" chooser
         [() => $('aiAssistNotepadModal'),       () => { const c = $('aiAssistCancelBtn'); if (c && c.offsetParent !== null) c.click(); else call('closeAIAssistNotepad'); }],
         [() => $('sgPlannerPanel'),             () => call('_sgpClosePlanner')],
         [() => $('weatherDrawerSheet'),         () => call('closeWeatherDrawer')],

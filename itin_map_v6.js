@@ -45,7 +45,7 @@
         const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
         return 2 * R * Math.asin(Math.sqrt(h));
     }
-    const fmtKm = d => d < 1 ? `${Math.round(d * 1000 / 10) * 10} m` : (d < 10 ? d.toFixed(1) : Math.round(d).toLocaleString()) + ' km';
+    const fmtKm = d => s2gFmtDistance(d * 1000);   // UX-B-37 (batch 16): one formatter (aap.js)
     function walkMin(d) { return Math.max(1, Math.round(d * 1.3 / 4.8 * 60)); }
     function fmtDur(min) {
         if (min < 60) return `${min} min`;
@@ -345,7 +345,7 @@
         if (!c || G.tab() !== 'map') { bar.classList.add('hidden'); return; }
         bar.classList.remove('hidden');
         const total = c.items.length;
-        let top, main, sub = '';
+        let top, main, sub = '', walk = null;
         const nx = c.nextIdx >= 0 ? c.items[c.nextIdx] : null;
         const overdue = c.items.filter(x => x.state === 'overdue');
         if (!total) { top = `${fmtDay(c.day)} · Day ${c.dayNo}`; main = 'No stops planned'; }
@@ -353,21 +353,32 @@
         else if (nx) {
             top = stateText(c, nx);
             main = `${nx.n} · ${nx.name}`;
-            sub = [nx.start ? `${fmtTime(nx.start)}${nx.end ? '–' + fmtTime(nx.end) : ''}` : '', nx.state === 'next' ? travelText(c, nx) : ''].filter(Boolean).join(' · ');
+            // UX-B-19 (batch 15, 21 Dec 2026): the walk time is the actionable value, so it gets its own icon,
+            // the brighter text colour and says where it is measured from ("from you" / "from stop 3").
+            sub = nx.start ? `${fmtTime(nx.start)}${nx.end ? '–' + fmtTime(nx.end) : ''}` : '';
+            walk = nx.state === 'next' ? travelInfo(c, nx) : null;
         } else if (overdue.length) { top = `${overdue.length} ${overdue.length === 1 ? 'stop' : 'stops'} overdue`; main = `${overdue[0].n} · ${overdue[0].name}`; sub = 'Mark done or skip'; }
         else { top = 'All stops done'; main = `${c.title} · Day ${c.dayNo}`; }
         const tone = nx && nx.state === 'now' ? 'is-now' : (!nx && overdue.length) ? 'is-warn' : '';
-        bar.innerHTML = `<div class="v6-db-main"><div class="v6-db-top ${tone}">${esc(top)}</div><div class="v6-db-name">${esc(main)}</div>${sub ? `<div class="v6-db-sub">${esc(sub)}</div>` : ''}</div>` +
-            `<div class="v6-db-side"><span class="v6-db-count">${c.doneCount}/${total}</span><i class="fa-solid fa-chevron-up"></i></div>`;
-        bar.setAttribute('aria-label', `${top}. ${main}. ${sub}. Open day plan`);
+        const walkHtml = walk ? `<span class="v6-db-walk"><i class="fa-solid ${walk.long ? 'fa-route' : 'fa-person-walking'}" aria-hidden="true"></i>${esc(walk.text)}<span class="v6-db-from"> ${esc(walk.from)}</span></span>` : '';
+        // Walk first (the actionable value), the time range after it: at 390 px the range is what gets cut, not "from stop 4".
+        const subHtml = (sub || walkHtml) ? `<div class="v6-db-sub">${walkHtml}${sub && walkHtml ? '<span aria-hidden="true"> · </span>' : ''}${sub ? `<span>${esc(sub)}</span>` : ''}</div>` : '';
+        bar.innerHTML = `<div class="v6-db-main"><div class="v6-db-top ${tone}">${esc(top)}</div><div class="v6-db-name">${esc(main)}</div>${subHtml}</div>` +
+            `<div class="v6-db-side"><span class="v6-db-count" aria-hidden="true">${c.doneCount}/${total}</span><i class="fa-solid fa-chevron-up" aria-hidden="true"></i></div>`;
+        const subTxt = [walk ? `${walk.text} ${walk.from}` : '', sub].filter(Boolean).join(', ');
+        bar.setAttribute('aria-label', `${top}. ${main}.${subTxt ? ' ' + subTxt + '.' : ''} ${c.doneCount} of ${total} done. Open day plan`);
     }
-    function travelText(c, s) {
+    // UX-B-19 (batch 15): returns { text, from, long } so the bar can say where the walk starts.
+    // Before: "~8 min walk" meant "from you" or "from the previous stop" with no way to tell.
+    function travelInfo(c, s) {
         const prev = c.items.slice(0, s.idx).reverse().find(x => x.hasLoc);
-        const from = (c.when === 'today' && G.gps() && s.hasLoc && km(G.gps(), s) < 30) ? G.gps() : prev;
-        if (!from || !s.hasLoc) return '';
+        const useGps = c.when === 'today' && G.gps() && s.hasLoc && km(G.gps(), s) < 30;
+        const from = useGps ? G.gps() : prev;
+        if (!from || !s.hasLoc) return null;
         const d = km(from, s);
-        if (d > LONG_LEG_KM) return `${fmtKm(d)} away`;
-        return `~${fmtDur(walkMin(d))} walk`;
+        const fromTxt = useGps ? 'from you' : `from stop ${prev.n}`;
+        if (d > LONG_LEG_KM) return { text: `${fmtKm(d)} away`, from: fromTxt, long: true };
+        return { text: `~${fmtDur(walkMin(d))} walk`, from: fromTxt, long: false };
     }
 
     function openDaySheet() {

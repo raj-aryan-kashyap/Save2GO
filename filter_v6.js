@@ -110,7 +110,13 @@
 
     // ── Snackbar with optional Undo ─────────────────────────────────────────
     let _snackTimer = null;
-    function snack(msg, actionLabel, onAction, ms = 5000) {
+    // UX-B-26 (batch 15, 21 Dec 2026): optional opts.top places the snackbar under the header, so it doesn't cover
+    // an open map card (used by the Tasks "Show on map" jump).
+    // UX-C-18 (batch 18, 21 Dec 2026): snacks with an action last 8 s by default (was 5 s), and a new snack no
+    // longer wipes an earlier Undo: the older one moves up as #v6SnackPrev and keeps its own action and time
+    // (at most 2 visible). Before: a second snack replaced the first, so its Undo was lost.
+    function snack(msg, actionLabel, onAction, ms, opts) {
+        if (ms == null) ms = actionLabel ? 8000 : 5000;
         let el = $('v6Snack');
         if (!el) {
             el = document.createElement('div');
@@ -118,14 +124,32 @@
             el.innerHTML = '<span class="v6-snack-msg"></span><button class="v6-snack-btn"></button>';
             document.body.appendChild(el);
         }
+        const old = $('v6SnackPrev'); if (old) { clearTimeout(old._t); old.remove(); }
+        const left = (el._until || 0) - Date.now();
+        if (el.classList.contains('is-on') && el._act && left > 600 && el.querySelector('.v6-snack-msg').textContent !== msg) {
+            const prev = el.cloneNode(true), act = el._act;
+            prev.id = 'v6SnackPrev'; prev.classList.add('is-stacked'); prev.removeAttribute('role'); prev.removeAttribute('aria-live');
+            prev.querySelector('.v6-snack-btn').onclick = () => { clearTimeout(prev._t); prev.remove(); act(); };
+            prev._t = setTimeout(() => { prev.classList.remove('is-on'); setTimeout(() => prev.remove(), 250); }, left);
+            document.body.appendChild(prev);
+            requestAnimationFrame(() => {
+                const r = el.getBoundingClientRect();
+                if (prev.classList.contains('is-top') !== el.classList.contains('is-top')) return;
+                if (el.classList.contains('is-top')) prev.style.top = Math.round(r.bottom + 8) + 'px';
+                else prev.style.bottom = Math.round(window.innerHeight - r.top + 8) + 'px';
+            });
+        }
+        el.classList.toggle('is-top', !!(opts && opts.top));
         el.querySelector('.v6-snack-msg').textContent = msg;
         const b = el.querySelector('.v6-snack-btn');
         b.textContent = actionLabel || '';
         b.style.display = actionLabel ? '' : 'none';
-        b.onclick = () => { el.classList.remove('is-on'); if (onAction) onAction(); };
+        el._act = actionLabel && onAction ? onAction : null;
+        b.onclick = () => { el.classList.remove('is-on'); el._act = null; if (onAction) onAction(); };
         el.classList.add('is-on');
+        el._until = Date.now() + ms;
         clearTimeout(_snackTimer);
-        _snackTimer = setTimeout(() => el.classList.remove('is-on'), ms);
+        _snackTimer = setTimeout(() => { el.classList.remove('is-on'); el._act = null; }, ms);
     }
 
     window.v6Snack = snack;
@@ -144,6 +168,7 @@
     function chooseCity(city) {
         const prev = G.city();
         if (prev === city) return;
+        const sn = snapshot();   // UX-C-18 (batch 18): Undo restores city, categories and the day together
         const notes = [];
         const day = G.itin();
         if (day && city) {
@@ -162,18 +187,43 @@
         setCities(city ? [city] : []);
         refreshData();
         render();
-        if (notes.length) snack(notes.join(' · '));
+        // UX-C-18 (batch 18, 21 Dec 2026): Before: "Museum not in Spain" with no action. Now: + Undo (8 s).
+        if (notes.length) snack(notes.join(' · '), 'Undo', () => restoreWhere(sn));
+    }
+    // UX-C-18 (batch 18): undo only the city / categories / day part of a snapshot, so searches or
+    // switches changed since then are left alone.
+    function restoreWhere(sn) {
+        setCities(sn.cities); setCats(sn.cats);
+        try { activeItineraryFilter = sn.itin; } catch (_) {}
+        if (sn.itin) localStorage.setItem('compass_itinerary_filter', JSON.stringify(sn.itin)); else localStorage.removeItem('compass_itinerary_filter');
+        if (sn.paused) localStorage.setItem(LS_PAUSED, sn.paused); else localStorage.removeItem(LS_PAUSED);
+        refreshData(); render();
     }
 
+    // UX-C-21 (batch 17, 21 Dec 2026): one helper for "tapped something paused by the day filter", used by
+    // categories and (new) saved searches. Before: a paused saved search silently toggled on/off.
+    function pausedTap(what) {
+        snack(`${what} are paused while an itinerary day is on`, 'Turn day off', () => clearDay());
+    }
+    function pausedLine(id, sub) {
+        return `<div class="v6-fmsg is-info v6-fpaused"><i class="fa-solid fa-pause" aria-hidden="true"></i>` +
+               `<span class="v6-fmsg-text" id="${id}">Paused while ${esc(dayLabel(G.itin()))} is on. <span class="v6-fsubtle">${esc(sub)}</span></span>` +
+               `<button type="button" class="v6-fmsg-act" data-act="clearday">Turn day off</button></div>`;
+    }
     function toggleCat(cat) {
-        if (G.itin()) {
-            snack('Categories are paused while an itinerary day is on', 'Turn day off', () => clearDay());
-            return;
-        }
+        if (G.itin()) { pausedTap('Categories'); return; }
         if (has('_filterSheetSelectCategory')) _filterSheetSelectCategory(cat, document.createElement('button'));
         render();
     }
-    function clearCats() { setCats([]); refreshData(); render(); }
+    // UX-C-18 (batch 18, 21 Dec 2026): Before: "Clear" dropped the categories at once, no Undo. Now: snack + Undo.
+    function clearCats() {
+        const prev = G.cats(); if (!prev.length) return;
+        setCats([]); refreshData(); render();
+        snack(prev.length === 1 ? `${prev[0]} cleared` : `${prev.length} categories cleared`, 'Undo', () => {
+            const avail = new Set(catStats(G.city()).map(e => e[0]));
+            setCats([...new Set(G.cats().concat(prev.filter(c => avail.has(c))))]); refreshData(); render();
+        });
+    }
 
     function toggleStarred() {
         if (has('setPriorityFilterState')) setPriorityFilterState(!G.starred());
@@ -260,8 +310,9 @@
     function snapshot() {
         return { cities: (checkedCitiesStateArray || []).slice(), cats: G.cats(), itin: G.itin(),
                  active: [...G.active()], starred: !!showStarredOnly, itinStar: (() => { try { return !!itinShowStarredOnly; } catch (_) { return false; } })(),
-                 hideDone: G.hideDone(), paused: localStorage.getItem(LS_PAUSED) };
+                 hideDone: G.hideDone(), paused: localStorage.getItem(LS_PAUSED), itinQ: itinQ() };
     }
+    const itinQ = () => (has('v6ItinQuery') ? v6ItinQuery() : '');
     function restore(sn) {
         setCities(sn.cities); setCats(sn.cats);
         try { activeItineraryFilter = sn.itin; } catch (_) {}
@@ -272,6 +323,7 @@
         try { itinShowStarredOnly = sn.itinStar; localStorage.setItem('compass_itin_starred_only', JSON.stringify(sn.itinStar)); } catch (_) {}
         hideCompletedSpotsStateBool = sn.hideDone; localStorage.setItem('compass_hide_completed', JSON.stringify(sn.hideDone));
         if (has('syncPriorityFilterViewModeUI')) syncPriorityFilterViewModeUI();
+        if (sn.itinQ && has('v6ItinSearch')) v6ItinSearch(sn.itinQ);
         refreshData(); render();
     }
     function activeFilterCount() {
@@ -279,7 +331,7 @@
         if (G.city()) n++;
         if (G.tab() !== 'itinerary') {
             n += G.cats().length + (G.itin() ? 1 : 0) + G.active().size + (G.hideDone() ? 0 : 1);
-        }
+        } else if (itinQ()) n++;   // UX-C-27 (batch 18)
         if (G.starred()) n++;
         return n;
     }
@@ -289,6 +341,7 @@
         if (G.tab() === 'itinerary') {
             // Only what this tab shows: city + starred itineraries (map filters stay untouched)
             setCities([]);
+            if (itinQ()) v6ItinSearch('');   // UX-C-27 (batch 18): the trip search clears too (Undo brings it back)
             try { if (itinShowStarredOnly && has('setItinFilterState')) setItinFilterState(false); } catch (_) {}
             if (has('syncPriorityFilterViewModeUI')) syncPriorityFilterViewModeUI();
             refreshData(); render();
@@ -328,12 +381,73 @@
         const obj = { id, name: label, tags: [], matchedRowIds: ids, query: q, source: 'keyword',
                       createdAt: idx >= 0 ? list[idx].createdAt : Date.now(), updatedAt: Date.now() };
         if (idx >= 0) list[idx] = obj; else list.push(obj);
+        const prevOn = [...G.active()];
         G.active().add(id);
+        const off = replaceActive(id, prevOn);   // UX-C-17 (batch 18)
         _ssPersist(); renderCustomFilterButtons();
-        kwResult = { ok: `“${label}” · ${ids.length} ${ids.length === 1 ? 'spot' : 'spots'} · saved` };
+        lastKw = { ids, label };
+        const sc = kwScope(ids, label);
+        kwResult = sc.inScope === 0 ? { error: sc.text, fix: sc.fix } : { ok: sc.text };
+        lastKwScope = sc;
         refreshData(); render();
+        announceReplace(label, off, q);
         return ids.length;
     }
+    // UX-C-17 (batch 18, 21 Dec 2026): a new search replaces the one(s) that are on, instead of widening the
+    // results (OR). Before: "cafe" after "museum" showed museums + cafes, explained only by a hint inside the
+    // sheet. Now: only cafes; "Museum" stays in Saved searches, switched off, and the snack says so with a
+    // "Keep both" action that turns the earlier search(es) back on (the explicit "combine" mode). Searches
+    // that find nothing never change what is on (keyword returns early; AI zero puts them back).
+    function replaceActive(newId, prevOn) {
+        const off = prevOn.filter(id => id !== newId && G.filters().some(f => f.id === id));
+        off.forEach(id => G.active().delete(id));
+        return off;
+    }
+    function keepPrevious(off) {
+        off.forEach(id => { if (G.filters().some(f => f.id === id)) G.active().add(id); });
+        _ssPersist(); renderCustomFilterButtons(); refreshData(); render();
+    }
+    function announceReplace(name, off, newQuery) {
+        if (!off || !off.length) return;
+        const cut = s => { s = String(s || ''); return s.length > 28 ? s.slice(0, 27) + '…' : s; };
+        const fs = off.map(id => G.filters().find(f => f.id === id)).filter(Boolean);
+        // Two searches can share a short name ("Quiet Garden Near"): then name them by their words
+        const clash = fs.some(f => f.name === name);
+        if (clash && newQuery) name = cut(newQuery);
+        const names = fs.map(f => (clash && f.query) ? cut(f.query) : f.name).filter(Boolean);
+        if (!names.length) return;
+        snack(names.length === 1 ? `Showing “${name}” · “${names[0]}” turned off` : `Showing “${name}” · ${names.length} earlier searches turned off`,
+              names.length === 1 ? 'Keep both' : 'Keep all', () => keepPrevious(off));
+    }
+    // UX-C-29 (batch 17, 21 Dec 2026): count matches in the user's current scope (city + Starred + done
+    // hidden — the same scope the saved-search chips use). Before: "“Tapas” · 10 spots · saved" while
+    // City = Paris and all 10 were in Spain, so the map showed none. Now: "“Tapas” · 10 spots, none in
+    // Paris" + "Show all cities", or "2 of 10 spots in Paris". The saved search still keeps every match.
+    let lastKw = null, lastKwScope = null;
+    function kwScope(ids, label) {
+        const scope = scopeRowIds(), total = ids.length;
+        const inScope = ids.reduce((a, id) => a + (scope.has(String(id)) ? 1 : 0), 0);
+        const city = G.city(), word = n => `${n} ${n === 1 ? 'spot' : 'spots'}`;
+        const base = { total, inScope, fix: null };
+        if (inScope === total) return Object.assign(base, { text: `“${label}” · ${word(total)} · saved` });
+        if (inScope > 0) return Object.assign(base, { text: `“${label}” · ${inScope} of ${word(total)}${city ? ' in ' + city : ' shown'} · saved` });
+        // Nothing in scope: find the one change that brings matches back
+        const set = new Set(ids.map(String)), m = G.spots().filter(s => set.has(String(s.rowid)));
+        const inCity = s => !city || String(s.city || '').trim() === city;
+        let fix = null, why = 'none with your current filters';
+        if (city && m.some(s => passShow(s))) { fix = { key: 'city', label: 'Show all cities' }; why = `none in ${city}`; }
+        else if (G.tab() !== 'itinerary' && G.starred() && m.some(s => inCity(s) && !(G.hideDone() && isDone(s)))) { fix = { key: 'starred', label: 'Turn off Starred' }; why = 'none starred'; }
+        else if (G.hideDone() && m.some(s => inCity(s) && isDone(s))) { fix = { key: 'done', label: 'Show done spots' }; why = `${total === 1 ? 'it is' : 'all are'} done`; }
+        return Object.assign(base, { fix, text: `“${label}” · ${word(total)}, ${why}` });
+    }
+    function widenScope(key) {
+        if (key === 'city') chooseCity(null);
+        else if (key === 'starred') { if (G.starred()) toggleStarred(); }
+        else if (key === 'done') { if (G.hideDone()) toggleHideDone(); }
+        if (lastKw) { const sc = kwScope(lastKw.ids, lastKw.label); lastKwScope = sc; if (kwResult) kwResult = sc.inScope === 0 ? { error: sc.text, fix: sc.fix } : { ok: sc.text }; }
+        refreshData(); render();
+    }
+    window.v6WidenSearchScope = widenScope;
 
     // ── Search: AI ──────────────────────────────────────────────────────────
     let lastAiQuery = '';
@@ -342,21 +456,28 @@
         if (!q || busy || !has('submitSmartSearch')) return;
         lastAiQuery = q;
         const hidden = $('aiAssistFilterInput'); if (!hidden) return;
-        busy = true; lastCorrected = null; aiStatus = { state: 'spell' }; render();
+        busy = true; lastCorrected = null; aiStatus = { state: 'spell', query: q }; render();
         hidden.value = q;
+        const prevOn = [...G.active()];   // UX-C-17 (batch 18)
+        const chipBefore = G.chip();
         try { await submitSmartSearch(); } catch (e) { console.warn('[V6 filter] AI search', e); }
         busy = false;
         const cs = G.chip();
-        aiFilterId = cs ? cs.filterId : null;
+        aiFilterId = cs && cs !== chipBefore ? cs.filterId : null;
         const f = aiFilterId && G.filters().find(x => x.id === aiFilterId);
-        if (!f) { aiStatus = { state: 'error' }; render(); return; }
+        if (!f) { aiStatus = { state: 'error', query: q }; render(); return; }
         const corrected = (lastCorrected && lastCorrected.toLowerCase() !== q.toLowerCase()) ? lastCorrected : null;
-        if (cs.phase === 'p2') { applyDefaultTags(); aiStatus = { state: 'p2', name: f.name, corrected }; }
-        else aiStatus = { state: 'p1', name: f.name, corrected };
+        if (cs.phase === 'p2') { applyDefaultTags(); aiStatus = { state: 'p2', name: f.name, corrected, query: q }; }
+        else aiStatus = { state: 'p1', name: f.name, corrected, query: q };
         const inp = $('v6FInput'); if (inp) inp.value = '';
+        const off = replaceActive(f.id, prevOn);
+        lastReplace = { id: f.id, off };
+        _ssPersist(); renderCustomFilterButtons();
         checkAiZero();
         refreshData(); render();
+        if (aiStatus.state !== 'zero') announceReplace(f.name, off, f.query || q);
     }
+    let lastReplace = null;
     // Weak tags start off: low confidence always; very broad medium tags too
     function applyDefaultTags() {
         const cs = G.chip(); if (!cs || cs.phase === 'user' || cs.v6Defaulted) return;
@@ -390,13 +511,19 @@
         if (f) { f.matchedRowIds = cs.refinedRowIds; f.activeTags = [...cs.activeTags]; }
         _ssPersist(); renderCustomFilterButtons();
     }
-    function checkAiZero() {
+    // UX-C-15 (batch 18, register C-01): `afterP2` = AI has finished or failed, so an empty quick-match (p1)
+    // result is final too. Before: offline / AI-down searches with no quick matches stayed saved and switched
+    // on with 0 spots while the banner said "showing quick matches".
+    function checkAiZero(afterP2) {
         const cs = G.chip(); if (!cs) return;
         const f = G.filters().find(x => x.id === cs.filterId);
-        if (f && (!cs.refinedRowIds || cs.refinedRowIds.length === 0) && cs.phase !== 'p1') {
+        if (f && (!cs.refinedRowIds || cs.refinedRowIds.length === 0) && (cs.phase !== 'p1' || afterP2)) {
             // Nothing matched even after AI: don't leave an empty search switched on
+            const q = aiStatus && aiStatus.query;
             deleteSearch(f.id, true);
-            aiStatus = { state: 'zero' };
+            // UX-C-17 (batch 18): nothing was saved, so put back the searches this one had turned off
+            if (lastReplace && lastReplace.id === f.id) { keepPrevious(lastReplace.off); lastReplace = null; }
+            aiStatus = { state: 'zero', query: q || lastAiQuery };
         }
     }
     function toggleTag(name) {
@@ -420,11 +547,12 @@
         _ssChipState = cs;
         G.active().add(id);
         commitChip(cs);
-        aiFilterId = id; aiStatus = { state: 'refine', name: f.name };
+        aiFilterId = id; aiStatus = { state: 'refine', name: f.name, query: f.query || '' };   // UX-C-35: keep the words
         view = 'main'; refreshData(); render();
         const b = $('v6FBody'); if (b) b.scrollTop = 0;
     }
     function toggleSearch(id) {
+        if (G.itin()) { pausedTap('Saved searches'); return; }   // UX-C-21 (batch 17): explain, don't toggle
         if (has('activateCustomFilter')) activateCustomFilter(id);
         const cs = G.chip(); if (!cs) { aiStatus = null; }
         render();
@@ -447,12 +575,21 @@
         if (!n) { render(); return; }                 // blank → put the old name back
         f.name = n.slice(0, 40); _ssPersist(); renderCustomFilterButtons(); render();
     }
-    async function deleteAllSearches() {
-        if (!G.filters().length) return;
-        const ok = has('v6Confirm') ? await v6Confirm({ title: 'Delete all saved searches?', body: 'AI results stay cached, so searching the same words again is instant.', action: 'Delete all', danger: true }) : true;
-        if (!ok) return;
+    // UX-C-18 (batch 18, 21 Dec 2026): Before: a confirm dialog and no Undo. Saved searches live only on this
+    // phone (localStorage) and AI results stay cached, so this is reversible: now it applies at once with a
+    // 10 s Undo that puts every search back (and its on/off state), keeping any search made since.
+    function deleteAllSearches() {
+        const saved = G.filters().slice(); if (!saved.length) return;
+        const savedActive = [...G.active()], savedChip = G.chip(), savedStatus = aiStatus;
         if (has('clearAllCustomFilters')) clearAllCustomFilters();
         aiStatus = null; kwResult = null; view = 'main'; refreshData(); render();
+        snack(saved.length === 1 ? `Deleted “${saved[0].name}”` : `Deleted ${saved.length} saved searches`, 'Undo', () => {
+            const ids = new Set(saved.map(f => f.id));
+            try { _ssFilters = saved.concat(G.filters().filter(f => !ids.has(f.id))); } catch (_) { return; }
+            savedActive.forEach(id => G.active().add(id));
+            if (!G.chip() && savedChip) { try { _ssChipState = savedChip; } catch (_) {} aiStatus = savedStatus; }
+            _ssPersist(); renderCustomFilterButtons(); refreshData(); render();
+        }, 10000);
     }
 
     // Public entry for the header search bar
@@ -462,10 +599,16 @@
     window.v6FilterSearch = function (q, mode) {
         const text = String(q || '').trim();
         const letters = text.replace(/[^\p{L}\p{N}]+/gu, '');
+        // UX-C-27 (batch 18): never open "Filter itineraries" (no search field) while an AI run goes on behind it
+        if (G.tab() === 'itinerary' && has('v6ItinSearch')) {
+            if (letters.length < 2) return { status: 'short' };
+            const r = v6ItinSearch(text); return r.count ? { status: 'ok', count: r.count } : { status: 'notrips', info: r };
+        }
         if (mode === 'keyword') {
             if (letters.length < 2) return { status: 'short' };
             const n = keywordSearch(text, { fromHeader: true, quiet: true });
-            return n > 0 ? { status: 'ok', count: n } : { status: 'none' };
+            // UX-C-29 (batch 17): scope tells the header how many matches the user can actually see
+            return n > 0 ? { status: 'ok', count: n, scope: lastKwScope } : { status: 'none' };
         }
         if (busy) return { status: 'busy' };
         setMode('ai'); open(); const i = $('v6FInput'); if (i) i.value = text; aiSearch(text);
@@ -480,7 +623,10 @@
     const getMode = () => localStorage.getItem(LS_MODE) === 'keyword' ? 'keyword' : 'ai';
     function setMode(m) { localStorage.setItem(LS_MODE, m); kwResult = null; }
 
-    const chip = (o) => `<button class="v6-fchip${o.on ? ' is-on' : ''}${o.off ? ' is-dim' : ''}${o.cls ? ' ' + o.cls : ''}" ${o.attrs || ''} aria-pressed="${o.on ? 'true' : 'false'}">` +
+    // UX-C-21 (batch 17): o.paused → aria-disabled (not `disabled`, so a tap can still explain why) and
+    // aria-describedby pointing at the "Paused while Day N is on" line.
+    const chip = (o) => `<button class="v6-fchip${o.on ? ' is-on' : ''}${o.off ? ' is-dim' : ''}${o.cls ? ' ' + o.cls : ''}" ${o.attrs || ''} aria-pressed="${o.on ? 'true' : 'false'}"` +
+        (o.paused ? ` aria-disabled="true" aria-describedby="${o.paused}"` : '') + `>` +
         (o.icon ? `<i class="${o.icon}" aria-hidden="true"></i>` : '') + `<span>${esc(o.label)}</span>` +
         (o.count != null ? `<b>${o.count}</b>` : '') + `</button>`;
 
@@ -501,7 +647,9 @@
             </form>
             <div class="v6-fhint">${ai ? 'Describe the vibe. AI turns it into tags you can switch on or off.' : 'Words in names, notes, descriptions, cities and categories. Works offline.'}</div>`;
         if (!ai && kwResult) {
-            h += kwResult.error ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-circle-info"></i>${esc(kwResult.error)}</div>`
+            // UX-C-29 (batch 17): a scope miss carries its one-tap fix ("Show all cities")
+            h += kwResult.error ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span class="v6-fmsg-text">${esc(kwResult.error)}</span>` +
+                                  (kwResult.fix ? `<button type="button" class="v6-fmsg-act" data-act="widen" data-val="${esc(kwResult.fix.key)}">${esc(kwResult.fix.label)}</button>` : '') + `</div>`
                                 : `<div class="v6-fmsg is-ok"><i class="fa-solid fa-check"></i>${esc(kwResult.ok)}</div>`;
         }
         if (ai) h += renderAiResult();
@@ -513,6 +661,11 @@
         let h = '';
         if (aiStatus) {
             const s = aiStatus.state;
+            const qv = aiStatus.query ? `“${esc(aiStatus.query)}”` : 'that';
+            // UX-C-15 (batch 18, 21 Dec 2026): four jobs, four looks. Before: one dot (colour only) for busy, done,
+            // fallback and failure; "zero" and "error" had no action. Now: spinner = working, check = done,
+            // info = fallback (quick matches still usable) + "Retry AI", triangle = failed + "Try again",
+            // zero = "Keyword search" (same words, works offline) and says nothing was saved.
             const text = s === 'spell' ? 'Checking spelling and finding matches…'
                        : s === 'p1' ? 'Quick matches shown · AI is refining…'
                        : s === 'p2' ? `AI refined · saved as “${esc(aiStatus.name)}”`
@@ -521,16 +674,25 @@
                        : s === 'offline' ? 'You\'re offline · showing quick matches from your saved spots'
                        : s === 'cancelled' ? 'Stopped · showing quick matches'
                        : s === 'timeout' ? 'AI took too long · showing quick matches'
-                       : s === 'zero' ? 'No spots match that. Try fewer or different words.'
-                       : s === 'error' ? 'Search failed. Check your connection and try again.' : '';
-            const tone = (s === 'zero' || s === 'error' || s === 'local' || s === 'offline' || s === 'cancelled' || s === 'timeout') ? 'is-warn' : (s === 'spell' || s === 'p1') ? 'is-busy' : 'is-ok';
+                       : s === 'zero' ? `No spots match ${qv}, so nothing was saved. Try fewer words, or a keyword search.`
+                       : s === 'error' ? 'Couldn\'t reach AI search. Check your connection.' : '';
+            const job = (s === 'spell' || s === 'p1') ? 'busy' : s === 'error' ? 'error' : (s === 'p2' || s === 'refine') ? 'ok' : 'fallback';
+            const tone = { busy: 'is-busy', error: 'is-error', ok: 'is-ok', fallback: 'is-warn' }[job];
+            const icon = { busy: 'fa-circle-notch fa-spin', error: 'fa-triangle-exclamation', ok: 'fa-check', fallback: 'fa-circle-info' }[job];
             // UX-C-30: a way out while AI works, and a way back in when it didn't
             const canRetry = lastAiQuery && (s === 'local' || s === 'cancelled' || s === 'timeout' || s === 'error' || (s === 'offline' && navigator.onLine !== false));
-            const act = (s === 'spell' || s === 'p1')
+            const act = job === 'busy'
                 ? `<button type="button" class="v6-fmsg-act" data-act="cancelai">Cancel</button>`
-                : canRetry ? `<button type="button" class="v6-fmsg-act" data-act="retryai">Try AI again</button>` : '';
-            if (text) h += `<div class="v6-fmsg ${tone}" role="status" aria-live="polite"><span class="v6-fdot"></span><span class="v6-fmsg-text">${text}` +
+                : s === 'zero' && aiStatus.query ? `<button type="button" class="v6-fmsg-act" data-act="kwfallback">Keyword search</button>`
+                : canRetry ? `<button type="button" class="v6-fmsg-act" data-act="retryai">${s === 'error' ? 'Try again' : 'Retry AI'}</button>` : '';
+            if (text) h += `<div class="v6-fmsg ${tone}" role="status" aria-live="polite"><i class="fa-solid ${icon} v6-fmsg-ico" aria-hidden="true"></i><span class="v6-fmsg-text">${text}` +
                 (aiStatus.corrected ? `<br><span class="v6-fsubtle">Spelling corrected · searched for “${esc(aiStatus.corrected)}”</span>` : '') + `</span>${act}</div>`;
+            // UX-C-35 (batch 18, 21 Dec 2026): the user's own words stay on the result screen, one tap from editing.
+            // Before: both fields were emptied and only the model's name for the search was shown.
+            if (aiStatus.query && s !== 'zero' && s !== 'error' && s !== 'spell') {
+                h += `<div class="v6-fquery"><span class="v6-fquery-text">Results for “${esc(aiStatus.query)}”</span>` +
+                     `<button type="button" class="v6-flink v6-fquery-edit" data-act="editq" aria-label="Edit search: ${esc(aiStatus.query)}">Edit</button></div>`;
+            }
         }
         if (!cs || !Array.isArray(cs.allTags) || !cs.allTags.length) return h;
         const counts = tagCounts(cs, scopeRowIds());
@@ -555,14 +717,16 @@
         const list = G.filters(); if (!list.length) return '';
         const act = G.active();
         const scope = scopeRowIds();
-        const paused = G.itin() ? `<div class="v6-fmsg is-info"><i class="fa-solid fa-pause"></i>Paused while ${esc(dayLabel(G.itin()))} is on</div>` : '';
+        const paused = G.itin() ? pausedLine('v6FPausedSaved', 'They come back when you turn the day off.') : '';
         return `<div class="v6-gl"><span>Saved searches</span><button class="v6-flink" data-act="view" data-val="saved">Edit</button></div>` + paused + `
             <div class="v6-fchips${G.itin() ? ' is-paused' : ''}">` + list.map(f => {
                 // Count within the current city / show scope so it matches every other number in the sheet
                 const ids = (G.chip() && G.chip().filterId === f.id && G.chip().refinedRowIds) ? G.chip().refinedRowIds : (f.matchedRowIds || []);
                 const n = ids.reduce((a, id) => a + (scope.has(String(id)) ? 1 : 0), 0);
-                return chip({ label: f.name, count: n, on: act.has(f.id), icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', attrs: `data-act="search" data-val="${esc(f.id)}"` });
-            }).join('') + `</div>` + (act.size > 1 ? `<div class="v6-fhint">Showing spots that match any of the ${act.size} searches.</div>` : '');
+                return chip({ label: f.name, count: n, on: act.has(f.id), paused: G.itin() ? 'v6FPausedSaved' : '', icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', attrs: `data-act="search" data-val="${esc(f.id)}"` });
+            }).join('') + `</div>` + (G.itin() ? '' : act.size > 1 ? `<div class="v6-fhint">Showing spots that match any of ${act.size} searches.</div>`
+                // UX-C-17 (batch 18): say the new rule where the saved searches are
+                : list.length > 1 ? `<div class="v6-fhint">A new search replaces the one that's on. Tap more searches here to combine them.</div>` : '');
     }
 
     function renderCity() {
@@ -605,9 +769,9 @@
         const shown = showAllCats ? stats : main;
         let h = `<div class="v6-gl"><span>Categories${sel.length && !day ? ` · ${sel.length}` : ''}</span>` +
                 (sel.length && !day ? `<button class="v6-flink" data-act="clearcats">Clear</button>` : '') + `</div>`;
-        if (day) h += `<div class="v6-fmsg is-info"><i class="fa-solid fa-pause"></i>Paused while ${esc(dayLabel(day))} is on</div>`;
+        if (day) h += pausedLine('v6FPausedCats', 'Your categories come back when you turn the day off.');
         h += `<div class="v6-fchips${day ? ' is-paused' : ''}">` +
-             shown.map(([c, n]) => chip({ label: c, count: n, on: sel.includes(c) && !day, off: !n && !sel.includes(c), attrs: `data-act="cat" data-val="${esc(c)}"` })).join('') +
+             shown.map(([c, n]) => chip({ label: c, count: n, on: sel.includes(c) && !day, off: !n && !sel.includes(c), paused: day ? 'v6FPausedCats' : '', attrs: `data-act="cat" data-val="${esc(c)}"` })).join('') +
              (rest.length ? `<button class="v6-fchip v6-fmore" data-act="morecats">${showAllCats ? 'Fewer' : '+' + rest.length + ' more'}</button>` : '') +
              `</div>` + (sel.length > 1 && !day ? `<div class="v6-fhint">Showing spots in any of these categories.</div>` : '');
         return h;
@@ -674,7 +838,8 @@
         let h = '';
         if (view === 'days') h = renderDaysView();
         else if (view === 'saved') h = renderSavedView();
-        else h = (itinTab ? '' : renderSearch() + renderSaved()) + renderCity() + renderShow() + (itinTab ? '' : renderCats() + renderDayRow());
+        else h = (itinTab ? (itinQ() ? `<div class="v6-gl" style="margin-top:4px">Trip search</div><div class="v6-fmsg is-ok"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="v6-fmsg-text">Trips matching “${esc(itinQ())}”</span><button type="button" class="v6-fmsg-act" data-act="clearitinq">Clear search</button></div>` : '')
+                                 : renderSearch() + renderSaved()) + renderCity() + renderShow() + (itinTab ? '' : renderCats() + renderDayRow());
         const keepVal = ($('v6FInput') || {}).value || '';
         // UX-C-10 (batch 7): remember which control had focus (and the scroll) so a re-render
         // doesn't throw keyboard / Switch Control / VoiceOver focus back to the top of the page.
@@ -723,7 +888,8 @@
     }
     function itinCount() {
         const city = G.city(); let star = false; try { star = !!itinShowStarredOnly; } catch (_) {}
-        return G.itins().filter(i => (!city || i.city === city) && (!star || i.starred)).length;
+        // UX-C-27 (batch 18): the trip search from the header counts too
+        return G.itins().filter(i => (!city || i.city === city) && (!star || i.starred) && (!has('v6ItinQueryMatch') || v6ItinQueryMatch(i))).length;
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -784,10 +950,13 @@
             const cs = G.chip();
             if (f && cs && cs.filterId === filterId) {
                 const corrected = aiStatus && aiStatus.corrected;
+                const query = (aiStatus && aiStatus.query) || lastAiQuery;   // UX-C-35 (batch 18)
                 const outcome = window._ssP2Outcome;   // UX-C-30: say why AI didn't refine
-                if (f.source === 'ai') { applyDefaultTags(); aiStatus = { state: 'p2', name: f.name, corrected }; }
-                else aiStatus = { state: (outcome === 'offline' || outcome === 'cancelled' || outcome === 'timeout') ? outcome : 'local', name: f.name, corrected };
-                checkAiZero();
+                if (f.source === 'ai') { applyDefaultTags(); aiStatus = { state: 'p2', name: f.name, corrected, query }; }
+                else aiStatus = { state: (outcome === 'offline' || outcome === 'cancelled' || outcome === 'timeout') ? outcome : 'local', name: f.name, corrected, query };
+                checkAiZero(true);
+                // UX-C-35 (batch 18): AI found nothing → the words go back in the field for editing (not focused)
+                if (aiStatus && aiStatus.state === 'zero' && query) { const i = $('v6FInput'); if (i && !i.value) i.value = query; }
                 refreshData();
             }
             if (isOpen()) render();
@@ -812,9 +981,15 @@
         else if (a === 'clearcats') clearCats();
         else if (a === 'morecats') { showAllCats = !showAllCats; render(); }
         else if (a === 'clearq') { const i = $('v6FInput'); if (i) { i.value = ''; i.focus(); } }   // UX-C-22
-        else if (a === 'cancelai') { if (typeof window._ssCancelAI === 'function') window._ssCancelAI(); if (aiStatus && aiStatus.state === 'spell') { aiStatus = { state: 'cancelled', name: '' }; } render(); }
+        else if (a === 'cancelai') { if (typeof window._ssCancelAI === 'function') window._ssCancelAI(); if (aiStatus && aiStatus.state === 'spell') { aiStatus = { state: 'cancelled', name: '', query: aiStatus.query }; } render(); }
         else if (a === 'retryai') { if (lastAiQuery) { const i = $('v6FInput'); if (i) i.value = lastAiQuery; aiSearch(lastAiQuery); } }
+        else if (a === 'widen') widenScope(v);                                   // UX-C-29 (batch 17)
+        // UX-C-35 (batch 18): Edit puts the words back in the field, focused, cursor at the end. A new run replaces.
+        else if (a === 'editq') { const q = aiStatus && aiStatus.query; const i = $('v6FInput'); if (q && i) { i.value = q; i.focus(); try { i.setSelectionRange(q.length, q.length); } catch (_) {} i.scrollIntoView && i.scrollIntoView({ block: 'nearest' }); } }
+        // UX-C-15 (batch 18): 0 AI matches → same words as a keyword search (works offline)
+        else if (a === 'kwfallback') { const q = (aiStatus && aiStatus.query) || lastAiQuery; if (q) { setMode('keyword'); aiStatus = null; render(); const i = $('v6FInput'); if (keywordSearch(q)) { if (i) i.value = ''; showResultBanner(); } else refocusInput(q); } }
         else if (a === 'clearday') clearDay();
+        else if (a === 'clearitinq') { if (has('v6ItinSearch')) v6ItinSearch(''); render(); }   // UX-C-27 (batch 18)
         else if (a === 'view') { view = v; render(); const bd = $('v6FBody'); if (bd) bd.scrollTop = 0; }
         else if (a === 'day') chooseDay(b.dataset.itin, parseInt(b.dataset.day, 10));
         else if (a === 'refine') refineSearch(v);

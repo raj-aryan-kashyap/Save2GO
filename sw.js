@@ -10,7 +10,7 @@
 //  • Static assets from CDNs       → Cache-first (Leaflet, FA, Tailwind)
 // ================================================================
 
-const CACHE_VERSION  = 'save2go-v5-r52';
+const CACHE_VERSION  = 'save2go-v5-r62';
 const SHELL_CACHE    = CACHE_VERSION + '-shell';
 const CDN_CACHE      = CACHE_VERSION + '-cdn';
 
@@ -58,6 +58,12 @@ const NETWORK_ONLY_HOSTS = [
     '7timer.info',                        // 7Timer! ASTRO seeing/transparency calibration
     'latest.currency-api.pages.dev',      // FX rates — primary   (fawazahmed0, daily)
     'cdn.jsdelivr.net',                   // FX rates — CDN fallback (fawazahmed0, daily)
+    // UX-A-37 (batch 14, 21 Dec 2026): hosts the app calls that were missing here (they already went to the
+    // network through Rule 5, so behaviour is unchanged). Keep this list and Settings › Privacy and data
+    // (index.html #v6PrivacySheet) in step. Map tiles (Stadia, CARTO, Esri) also pass through Rule 5.
+    'routing.openstreetmap.de',           // FOSSGIS walking / car routes
+    'date.nager.at',                      // public holidays (country code + year)
+    'api.languagetool.org',               // spelling check for AI search text
 ];
 
 

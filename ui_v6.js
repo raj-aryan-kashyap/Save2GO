@@ -46,17 +46,34 @@
     // ════════════════════════════════════════════════════════════════════
     //  1. SEARCH BAR — short queries → keyword search, sentences → AI search
     // ════════════════════════════════════════════════════════════════════
+    const itinTab = () => read.tab() === 'itinerary';
     function isAiQuery(q) {
         const words = q.trim().split(/\s+/).filter(Boolean);
         return words.length >= 4 || /\?$/.test(q.trim());
     }
+    // UX-C-05 (batch 17, 21 Dec 2026): the mode is spoken. Before: #v6SearchMode was aria-hidden, so a
+    // screen-reader user never knew Enter would send the text to AI. Now: the label is the field's
+    // description, and #v6SearchModeLive announces the mode once it settles (400 ms idle) and only when
+    // it flips ("Ask AI. Press search to start" / "Search"), not on every keystroke.
+    let _modeLiveT = null, _modeSpoken = '';
     function updateSearchMode() {
         const q = $('v6SearchInput').value;
         const mode = $('v6SearchMode');
-        if (!q.trim()) { mode.innerHTML = ''; return; }
-        mode.innerHTML = isAiQuery(q)
-            ? '<i class="fa-solid fa-wand-magic-sparkles"></i>Ask AI'
-            : '<i class="fa-solid fa-arrow-turn-down fa-rotate-90"></i>Search';
+        const live = $('v6SearchModeLive');
+        // UX-C-27 (batch 18): on the Itinerary tab the header only searches trips (never AI)
+        const m = !q.trim() ? '' : (itinTab() ? 'kw' : isAiQuery(q) ? 'ai' : 'kw');
+        if (!m) mode.innerHTML = '';
+        else mode.innerHTML = m === 'ai'
+            ? '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Ask AI'
+            : '<i class="fa-solid fa-arrow-turn-down fa-rotate-90" aria-hidden="true"></i>Search';
+        if (!live) return;
+        clearTimeout(_modeLiveT);
+        if (!m) { _modeSpoken = ''; live.textContent = ''; return; }
+        _modeLiveT = setTimeout(() => {
+            if (m === _modeSpoken) return;
+            _modeSpoken = m;
+            live.textContent = m === 'ai' ? 'Ask AI. Press search to start.' : itinTab() ? 'Search trips.' : 'Search.';
+        }, 400);
     }
     // UX-C-01 (17 Dec 2026): the typed query is only cleared when the search worked.
     // 0 matches / too short / AI still busy keep the text, select it and say why inline.
@@ -70,6 +87,10 @@
         el.addEventListener('click', e => {
             const b = e.target.closest('[data-sm]'); if (!b) return;
             const input = $('v6SearchInput');
+            if (b.dataset.sm === 'widen' && has('v6WidenSearchScope')) {   // UX-C-29 (batch 17)
+                hideSearchMsg(); v6WidenSearchScope(b.dataset.fix); setTimeout(renderChips, 120); return;
+            }
+            if (b.dataset.sm === 'spots') { const q = input.value.trim() || b.dataset.q || ''; hideSearchMsg(); searchSpotsFrom(q); return; }   // UX-C-27 (batch 18)
             if (b.dataset.sm === 'ai' && has('v6FilterSearch')) {
                 const q = input.value.trim(); hideSearchMsg();
                 const r = v6FilterSearch(q, 'ai');
@@ -79,11 +100,20 @@
         return el;
     }
     function hideSearchMsg() { const el = $('v6SearchMsg'); if (el) el.classList.add('hidden'); const s = document.querySelector('.v6-search'); if (s) s.classList.remove('is-warn'); }
-    function showSearchMsg(status, q) {
+    function showSearchMsg(status, q, info) {
         const el = searchMsgEl();
         const qq = esc(q.length > 28 ? q.slice(0, 27) + '…' : q);
         let html = '';
-        if (status === 'none') html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>No spots match “${qq}”.</span><button type="button" data-sm="ai">Try AI search</button>`;
+        // UX-C-06 (batch 17, 21 Dec 2026): the 0-result escape to AI (added with UX-C-01) is only offered when
+        // AI can run. Offline it would fail, so the line says "Try fewer words" instead. AI is never run
+        // automatically: escalating sends the text to a third party, so it stays one deliberate tap.
+        if (status === 'none' && navigator.onLine === false) html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>No spots match “${qq}”. Try fewer words (AI search needs a connection).</span>`;
+        else if (status === 'none') html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>No spots match “${qq}”.</span><button type="button" data-sm="ai">Try AI search</button>`;
+        // UX-C-29 (batch 17): the search worked and was saved, but every match is outside the current scope.
+        else if (status === 'scope' && info) html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>${esc(info.text)}</span>` +
+            (info.fix ? `<button type="button" data-sm="widen" data-fix="${esc(info.fix.key)}">${esc(info.fix.label)}</button>` : '');
+        // UX-C-27 (batch 18): Itinerary-tab search found no trip (or there are none yet)
+        else if (status === 'notrips') html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>${info && info.total ? `No trips match “${qq}”.` : 'No trips yet to search.'}</span><button type="button" data-sm="spots">Search spots instead</button>`;
         else if (status === 'short') html = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>Type at least 2 letters.</span>`;
         else if (status === 'busy') html = `<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i><span>Still working on your last AI search. Try again in a moment.</span>`;
         html += `<button type="button" class="v6-search-msg-x" data-sm="x" aria-label="Dismiss"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
@@ -99,6 +129,19 @@
         const q = input.value.trim();
         if (!q) return;
         hideSearchMsg();
+        // UX-C-27 (batch 18, 21 Dec 2026): on the Itinerary tab, search trips here (no AI, nothing saved).
+        // Before: the query became a hidden spot search, or an AI run behind a sheet with no search field.
+        if (itinTab() && has('v6ItinSearch')) {
+            if (q.replace(/[^\p{L}\p{N}]+/gu, '').length < 2) { showSearchMsg('short', q); input.focus(); return; }
+            const r = v6ItinSearch(q);
+            if (!r.count) {
+                if (!r.total) v6ItinSearch('');   // nothing to filter: don't leave an empty-list query behind
+                showSearchMsg('notrips', q, r); input.focus(); try { input.select(); } catch (_) {}
+                return;
+            }
+            input.value = ''; updateSearchMode(); input.blur(); renderChips();
+            return;
+        }
         if (has('v6FilterSearch')) {
             // filter_v6.js: AI opens the filter sheet with tags; keyword applies directly
             // (and never saves a search with 0 results)
@@ -107,6 +150,14 @@
             if (st !== 'ok') {
                 showSearchMsg(st, q);
                 input.focus(); try { input.select(); } catch (_) {}
+                return;
+            }
+            // UX-C-29 (batch 17, 21 Dec 2026): matches exist but none in the current scope (e.g. City = Paris,
+            // all matches in Spain). Before: the field cleared, nothing was said and the map showed 0.
+            // Now: "10 spots, none in Paris" with a one-tap "Show all cities".
+            if (r && r.scope && r.scope.inScope === 0) {
+                input.value = ''; updateSearchMode(); input.blur(); setTimeout(renderChips, 120);
+                showSearchMsg('scope', q, r.scope);
                 return;
             }
         } else if (isAiQuery(q)) {
@@ -126,6 +177,17 @@
         input.blur();
         setTimeout(renderChips, 120);
     }
+    // UX-C-27 (batch 18): "Search spots instead" moves to Saved Spots first, then runs the same words there,
+    // so the result (chip, count, or AI sheet) is on the tab it applies to.
+    function searchSpotsFrom(q) {
+        if (has('v6ItinQuery') && v6ItinQuery() && has('v6ItinSearch')) v6ItinSearch('');   // the trip search was a miss; don't leave it on
+        if (has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('list');
+        const input = $('v6SearchInput'); if (!input) return;
+        input.value = q || ''; updateSearchMode();
+        if (q) setTimeout(submitSearch, 60); else input.focus();
+    }
+    window.v6SearchSpotsFrom = searchSpotsFrom;
+    window.v6RenderChips = () => renderChips();
 
     // ════════════════════════════════════════════════════════════════════
     //  2. AVATAR + ACCOUNT HUB
@@ -133,7 +195,9 @@
     function initials(name) {
         const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
         if (!parts.length) return '?';
-        return (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
+        // UX-A-11 (batch 13, 21 Dec 2026): Array.from keeps emoji / surrogate pairs whole (was parts[0][0])
+        const ch = w => Array.from(w)[0] || '';
+        return (ch(parts[0]) + (parts[1] ? ch(parts[1]) : '')).toUpperCase();
     }
     // UX-A-04 (17 Dec 2026): connection state comes from the browser, is spelled out in words,
     // and has a shape cue. Before: a green/amber dot copied from a hidden legacy indicator that
@@ -147,27 +211,65 @@
         const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         return d.toDateString() === now.toDateString() ? hm : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + hm;
     }
+    // UX-A-28 (batch 14, 21 Dec 2026): queued trip changes are visible outside the Itinerary tab and say whose
+    // they are. Before: the count was only painted into #v6TripsSync on the trips list. Now: hub sync row,
+    // Settings sync row, avatar name, offline strip, switch-profile and remove-data dialogs (aap.js).
+    function pendingInfo() {
+        let list = []; try { list = has('_s2gPendingByProfile') ? _s2gPendingByProfile() : []; } catch (_) {}
+        const mine = list.filter(x => x.mine).reduce((a, x) => a + x.n, 0);
+        return { mine, others: list.filter(x => !x.mine) };
+    }
+    const changesWord = n => `${n} trip ${n === 1 ? 'change' : 'changes'}`;
+    function settingsSyncText() {
+        const pm = pendingInfo().mine;
+        if (_syncing) return 'Syncing…';
+        return pm ? `Get the latest spots · ${changesWord(pm)} ${isOffline() ? 'will sync when online' : 'waiting'}` : 'Get the latest spots from the sheet';
+    }
     function syncStateText(syncing) {
         const last = lastSyncText();
-        if (isOffline()) return last ? `Offline · last synced ${last}` : 'Offline · not synced yet';
-        if (syncing) return 'Checking for changes…';
-        return last ? `Up to date · ${last}` : 'Not synced yet';
+        const p = pendingInfo();
+        const oth = p.others.length ? ' · ' + p.others.map(o => `${o.n} waiting for ${o.name}`).join(', ') : '';
+        if (isOffline()) return (p.mine ? `Offline · ${changesWord(p.mine)} will sync when online` : (last ? `Offline · last synced ${last}` : 'Offline · not synced yet')) + oth;
+        if (syncing) return (p.mine ? `Sending ${changesWord(p.mine)}…` : 'Checking for changes…');
+        return (last ? `Up to date · ${last}` : 'Not synced yet') + (p.mine ? ` · ${changesWord(p.mine)} waiting` : '') + oth;
     }
+    // UX-B-31 (batch 16, 21 Dec 2026): the strip also covers the map itself. Before: offline it only spoke about
+    // spots and trips, and on captive / failing Wi-Fi (online, but tiles not loading) the map went grey in silence.
+    // Now: offline adds "Map tiles may be missing."; a burst of tile failures while online (map.js, 6 in 5 s)
+    // shows "Map tiles aren't loading…"; a × hides it until the state changes; the route HUD moves below it.
+    let _offDismissed = null;
+    function offlineMode() { return isOffline() ? 'offline' : (window.s2gTilesFailing ? 'tiles' : null); }
     function offlineStrip(show) {
         let el = $('v6OfflineStrip');
         if (!el) {
             el = document.createElement('div'); el.id = 'v6OfflineStrip'; el.className = 'v6-offline-strip hidden';
             el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
-            el.innerHTML = '<i class="fa-solid fa-cloud" aria-hidden="true"></i><span>Offline. Showing the spots and trips saved on this phone.</span>';
+            el.innerHTML = '<i class="fa-solid fa-cloud" aria-hidden="true"></i><span>Offline. Showing the spots and trips saved on this phone.</span>' +
+                '<button type="button" class="v6-offline-x" aria-label="Hide this message"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
             document.body.appendChild(el);
+            el.querySelector('.v6-offline-x').addEventListener('click', () => { _offDismissed = offlineMode(); offlineStrip(false); });
         }
+        const mode = offlineMode();
+        if (show && !mode) show = false;
+        if (mode !== _offDismissed) _offDismissed = null;   // state changed (incl. back to normal) → show again next time
+        if (show && mode === _offDismissed) show = false;
+        // UX-A-28 (batch 14): the strip also says how many of your trip changes are waiting
+        const pm = pendingInfo().mine;
+        const txt = mode === 'tiles'
+            ? 'Map tiles aren\u2019t loading. Your saved spots still work.'
+            : 'Offline. Showing the spots and trips saved on this phone. Map tiles may be missing.' + (pm ? ` ${changesWord(pm)} will sync when online.` : '');
+        const sp = el.querySelector('span'); if (sp && sp.textContent !== txt) sp.textContent = txt;
         if (show) {
             const row = document.querySelector('.v6-row1'); const r = row ? row.getBoundingClientRect() : { bottom: 56 };
             const chips = $('v6ChipRow'); const rc = chips ? chips.getBoundingClientRect() : r;
             el.style.top = Math.round(Math.max(r.bottom, rc.bottom) + 6) + 'px';
         }
         el.classList.toggle('hidden', !show);
+        document.body.classList.toggle('v6-offstrip-on', !!show);
+        if (show) requestAnimationFrame(() => document.body.style.setProperty('--v6-offstrip-bottom', Math.round(el.getBoundingClientRect().bottom + 8) + 'px'));
+        if (typeof refreshInfoPill === 'function') try { refreshInfoPill(); } catch (_) {}
     }
+    window.addEventListener('s2g-tiles', () => offlineStrip(!!offlineMode()));
     function refreshAvatar() {
         const name = read.user();
         $('v6AvatarInitials').textContent = initials(name);
@@ -185,26 +287,85 @@
         $('v6HubSyncText').textContent = syncStateText(busy);
         $('v6HubSyncIco').classList.toggle('v6-spin', busy);
 
-        const gps = ($('gpsBadgeText') || {}).textContent || '';
-        const g = gps.trim().toLowerCase().replace(/\bgps\b/g, 'GPS');
-        let live = false; try { live = !!gpsStatusCachedBool; } catch (_) {}
-        const gTxt = g ? g.charAt(0).toUpperCase() + g.slice(1) : '—';
-        $('v6HubGpsText').textContent = live ? gTxt + ' · Show me on the map' : gTxt + ' · Tap to turn on';
+        // UX-A-27 (batch 14, 21 Dec 2026): the hub and Settings rows name the real location state.
+        // Before: the HUD label + "· Tap to turn on" for every non-live case ("GPS off · Tap to turn on"
+        // whether blocked, never asked or no signal), and a bare "—" while unknown.
+        const lt = locText();
+        $('v6HubGpsText').textContent = lt;
+        const sg = $('v6SetGpsText'); if (sg) sg.textContent = lt;
+        const gr = document.querySelector('#v6Hub .v6-hub-row[data-act="gps"]');
+        if (gr) gr.setAttribute('aria-label', `Location, ${spoken(lt)}`);
+        const ofs = $('v6OfflineStrip'); if (isOffline() && ofs && !ofs.classList.contains('hidden')) offlineStrip(true);   // keeps its waiting-changes count fresh
+        const sst = $('v6SetSyncText'); if (sst) sst.textContent = settingsSyncText();
 
         const tb = $('tasksHudBadge');
         const n = tb && !tb.classList.contains('hidden') ? parseInt(tb.textContent, 10) || 0 : 0;
-        $('v6AvatarBtn').setAttribute('aria-label', `Account: ${name || 'profile'}. ${isOffline() ? 'Offline' : 'Online'}.${n ? ` ${n} ${n === 1 ? 'task' : 'tasks'}.` : ''} Sync, tasks and settings`);
+        // UX-A-11 (batch 13, 21 Dec 2026): one cap ("9+") in both places, and the count is in words in the
+        // avatar's name ("Account, Maya. Online. 5 open tasks." + collapsed/expanded from aria-expanded).
+        // Before: avatar capped at 9+, hub at 99+, and the hub count was a bare number.
+        const cap = n > 9 ? '9+' : String(n);
+        const tasksWords = n ? `${n} open ${n === 1 ? 'task' : 'tasks'}` : 'no open tasks';
+        const pm = pendingInfo().mine;   // UX-A-28 (batch 14): "2 trip changes waiting to sync."
+        $('v6AvatarBtn').setAttribute('aria-label', `Account, ${name || 'no profile'}. ${isOffline() ? 'Offline' : 'Online'}. ${n ? tasksWords + '.' : ''}${pm ? ' ' + changesWord(pm) + ' waiting to sync.' : ''}`.replace(/\s+/g, ' ').trim());
         const badge = $('v6AvatarBadge');
-        badge.textContent = n > 9 ? '9+' : String(n);
+        badge.textContent = cap;
         badge.classList.toggle('hidden', n === 0);
         const hc = $('v6HubTasksCount');
-        hc.textContent = n > 99 ? '99+' : String(n);
+        hc.textContent = cap;
         hc.classList.toggle('hidden', n === 0);
+        const tr = document.querySelector('#v6Hub .v6-hub-row[data-act="tasks"]');
+        if (tr) tr.setAttribute('aria-label', `Tasks, ${tasksWords}`);
+        const pr = document.querySelector('#v6Hub .v6-hub-profile');
+        if (pr) pr.setAttribute('aria-label', `${name || 'Profile'}, view profile`);
     }
-    function openHub()  { refreshAvatar(); $('v6Hub').classList.remove('hidden'); $('v6HubBackdrop').classList.remove('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'true'); if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen(); }
-    function closeHub() { $('v6Hub').classList.add('hidden'); $('v6HubBackdrop').classList.add('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'false'); }   // A-31: avatar exposes its state
+    // UX-A-27 (batch 14): words for each location state (map.js s2gLocationState)
+    function locState() { try { return has('s2gLocationState') ? s2gLocationState() : null; } catch (_) { return null; } }
+    function locText() {
+        const LT = {
+            on: 'On · Show me on the map', searching: 'Searching…', blocked: 'Blocked · Tap for steps',
+            unavailable: 'Can’t get a position · Check location services are on', nosignal: 'No GPS signal · Tap to try again',
+            not_asked: 'Not turned on · Tap to allow', off: 'Off · Tap to turn on', unsupported: 'Not available in this browser',
+        };
+        return LT[locState()] || 'Off · Tap to turn on';
+    }
+    function locationAction(from) {
+        const st = locState();
+        if (st === 'searching') return;                                  // a request is already running: no toast, nothing new
+        if (st === 'blocked') {                                          // steps straight away, no "Turning on…" toast
+            if (from === 'settings' && has('toggleSettingsMenu')) toggleSettingsMenu(false);
+            if (has('_showGpsErrorModal')) _showGpsErrorModal('permission_denied');
+            return;
+        }
+        if (st === 'unsupported') { toast('This browser can’t share your location.', 4000, 'warn'); return; }
+        if (st === 'on') {
+            if (from === 'settings' && has('toggleSettingsMenu')) toggleSettingsMenu(false);
+            if (read.tab() !== 'map' && has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('map');
+            setTimeout(() => { if (has('triggerRecenterToGpsHardwareAction')) triggerRecenterToGpsHardwareAction(); }, 120);
+            return;
+        }
+        if (has('handleGpsBadgeClickAction')) {
+            handleGpsBadgeClickAction({ stopPropagation() {}, preventDefault() {} });
+            // only say "Turning on…" when a request really started (the browser may answer "denied" at once)
+            if (locState() === 'searching') toast('Turning on location…');
+            refreshAvatar();
+        }
+    }
+    window.v6LocationAction = locationAction;
+
+    // UX-A-11 (batch 13): focus goes to the first row on open and back to the avatar on close
+    // (back_v6.js also returns focus; doing it here covers the backdrop tap and row taps too).
+    function openHub()  {
+        refreshAvatar(); $('v6Hub').classList.remove('hidden'); $('v6HubBackdrop').classList.remove('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'true'); if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen();
+        const first = document.querySelector('#v6Hub .v6-hub-row'); if (first) try { first.focus({ preventScroll: true }); } catch (_) {}
+    }
+    function closeHub(keepFocus) {
+        const wasOpen = !$('v6Hub').classList.contains('hidden');
+        const inHub = $('v6Hub').contains(document.activeElement);
+        $('v6Hub').classList.add('hidden'); $('v6HubBackdrop').classList.add('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'false');   // A-31: avatar exposes its state
+        if (wasOpen && keepFocus !== false && (inHub || document.activeElement === document.body)) try { $('v6AvatarBtn').focus({ preventScroll: true }); } catch (_) {}
+    }
     function hubAction(act) {
-        closeHub();
+        closeHub(false);   // the sheet that opens next takes focus (back_v6.js returns it to the avatar later)
         // aap.js has a document-level "click outside closes drawer" listener.
         // Opening a drawer synchronously inside this click would let that
         // listener close it again in the same event — so open on the next tick.
@@ -212,59 +373,227 @@
     }
     function runHubAction(act) {
         if (act === 'profile'  && has('toggleProfileDrawer'))   toggleProfileDrawer(true);
-        if (act === 'sync') runSync();
+        if (act === 'sync') runSync({ source: 'manual' });
         if (act === 'tasks'    && has('toggleTasksDrawer'))     toggleTasksDrawer(true);
         if (act === 'settings' && has('toggleSettingsMenu'))    toggleSettingsMenu(true);
-        if (act === 'gps') {
-            let live = false; try { live = !!gpsStatusCachedBool; } catch (_) {}
-            if (live) {
-                // GPS already on → take the user to their position on the map
-                if (read.tab() !== 'map' && has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('map');
-                setTimeout(() => { if (has('triggerRecenterToGpsHardwareAction')) triggerRecenterToGpsHardwareAction(); }, 120);
-            } else if (has('handleGpsBadgeClickAction')) {
-                // GPS off/denied → ask again (shows the existing help modal if blocked)
-                handleGpsBadgeClickAction({ stopPropagation() {}, preventDefault() {} });
-                toast('Turning on location…');
-            }
-        }
+        if (act === 'gps') locationAction('hub');   // UX-A-27 (batch 14): the state decides: recentre, ask, or steps
     }
 
     // ── Sync with visible progress + result ─────────────────────────────────
-    let _syncing = false;
-    async function runSync() {
+    // UX-A-05 (batch 14, 21 Dec 2026): one runSync({ source }) for every entry point.
+    //   manual (hub / Settings "Sync now"): sticky "Syncing…" toast, ring, result toast
+    //   pull (pull-to-refresh on Saved Spots): ring, result toast; a second pull within 5 s is ignored
+    //   boot / add (after sign-in, after adding a spot): ring only; a toast only if something failed
+    // Queued trip changes are sent first, so a refresh can't overwrite them. Offline answers at once.
+    // Results: "Up to date · 214 spots" / "3 new spots · 217 in total"; a reply that is not a spot list is
+    // a failure ("Couldn't load your spots…"), never "Synced"; spots OK but trips failed is its own message.
+    // Before: only "Sync now" showed anything, and it said "Synced · N spots" even for an error reply.
+    let _syncing = false, _lastPull = 0;
+    const spotsWord = n => `${n} ${n === 1 ? 'spot' : 'spots'}`;
+    function itinSyncStatus() { try { return has('_itinSyncKey') ? (JSON.parse(localStorage.getItem(_itinSyncKey()) || '{}').status || '') : ''; } catch (_) { return ''; } }
+    async function runSync(opts) {
+        const source = (opts && opts.source) || 'manual';
+        const ambient = source === 'boot' || source === 'add';
+        const retry = { label: 'Retry', fn: () => runSync({ source: 'manual' }) };
+        if (source === 'pull') { if (Date.now() - _lastPull < 5000) return; _lastPull = Date.now(); }
         if (_syncing || !has('syncData')) return;
+        if (isOffline()) {
+            if (!ambient) {
+                const pm = pendingInfo().mine;
+                toast(`You’re offline. Showing the spots saved on this phone.${pm ? ` ${changesWord(pm)} will sync when online.` : ''}`, 6000, 'warn');
+            }
+            return;
+        }
         _syncing = true;
         document.body.classList.add('v6-syncing');
-        toast('Syncing your spots…', 0);
+        try { window.s2gLastSync = { source, at: Date.now(), state: 'busy' }; } catch (_) {}
+        refreshAvatar();
+        if (source === 'manual') toast('Syncing your spots…', 0);
         const t0 = Date.now();
-        try { await syncData(true); } catch (_) {}
-        const wait = Math.max(0, 600 - (Date.now() - t0)); // avoid a flash for instant syncs
+        const sentBefore = pendingInfo().mine;
+        if (sentBefore && has('v6FlushItinSync')) { try { await v6FlushItinSync(); } catch (_) {} }
+        let res = null;
+        try { res = await syncData(true); } catch (_) { res = null; }
+        const minMs = source === 'manual' || source === 'pull' ? 600 : 0;   // a fast success must not look like nothing happened
+        const wait = Math.max(0, minMs - (Date.now() - t0));
         setTimeout(() => {
-            _syncing = false;
-            document.body.classList.remove('v6-syncing');
-            const offline = /offline/i.test((($('syncText') || {}).textContent) || '') || !navigator.onLine;
-            const n = read.spots().length;
-            toast(offline ? "Couldn't sync. You're offline, showing saved data."
-                          : `Synced · ${n} ${n === 1 ? 'spot' : 'spots'}`, 2600, offline ? 'warn' : 'ok');
-            refreshAll();
+            // UX-A-15 (batch 13, 21 Dec 2026): the sticky "Syncing…" toast is always replaced, even if
+            // something below throws. Failure says what happened, stays 6 s+, and offers Retry.
+            try {
+                _syncing = false;
+                document.body.classList.remove('v6-syncing');
+                const left = pendingInfo().mine;
+                let state = 'ok';
+                if (!res || !res.ok) {
+                    state = 'failed';
+                    const offline = (res && res.offline) || !navigator.onLine;
+                    toast(offline ? "Couldn't reach the server. Showing saved spots." : "Couldn't load your spots from the server. Showing saved spots.", 0, 'warn', retry);
+                } else if (left || itinSyncStatus() === 'error') {
+                    state = 'partial';
+                    toast(left ? `Spots updated. Couldn't send ${changesWord(left)}. Try again.` : "Spots updated. Trips couldn't sync. Try again.", 0, 'warn', retry);
+                } else if (!ambient) {
+                    const diff = res.count - res.prevCount;
+                    const sent = sentBefore ? ` · ${changesWord(sentBefore)} sent` : '';
+                    toast(diff > 0 ? `${diff} new ${diff === 1 ? 'spot' : 'spots'} · ${res.count} in total${sent}` : `Up to date · ${spotsWord(res.count)}${sent}`, 2600, 'ok');
+                } else if (document.getElementById('v6Toast') && /Couldn't (reach|load)/.test((document.querySelector('#v6Toast .v6-toast-msg') || {}).textContent || '')) {
+                    hideToast();   // an earlier failure toast is no longer true
+                }
+                try { window.s2gLastSync = { source, at: Date.now(), state, count: res ? res.count : 0 }; } catch (_) {}
+                refreshAll();
+            } catch (e) {
+                _syncing = false; document.body.classList.remove('v6-syncing');
+                toast("Couldn't finish syncing. Try again.", 0, 'warn', retry);
+                if (typeof window.s2gReportError === 'function') window.s2gReportError(e, 'sync');
+            }
         }, wait);
+        return res;   // UX-E-05 (batch 21): callers (add spot, AI Assist) wait for the refresh before showing the new row
     }
+    window.s2gRunSync = runSync;
 
     // ── Toast ───────────────────────────────────────────────────────────────
-    let _toastTimer = null;
-    function toast(msg, ms = 2400, tone = '') {
+    // UX-A-15 (batch 13, 21 Dec 2026): tone, persistence, position and announcements.
+    // Before: one lazily created #v6Toast at a fixed top:116px (over the chip row's neighbours),
+    // 2.4 s for everything including 55-character failures, tone shown only by a 1 px border colour,
+    // text swapped in the same task the region was created (often not announced) and identical
+    // repeats never re-announced; pointer-events:none so no action was possible.
+    // Now: tone icon (check / triangle / cross) plus colour; duration by type —
+    //   ok / info  max(ms ?? 2400, 60 ms × characters)
+    //   warn       max(ms, 6000, 60 ms × characters), or sticky when ms = 0 (with ✕ and an optional action)
+    //   error      sticky until dismissed unless ms is given (floored at 60 ms × characters)
+    // the timer pauses while the toast is touched, hovered or focused; two live regions exist from
+    // boot (polite status, assertive alert) and are cleared for a frame so the same text is read
+    // again; the toast sits 8 px under the header / chip row / offline strip instead of a literal.
+    // toast(msg, ms, tone, { label, fn }) — 4th argument is optional (a 44 px action button).
+    let _toastTimer = null, _toastLeft = 0, _toastStart = 0, _toastPaused = false;
+    const TOAST_ICON = { ok: 'fa-circle-check', warn: 'fa-triangle-exclamation', error: 'fa-circle-xmark' };
+    function liveRegions() {
+        if (!$('v6ToastLive')) {
+            const a = document.createElement('div'); a.id = 'v6ToastLive'; a.className = 'sr-only';
+            a.setAttribute('role', 'status'); a.setAttribute('aria-live', 'polite'); a.setAttribute('aria-atomic', 'true');
+            const b = document.createElement('div'); b.id = 'v6ToastAlert'; b.className = 'sr-only';
+            b.setAttribute('role', 'alert'); b.setAttribute('aria-atomic', 'true');
+            document.body.appendChild(a); document.body.appendChild(b);
+        }
+        return [$('v6ToastLive'), $('v6ToastAlert')];
+    }
+    function toastEl() {
         let el = $('v6Toast');
         if (!el) {
             el = document.createElement('div');
-            el.id = 'v6Toast'; el.className = 'v6-toast'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+            el.id = 'v6Toast'; el.className = 'v6-toast';
+            el.innerHTML = '<i class="v6-toast-ico fa-solid" aria-hidden="true"></i><span class="v6-toast-msg"></span>' +
+                           '<button type="button" class="v6-toast-act" hidden></button>' +
+                           '<button type="button" class="v6-toast-x" aria-label="Dismiss" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
             document.body.appendChild(el);
+            const pause = () => { if (!_toastTimer || _toastPaused) return; _toastPaused = true; clearTimeout(_toastTimer); _toastLeft -= Date.now() - _toastStart; };
+            const resume = () => { if (!_toastPaused) return; _toastPaused = false; armToast(Math.max(1500, _toastLeft)); };
+            el.addEventListener('pointerenter', pause); el.addEventListener('pointerleave', resume);
+            el.addEventListener('focusin', pause); el.addEventListener('focusout', resume);
+            el.querySelector('.v6-toast-x').addEventListener('click', hideToast);
+            el.querySelector('.v6-toast-act').addEventListener('click', () => { const f = el._act; hideToast(); if (typeof f === 'function') f(); });
         }
-        el.textContent = msg;
-        el.dataset.tone = tone;
-        el.classList.add('is-on');
-        clearTimeout(_toastTimer);
-        if (ms) _toastTimer = setTimeout(() => el.classList.remove('is-on'), ms);
+        return el;
     }
+    function hideToast() { clearTimeout(_toastTimer); _toastTimer = null; _toastPaused = false; const el = $('v6Toast'); if (el) el.classList.remove('is-on'); }
+    function armToast(ms) { clearTimeout(_toastTimer); _toastLeft = ms; _toastStart = Date.now(); _toastTimer = setTimeout(hideToast, ms); }
+    function placeToast(el) {
+        let top = 56;
+        ['.v6-row1', '#v6ChipRow', '#v6OfflineStrip'].forEach(sel => {
+            const n = document.querySelector(sel);
+            if (!n || n.classList.contains('hidden') || n.offsetParent === null) return;
+            const r = n.getBoundingClientRect(); if (r.height && r.bottom > top && r.bottom < window.innerHeight / 2) top = r.bottom;
+        });
+        el.style.top = Math.round(top + 8) + 'px';
+    }
+    function toast(msg, ms, tone = '', action) {
+        msg = String(msg == null ? '' : msg);
+        const el = toastEl();
+        const [live, alert] = liveRegions();
+        const len = msg.length, read60 = 60 * len;
+        const sticky = (tone === 'error' && ms == null) || ms === 0;
+        let dur = 0;
+        if (!sticky) dur = tone === 'warn' ? Math.max(ms || 0, 6000, read60)
+                         : tone === 'error' ? Math.max(ms, read60)
+                         : Math.max(ms == null ? 2400 : ms, read60);
+        // a sticky progress note ("Syncing…", ms = 0 with no tone) has no ✕; warn/error always can be dismissed
+        const closable = tone === 'warn' || tone === 'error';
+        el.dataset.tone = tone || '';
+        const ico = el.querySelector('.v6-toast-ico');
+        ico.className = 'v6-toast-ico fa-solid ' + (TOAST_ICON[tone] || '');
+        ico.hidden = !TOAST_ICON[tone];
+        el.querySelector('.v6-toast-msg').textContent = msg;
+        const act = el.querySelector('.v6-toast-act');
+        act.hidden = !(action && action.label); act.textContent = action && action.label || ''; el._act = action && action.fn;
+        el.querySelector('.v6-toast-x').hidden = !closable;
+        el.classList.toggle('is-interactive', closable || !act.hidden);
+        placeToast(el);
+        el.classList.add('is-on');
+        clearTimeout(_toastTimer); _toastTimer = null; _toastPaused = false;
+        if (dur) armToast(dur);
+        // announce: clear both regions, then set the right one on the next frame (repeats are read again)
+        const region = (tone === 'error' || (tone === 'warn' && sticky)) ? alert : live;
+        live.textContent = ''; alert.textContent = '';
+        const spokenTone = tone === 'error' ? 'Error: ' : tone === 'warn' ? 'Warning: ' : '';
+        setTimeout(() => { region.textContent = spokenTone + msg; }, 60);
+    }
+    // UX-A-35 (batch 13, 21 Dec 2026): the global error handler (index.html <head>) calls this.
+    // At most one toast a minute, so ten identical errors in a row give one toast.
+    let _lastErrToast = 0;
+    window.s2gOnAppError = function () {
+        const now = Date.now();
+        if (now - _lastErrToast < 60000) return;
+        _lastErrToast = now;
+        toast('Something went wrong. Reload if the app stops responding.', 10000, 'error', { label: 'Reload', fn: () => location.reload() });
+    };
+
+    // UX-A-35 (batch 13, 21 Dec 2026): Settings › "Copy support info".
+    // Builds a plain-text block (app version + build, device id tail, connection, sync state,
+    // pending trip changes, spot count, launch times, the last errors) and copies it. No spot names,
+    // trip names or coordinates. Nothing is sent from the app: the person pastes it wherever they
+    // report the problem.
+    async function supportInfo() {
+        const g = n => { try { return window.eval(n); } catch (_) { return undefined; } };
+        let build = 'not installed';
+        try { const k = window.caches ? await caches.keys() : []; const m = k.map(x => (x.match(/^(save2go-[\w-]+?)-(shell|cdn)$/) || [])[1]).filter(Boolean)[0]; if (m) build = m; } catch (_) {}
+        const dev = String(g('deviceId') || '');
+        let pend = null; try { pend = typeof _s2gUnsyncedTripChanges === 'function' ? _s2gUnsyncedTripChanges() : null; } catch (_) {}
+        const jl = k => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (_) { return []; } };
+        const launches = jl('s2g_launch_log'), errs = jl('s2g_error_log');
+        const t = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 19) + 'Z';
+        const last = parseInt(localStorage.getItem('s2g_last_sync_at') || '', 10);
+        const lines = [
+            'Save2Go support info',
+            `App: ${g('APP_VERSION') || '?'} · build ${build}`,
+            `Device: …${dev.slice(-4) || '?'} · ${g('cachedHardwareString') || '?'} · screen ${screen.width}×${screen.height} · ${navigator.language || ''}`,
+            `Connection: ${navigator.onLine === false ? 'offline' : 'online'} · last sync ${last ? t(last) : 'never'}`,
+            `Profile set: ${read.user() ? 'yes' : 'no'} · spots ${read.spots().length} · unsynced trip changes ${pend ? pend.total : '?'}`,
+            `Launch times (last ${launches.length}): ${launches.map(l => (l.ms / 1000).toFixed(1) + 's' + (l.how && l.how !== 'ready' ? ' ' + l.how : '')).join(', ') || 'none'}`,
+            `Errors (last ${errs.length}):`,
+        ].concat(errs.length ? errs.map(e => `- ${t(e.t)} ${e.kind || ''} ${e.msg}${e.at ? ' @ ' + e.at : ''}${e.n > 1 ? ' ×' + e.n : ''}`) : ['- none']);
+        return lines.join('\n');
+    }
+    async function copyText(txt) {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                // some browsers leave the promise pending (no focus / permission prompt): give up after 1.5 s
+                const r = await Promise.race([navigator.clipboard.writeText(txt).then(() => true, () => false), new Promise(res => setTimeout(() => res(false), 1500))]);
+                if (r) return true;
+            }
+        } catch (_) {}
+        try {
+            const ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;'; document.body.appendChild(ta); ta.select();
+            const ok = document.execCommand('copy'); ta.remove(); return ok;
+        } catch (_) { return false; }
+    }
+    window.s2gSupportInfo = supportInfo;
+    window.s2gCopySupportInfo = async function () {
+        const txt = await supportInfo();
+        if (await copyText(txt)) { toast('Copied. Paste it into your message.', 3000, 'ok'); return; }
+        // clipboard blocked: show the text so it can be selected by hand
+        if (typeof window.v6Alert === 'function') window.v6Alert('Support info', txt, 'info');
+        else toast('Couldn’t copy. Your browser blocked the clipboard.', 0, 'warn');
+    };
 
     // ════════════════════════════════════════════════════════════════════
     //  3. FILTER CHIPS
@@ -303,7 +632,14 @@
         const tab   = read.tab();
         const city  = read.cities()[0] || null;
         const si0 = $('v6SearchInput');
-        if (si0) si0.placeholder = city ? `Search in ${city} or ask AI` : 'Search all cities or ask AI';   // UX-C-22: say the scope
+        // UX-C-22: say the scope. UX-C-05 (batch 17): "ask a question" says what the second mode is (was "ask AI").
+        // UX-C-27 (batch 18, 21 Dec 2026): the placeholder and the spoken rule follow the tab's search scope.
+        const onItin = tab === 'itinerary';
+        if (si0) si0.placeholder = onItin ? (city ? `Search trips and stops in ${city}` : 'Search all trips and stops')
+                                          : city ? `Search in ${city} or ask a question` : 'Search all cities or ask a question';
+        const rule = $('v6SearchRule');
+        if (rule) rule.textContent = onItin ? 'Searches trip names, cities and stops. Works offline.' : '4 or more words, or a question mark, asks AI.';
+        const iq = onItin && has('v6ItinQuery') ? v6ItinQuery() : '';
         const cats  = read.cats();
         const itin  = read.itin();
         const ssAct = read.ssActive();
@@ -313,6 +649,7 @@
         let html = '';
         html += chip({ act: 'star', icon: 'fa-solid fa-star', label: 'Starred', on: read.starred(), cls: 'is-star' });
         html += chip({ act: 'city', icon: 'fa-solid fa-location-dot', label: city || 'All cities', on: !!city, opener: true, title: city ? `City: ${city}` : 'City: all cities' });
+        if (iq) html += chip({ act: 'itinq-off', icon: 'fa-solid fa-magnifying-glass', label: `“${iq}”`, on: true, x: true, title: `Trip search ${iq}, remove` });   // UX-C-27 (batch 18)
 
         if (spotsTab) {
             if (itin) {
@@ -340,7 +677,7 @@
         // UX-C-28 (batch 9): "Show done spots" on is a filter change too, so it counts in the badge
         // (same rule as "Clear all (n)" in the sheet; Starred has its own chip and is not repeated).
         let showDone = false; try { showDone = !hideCompletedSpotsStateBool; } catch (_) {}
-        const total = (spotsTab ? cats.length + (itin ? 1 : 0) + custom.length + (showDone ? 1 : 0) : 0) + (city ? 1 : 0);
+        const total = (spotsTab ? cats.length + (itin ? 1 : 0) + custom.length + (showDone ? 1 : 0) : (iq ? 1 : 0)) + (city ? 1 : 0);
         html += chip({ act: 'filters', icon: 'fa-solid fa-sliders', label: total ? '' : 'Filters', count: total || 0, opener: true,
                        title: total ? `Filters, ${total} active` : 'Filters' });
         row.innerHTML = html;
@@ -352,6 +689,7 @@
         if (act === 'cat' && has('_filterSheetSelectCategory')) _filterSheetSelectCategory(val, document.createElement('button'));
         if (act === 'custom-off' && has('activateCustomFilter')) activateCustomFilter(val);
         if (act === 'itin-off') clearItineraryFilter();
+        if (act === 'itinq-off' && has('v6ItinSearch')) v6ItinSearch('');   // UX-C-27 (batch 18)
         setTimeout(renderChips, 0);
         setTimeout(renderChips, 340); // after the star-toggle lock releases
     }
@@ -391,11 +729,20 @@
         }
         const desc = (ww && ww.dataset.desc) || '';
         const wb = $('v6InfoWeather');
-        $('v6InfoWeatherText').textContent = temp !== null ? temp + '°' : 'Weather';
+        // UX-B-31 (batch 16, 21 Dec 2026): offline the pill says so. Before: "Weather" (or a last reading) with no
+        // hint that it can't refresh. Now: no reading → "Offline"; a last reading keeps its number and says
+        // "offline" in its name (same wording as the weather sheet's "Offline · updated …", batch 7).
+        const wxOff = navigator.onLine === false;
+        $('v6InfoWeatherText').textContent = temp !== null ? temp + '°' : (wxOff ? 'Offline' : 'Weather');
+        wb.classList.toggle('is-offline', wxOff);
         if (temp !== null) {
             const n = Number(temp);
-            wb.setAttribute('aria-label', `Weather, ${n < 0 ? 'minus ' + Math.abs(n) : n} ${Math.abs(n) === 1 ? 'degree' : 'degrees'} Celsius${desc ? ', ' + desc.toLowerCase() : ''}. Opens forecast`);
+            wb.setAttribute('aria-label', `Weather, ${n < 0 ? 'minus ' + Math.abs(n) : n} ${Math.abs(n) === 1 ? 'degree' : 'degrees'} Celsius${desc ? ', ' + desc.toLowerCase() : ''}${wxOff ? ', offline, last reading' : ''}. Opens forecast`);
             wb.removeAttribute('aria-busy');
+        } else if (wxOff) {
+            wb.setAttribute('aria-label', 'Weather, offline, no reading. Opens forecast');
+            wb.removeAttribute('aria-busy');
+            $('v6InfoWeatherIcon').className = 'fa-solid fa-cloud';
         } else {
             wb.setAttribute('aria-label', 'Weather, no reading yet. Opens forecast');
             wb.setAttribute('aria-busy', 'true');
@@ -433,7 +780,7 @@
         const h = Math.sin(dLa / 2) ** 2 + Math.cos(toR(a[0])) * Math.cos(toR(b[0])) * Math.sin(dLo / 2) ** 2;
         return 2 * R * Math.asin(Math.sqrt(h));
     }
-    function fmtDist(km) { return km < 1 ? Math.round(km * 1000 / 10) * 10 + ' m' : (km < 10 ? km.toFixed(1) : Math.round(km)) + ' km'; }
+    function fmtDist(km) { return s2gFmtDistance(km * 1000); }   // UX-B-37 (batch 16): one formatter (aap.js)
 
     let _pillTimer = null;
     function refreshSpotsPill() {
@@ -456,17 +803,53 @@
                 pill.classList.remove('hidden');
                 return;
             }
+            // UX-B-32 (batch 15, 21 Dec 2026): empty map states with one action each.
+            // Before: 0 saved spots → nothing at all on the map; spots saved but none in view → the pill hid.
+            // Now: 0 saved spots (load finished, never while loading) → first-run card "No saved spots yet · Add a spot";
+            // spots saved but none in view → pill "0 spots here · Show all" fits the map to them.
+            const loaded = !!(window.s2gSpotsSync && window.s2gSpotsSync.state === 'ok');
+            const firstRun = total === 0 && loaded;
+            const fr = $('v6FirstRun');
+            if (fr) {
+                const wasHidden = fr.classList.contains('hidden');
+                fr.classList.toggle('hidden', !firstRun);
+                if (firstRun && wasHidden) { fr.classList.remove('is-in'); void fr.offsetWidth; fr.classList.add('is-in'); }
+            }
+            if (total === 0) { pill.classList.add('hidden'); pill.dataset.mode = 'list'; return; }
+            if (n === 0 && filtered > 0) {
+                pill.dataset.mode = 'fit';
+                pill.setAttribute('aria-label', 'No spots in view. Show all spots on the map');
+                $('v6SpotsPillText').textContent = '0 spots here · Show all';
+                pill.classList.remove('hidden');
+                return;
+            }
             pill.dataset.mode = 'list';
             pill.setAttribute('aria-label', 'List spots in view');
             $('v6SpotsPillText').textContent = n === 1 ? '1 spot here' : `${n} spots here`;
             pill.classList.toggle('hidden', n === 0);
         }, 120);
     }
+    // UX-B-32 (batch 15): fit the map to every spot the current filters show (the pill's "Show all").
+    function fitAllSpots() {
+        const m = read.map(); if (!m || !has('getFilteredDatasetRows') || !has('_resolveSpotCoords')) return;
+        const pts = [];
+        try { getFilteredDatasetRows().forEach(s => { const c = _resolveSpotCoords(s); if (c) pts.push([c.lat, c.lon]); }); } catch (_) {}
+        if (!pts.length) return;
+        try { isCameraLocked = false; if (has('syncCameraLockVisualUIState')) syncCameraLockVisualUIState(); } catch (_) {}
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (pts.length === 1) m.setView(pts[0], 16, { animate: !reduce });
+        else m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [48, 150], paddingBottomRight: [48, 170], maxZoom: 16, animate: !reduce });
+    }
     window.v6RefreshSpotsPill = () => refreshSpotsPill();   // batch 7: filters changed → empty pill may apply
     function isStarred(s) { return ['high', '🔥', 'must do', 'starred'].includes(String(s.priority || '').toLowerCase()); }
 
-    function openSpotsSheet() {
-        const items = spotsInView();
+    // UX-B-27 (batch 15, 21 Dec 2026): opts.spots lists only those spots (a cluster that can't separate),
+    // titled e.g. "3 spots here". Same sheet and rows as "N spots in view", no second list component.
+    function openSpotsSheet(opts) {
+        const subset = opts && Array.isArray(opts.spots) ? opts.spots : null;
+        const items = subset
+            ? subset.map(s => { const c = has('_resolveSpotCoords') ? _resolveSpotCoords(s) : null; return c ? { spot: s, lat: c.lat, lon: c.lon } : null; }).filter(Boolean)
+            : spotsInView();
         const m = read.map();
         // Distance from you when you're inside the visible area, otherwise from the map centre
         const up = read.userPos();
@@ -475,7 +858,7 @@
         items.forEach(it => { it.d = origin ? distKm(origin, [it.lat, it.lon]) : 0; });
         items.sort((a, b) => (isStarred(b.spot) - isStarred(a.spot)) || (a.d - b.d));
 
-        $('v6SpotsSheetTitle').textContent = `${items.length} ${items.length === 1 ? 'spot' : 'spots'} in view`;
+        $('v6SpotsSheetTitle').textContent = (subset && opts.title) ? opts.title : `${items.length} ${items.length === 1 ? 'spot' : 'spots'} in view`;
         const list = $('v6SpotsList');
         if (!items.length) {
             list.innerHTML = '<div class="v6-empty">No spots in this area. Zoom out or change filters.</div>';
@@ -499,6 +882,7 @@
         if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen();
         if (has('_setFabsVisible')) _setFabsVisible(false);
     }
+    window.v6OpenSpotsList = (spots, title) => openSpotsSheet({ spots, title });   // UX-B-27 (batch 15)
     function closeSpotsSheet() {
         $('v6SpotsSheet').classList.remove('is-open');
         $('v6SpotsOverlay').classList.add('hidden');
@@ -586,9 +970,11 @@
     };
 
     // ════════════════════════════════════════════════════════════════════
-    //  8. DIRECTIONS SHEET — the Route Planner, opened from the + menu
+    //  8. ROUTE ON MAP SHEET — the Route Planner, opened from the + menu (UX-B-05, batch 15: was "Directions")
     // ════════════════════════════════════════════════════════════════════
     window.v6OpenRouteSheet = function () {
+        if (has('rteFillSpotPicker')) rteFillSpotPicker();   // UX-B-05 (batch 15): saved-spot picker ready before the first tap
+        if (has('rteOnInputChange')) rteOnInputChange();     // UX-B-31 (batch 16): offline → button disabled with "Routes need a connection"
         if (read.tab() !== 'map' && has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('map');
         $('v6RouteOverlay').classList.remove('hidden');
         requestAnimationFrame(() => $('v6RouteSheet').classList.add('is-open'));
@@ -600,7 +986,22 @@
         $('v6RouteOverlay').classList.add('hidden');
         if (has('_setFabsVisible')) _setFabsVisible(true);
     }
-    window.v6Sync = function () { runSync(); };
+    window.v6Sync = function () { runSync({ source: 'manual' }); };
+    // UX-A-37 (batch 14, 21 Dec 2026): Settings › Privacy and data (static sheet over Settings; Back / Escape /
+    // backdrop close it via back_v6.js, focus returns to the Settings row)
+    let _privOpener = null;
+    window.v6OpenPrivacy = function () {
+        _privOpener = document.activeElement;
+        $('v6PrivacyOverlay').classList.remove('hidden');
+        requestAnimationFrame(() => { $('v6PrivacySheet').classList.add('is-open'); setTimeout(() => { const c = $('v6PrivacyClose'); if (c) try { c.focus({ preventScroll: true }); } catch (_) {} }, 60); });
+    };
+    window.v6ClosePrivacy = function () {
+        $('v6PrivacySheet').classList.remove('is-open');
+        $('v6PrivacyOverlay').classList.add('hidden');
+        if (_privOpener && _privOpener.isConnected) try { _privOpener.focus({ preventScroll: true }); } catch (_) {}
+        _privOpener = null;
+    };
+    window.v6RefreshAvatar = () => refreshAvatar();   // UX-A-27/28 (batch 14): map.js and itin_tab_v6.js call this when state changes
 
     // Sentence-case dialog titles / buttons set by aap.js ("Switch User" → "Switch user")
     function sentence(el) {
@@ -681,8 +1082,24 @@
         if (!list) return;
         const all = users();
         const has1 = all.length > 0;
-        $('loginDropdownContainer').classList.toggle('hidden', !has1);
-        $('loginDividerLine').classList.toggle('hidden', !has1);
+        // UX-A-21 (batch 13, 21 Dec 2026): loading and failure are shown near the list.
+        // Skeleton rows only when there is nothing cached (never skeleton cached content).
+        const state = window._s2gUsersLoad || '';
+        const loading = !has1 && state === 'loading', failed = !has1 && state === 'error';
+        const msg = $('v6LandingLoadMsg');
+        $('loginDropdownContainer').classList.toggle('hidden', !(has1 || loading || failed));
+        $('loginDividerLine').classList.toggle('hidden', !(has1 || failed));
+        list.setAttribute('aria-busy', loading ? 'true' : 'false');
+        list.classList.toggle('hidden', failed);
+        if (msg) {
+            msg.classList.toggle('hidden', !(loading || failed));
+            msg.innerHTML = loading ? '<span class="sr-only">Loading profiles…</span>'
+                : failed ? '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>Couldn’t load existing profiles. Check your connection, or create a new one.</span>' +
+                           '<button type="button" class="v6-landing-retry" onclick="populateUserDropdown()">Try again</button>' : '';
+            msg.classList.toggle('is-loading', loading);
+        }
+        const off = $('landingOfflineNote'); if (off) off.classList.toggle('hidden', navigator.onLine !== false);
+        if (loading) { list.innerHTML = '<div class="v6-row v6-lskel-row" aria-hidden="true"><span class="v6-lskel v6-lskel-ava"></span><span class="v6-lskel v6-lskel-line"></span></div>'.repeat(2); return; }
         list.innerHTML = all.map(u =>
             `<button class="v6-row v6-prof-row" role="listitem" data-user="${esc(u)}">` +
             `<span class="v6-ava">${esc(initials(u))}</span>` +
@@ -728,13 +1145,39 @@
         document.addEventListener('keydown', e => { if (!el.classList.contains('hidden') && e.key === 'Escape') closeDialog(false); });
         return el;
     }
+    // UX-A-08 (batch 14, 21 Dec 2026): one dialog at a time. A second request waits in a queue instead of
+    // resolving the open confirm as "Cancel" (before: openDialog called closeDialog(false) on the first).
+    // The same queue holds the settings confirm and the "Location is blocked" dialog when another dialog is up.
+    const DIALOG_IDS = ['v6Dialog', 'settingsConfirmModal', 'settingsPurgeModal', 'settingsResultModal', 'gpsInstructionsOverlayModal', 'thematicConfirmModal'];
+    function dialogOpen(id) {
+        const el = $(id); if (!el || el.classList.contains('hidden')) return false;
+        return !el.classList.contains('pointer-events-none') && getComputedStyle(el).display !== 'none';
+    }
+    function anyDialogOpen(except) { return DIALOG_IDS.some(id => id !== except && dialogOpen(id)); }
+    const _dlgQueue = [];   // functions that open a dialog; run one by one when nothing else is open
+    let _dlgDrainTimer = null;
+    function queueDialog(fn, key) {
+        if (key && _dlgQueue.some(q => q.key === key)) return;   // e.g. only one "Location is blocked" waiting
+        _dlgQueue.push({ fn, key });
+        if (!_dlgDrainTimer) _dlgDrainTimer = setInterval(drainDialogs, 250);
+    }
+    function drainDialogs() {
+        if (!_dlgQueue.length) { clearInterval(_dlgDrainTimer); _dlgDrainTimer = null; return; }
+        if (anyDialogOpen() || _dlgResolve) return;
+        const next = _dlgQueue.shift();
+        try { next.fn(); } catch (e) { console.warn('[V6] queued dialog', e); }
+    }
+    window.s2gDialogQueueLength = () => _dlgQueue.length;
     function closeDialog(val) {
         const el = $('v6Dialog'); if (el) el.classList.add('hidden');
         const r = _dlgResolve; _dlgResolve = null; if (r) r(val);
     }
-    function openDialog({ title, body, action = 'OK', cancel = null, tone = 'info', danger = false }) {
+    function openDialog(cfg) {
+        if (_dlgResolve || anyDialogOpen('v6Dialog')) return new Promise(res => queueDialog(() => openDialog(cfg).then(res)));
+        return showDialog(cfg);
+    }
+    function showDialog({ title, body, action = 'OK', cancel = null, tone = 'info', danger = false }) {
         const el = dialogEl();
-        if (_dlgResolve) closeDialog(false);
         const t = danger ? 'danger' : tone;
         $('v6DlgIcon').className = 'v6-dlg-icon is-' + t;
         $('v6DlgIcon').innerHTML = `<i class="fa-solid ${TONE_ICON[t] || TONE_ICON.info}"></i>`;
@@ -744,13 +1187,37 @@
         const a = $('v6DlgAction'); a.textContent = action; a.classList.toggle('is-danger', !!danger);
         const c = $('v6DlgCancel'); c.textContent = cancel || 'Cancel'; c.classList.toggle('hidden', !cancel);
         el.classList.remove('hidden');
-        setTimeout(() => a.focus(), 30);
+        // UX-A-08 (batch 14): a destructive dialog opens with focus on Cancel, so Enter / a stray tap can't destroy
+        setTimeout(() => ((danger && cancel) ? c : a).focus(), 30);
         return new Promise(res => { _dlgResolve = res; });
     }
     window.v6Alert = (title, body, tone = 'info') => openDialog({ title, body, tone, action: 'OK' }).then(() => {});
     window.v6Confirm = ({ title, body, action = 'Confirm', cancel = 'Cancel', danger = false }) =>
         openDialog({ title, body, action, cancel, danger, tone: danger ? 'danger' : 'warn' });
     window.v6Toast = (msg, ms, tone) => toast(msg, ms, tone);
+    // UX-A-08 (batch 14): the settings confirm and the GPS "blocked" dialog join the same queue, and a red
+    // (destructive) settings confirm opens with focus on Cancel.
+    function hookDialogQueue() {
+        const oc = window.openSettingsConfirmModal;
+        if (typeof oc === 'function' && !oc.__v6q) {
+            const w = function (cfg) {
+                if (anyDialogOpen('settingsConfirmModal') || _dlgResolve) { queueDialog(() => w(cfg)); return; }
+                const r = oc.apply(this, arguments);
+                const red = /from-red|bg-red/.test((cfg && cfg.btnClass) || 'from-red');
+                setTimeout(() => { const b = $(red ? 'sConfirmCancelBtn' : 'sConfirmActionBtn'); if (b) try { b.focus({ preventScroll: true }); } catch (_) {} }, 60);
+                return r;
+            };
+            w.__v6q = true; window.openSettingsConfirmModal = w;
+        }
+        const og = window._showGpsErrorModal;
+        if (typeof og === 'function' && !og.__v6q) {
+            const w = function (type) {
+                if (type === 'permission_denied' && anyDialogOpen('gpsInstructionsOverlayModal')) { queueDialog(() => w(type), 'gps-blocked'); return; }
+                return og.apply(this, arguments);
+            };
+            w.__v6q = true; window._showGpsErrorModal = w;
+        }
+    }
     // Safety net: any remaining window.alert() uses the same dialog instead of the browser's
     const _nativeAlert = window.alert.bind(window);
     window.alert = msg => { try { window.v6Alert(String(msg || '')); } catch (_) { _nativeAlert(msg); } };
@@ -962,6 +1429,54 @@
                 renderSugg(f);
             });
         });
+        // UX-E-30 (batch 21, 21 Dec 2026): warn before saving a spot that is already saved.
+        // Before: nothing checked; the same place saved twice showed as two rows (only folded when both had
+        // coordinates within 400 m). Now: on leaving the name, city or a link field the form looks in your
+        // saved spots (spots_v6.js v6FindSavedTwin: name + city, same link, or same Maps position) and shows
+        // "You already saved X in Paris" with Open existing / Add anyway. Not a blocking dialog: the first Save
+        // right after the note appears stops once so the note can be read; Add anyway / Save anyway then save.
+        const dupeNote = $('new-dupe-note'), saveBtn = $('form-submit-btn');
+        let dupeAck = '', dupeKey = '', dupeShownAt = 0;
+        const gv = id => ($(id) ? $(id).value : '');
+        function dupeCheck() {
+            if (!dupeNote || typeof window.v6FindSavedTwin !== 'function') return null;
+            const name = tidy(gv('new-keyword'));
+            const r = normaliseLink(gv('new-url')), m = normaliseLink(gv('new-maps-url'));
+            const hit = window.v6FindSavedTwin({ name, city: matchExisting('city', gv('new-city')) || 'Global', ref: r.ok ? r.value : '', maps: m.ok ? m.value : '' });
+            const key = hit ? String(hit.s.rowid) : '';
+            if (!hit || key === dupeAck) {
+                dupeNote.hidden = true; dupeNote.innerHTML = ''; dupeKey = '';
+                if (saveBtn && !saveBtn.disabled && /Save anyway/.test(saveBtn.textContent)) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save';
+                return null;
+            }
+            if (key !== dupeKey) {
+                const nm = esc(hit.s.spot_name || 'this spot'), ct = hit.s.city && !/^global$/i.test(hit.s.city) ? ' in ' + esc(hit.s.city) : '';
+                const msg = hit.why === 'name' ? `You already saved <b>${nm}</b>${ct}.` : hit.why === 'link' ? `This link is already saved as <b>${nm}</b>${ct}.` : `<b>${nm}</b> at this map position is already saved${ct}.`;
+                dupeNote.innerHTML = `<p><i class="fa-solid fa-clone" aria-hidden="true"></i> ${msg}</p><div class="v6-qa-dupe-acts"><button type="button" class="v6-qa-dupe-btn" data-dupe="open">Open existing</button><button type="button" class="v6-qa-dupe-btn" data-dupe="add">Add anyway</button></div>`;
+                dupeNote.hidden = false; dupeKey = key; dupeShownAt = Date.now();
+                if (saveBtn && !saveBtn.disabled) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save anyway';
+            }
+            return hit;
+        }
+        if (dupeNote) {
+            ['new-keyword', 'new-city', 'new-url', 'new-maps-url'].forEach(id => { const el = $(id); if (el) el.addEventListener('blur', () => setTimeout(dupeCheck, 0)); });
+            const cs = $('new-city-sugg'); if (cs) cs.addEventListener('click', () => setTimeout(dupeCheck, 0));
+            dupeNote.addEventListener('click', e => {
+                const b = e.target.closest('[data-dupe]'); if (!b) return;
+                if (b.dataset.dupe === 'open') { const id = dupeKey; if (typeof window.toggleQuickAddModal === 'function') toggleQuickAddModal(false); if (typeof window.v6OpenSavedSpot === 'function') setTimeout(() => window.v6OpenSavedSpot(id), 150); return; }
+                dupeAck = dupeKey; dupeCheck();
+                if (typeof window.submitNewSpotToCloud === 'function') submitNewSpotToCloud();
+            });
+            const validate = window.v6ValidateAddSpot;
+            window.v6ValidateAddSpot = function () {
+                const v = validate.apply(this, arguments); if (!v) return v;
+                const hit = dupeCheck();
+                // the note only just appeared (e.g. the tap on Save blurred the name field): stop once so it is seen
+                if (hit && Date.now() - dupeShownAt < 700) { try { dupeNote.querySelector('button').focus(); } catch (_) {} dupeShownAt = 0; return null; }
+                return v;
+            };
+            window.__v6DupeReset = () => { dupeAck = ''; dupeKey = ''; dupeShownAt = 0; dupeNote.hidden = true; dupeNote.innerHTML = ''; if (saveBtn && !saveBtn.disabled) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save'; };
+        }
         const hint = $('new-city-hint');
         function cityHint(show) {
             if (!hint) return;
@@ -980,6 +1495,7 @@
                     let cities = []; try { cities = checkedCitiesStateArray || []; } catch (_) {}
                     if (ci && !ci.value.trim() && cities.length === 1) { ci.value = cities[0]; cityHint(true); } else if (ci && !ci.value.trim()) cityHint(false);
                     ['city', 'category'].forEach(f => { const b = $('new-' + f + '-sugg'); if (b) { b.hidden = true; } });
+                    if (window.__v6DupeReset) window.__v6DupeReset();   // UX-E-30 (batch 21)
                 }
                 return r;
             };
@@ -1055,6 +1571,7 @@
             const mode = $('v6SpotsPill').dataset.mode;
             if (mode === 'clear' && has('v6ClearAllFilters')) { v6ClearAllFilters(); refreshSpotsPill(); }
             else if (mode === 'done' && has('v6ShowDoneSpots')) { v6ShowDoneSpots(); refreshSpotsPill(); }
+            else if (mode === 'fit') fitAllSpots();                         // UX-B-32 (batch 15)
             else openSpotsSheet();
         });
         $('v6SpotsOverlay').addEventListener('click', closeSpotsSheet);
@@ -1069,7 +1586,7 @@
         });
         after('_fillUserDropdowns', () => { if (!$('profileDrawer').classList.contains('hidden')) renderProfile(); });
 
-        // Directions sheet
+        // Route on map sheet (UX-B-05, batch 15: was "Directions")
         $('v6RouteOverlay').addEventListener('click', closeRouteSheet);
         $('v6RouteSheetClose').addEventListener('click', closeRouteSheet);
         // Route drawn successfully → close the sheet so the map is visible.
@@ -1091,7 +1608,7 @@
         // Settings "Sync now" row mirrors sync state
         const setSync = () => {
             const t = $('v6SetSyncText'); if (!t) return;
-            t.textContent = _syncing ? 'Syncing…' : 'Get the latest spots from the sheet';
+            t.textContent = settingsSyncText();   // UX-A-28 (batch 14): includes waiting trip changes
             $('v6SetSyncIco').classList.toggle('v6-spin', _syncing);
         };
         new MutationObserver(setSync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -1108,6 +1625,8 @@
             btn.after(sec);
             after('_showGpsErrorModal', () => sec.classList.toggle('hidden', !/try again/i.test(btn.textContent)));
         })();
+
+        hookDialogQueue();   // UX-A-08 (batch 14): after the "Not now" hook so both wrappers chain
 
         // Itinerary confirm (thematic): add a Cancel button under the action
         (function () {
@@ -1134,7 +1653,10 @@
         if (lp) lp.addEventListener('click', e => { const r = e.target.closest('.v6-prof-row'); if (r) landingPick(r); });
         after('_fillUserDropdowns', renderLanding);
         after('resetUserModalForm', renderLanding);
+        window.v6RenderLanding = renderLanding;   // UX-A-21 (batch 13): aap.js calls this when the profile list state changes
+        window.addEventListener('online', renderLanding); window.addEventListener('offline', renderLanding);
         renderLanding();
+        liveRegions();   // UX-A-15 (batch 13): live regions exist before the first message
 
         // Weather · sky · currency
         buildSkyBar();

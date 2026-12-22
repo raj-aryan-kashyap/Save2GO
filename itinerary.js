@@ -1830,30 +1830,35 @@ function renderItineraryMasterDashboardWorkspace() {
         const statusMsg = document.getElementById('itinSyncStatusMsg');
         const syncState = _getItinSyncState();
 
+        // UX-F-14 (batch 22, 21 Dec 2026): "New trip" stays enabled while loading, after a failed load and offline.
+        // Before: the button was disabled with "Fetching saved data…" / "Failed to load. Tap to retry", so a traveller
+        // with no signal could not plan from the spots already on the phone. Now: the form plans from local spots,
+        // the trip is saved on this phone and queued ("Not synced yet" on its card, "1 change waiting to sync").
+        if (statusMsg) { statusMsg.setAttribute('role', 'status'); statusMsg.setAttribute('aria-live', 'polite'); }
+        const offline = navigator.onLine === false;
         if (syncState.status === 'syncing' || syncState.status === 'pending') {
-            // In-flight: disable the create button, show animated dots
-            if (createBtn) createBtn.disabled = true;
+            if (createBtn) createBtn.disabled = false;
             if (statusMsg) {
                 statusMsg.classList.remove('hidden');
                 statusMsg.innerHTML =
-                    `<span class="text-[11px] text-slate-500 font-medium tracking-wide">` +
-                    `Fetching saved data` +
+                    `<span class="text-[12px] text-slate-400 font-medium">` +
+                    `Checking for saved trips` +
                     `<span class="itin-sync-dot">.</span>` +
                     `<span class="itin-sync-dot">.</span>` +
                     `<span class="itin-sync-dot">.</span>` +
                     `</span>`;
             }
         } else if (syncState.status === 'error') {
-            // Failed: disable create, show retry link
-            if (createBtn) createBtn.disabled = true;
+            if (createBtn) createBtn.disabled = false;
             if (statusMsg) {
                 statusMsg.classList.remove('hidden');
                 statusMsg.innerHTML =
+                    `<div class="text-center"><div class="text-[12px] text-slate-400">${offline ? "You're offline, so we couldn't load your saved trips." : "Couldn't load your saved trips."} New trips are saved on this phone and sync later.</div>` +
                     `<button onclick="retryItinerarySync()" ` +
-                    `class="text-[11px] text-pink-400 font-semibold flex items-center gap-1.5 mx-auto active:opacity-70" ` +
+                    `class="text-[13px] text-pink-300 font-semibold inline-flex items-center gap-1.5 mx-auto min-h-[44px] px-3 active:opacity-70" ` +
                     `style="-webkit-tap-highlight-color:transparent;">` +
-                    `<i class="fa-solid fa-rotate-right text-[9px]"></i> Failed to load. Tap to retry` +
-                    `</button>`;
+                    `<i class="fa-solid fa-rotate-right text-[11px]" aria-hidden="true"></i> Try again` +
+                    `</button></div>`;
             }
         } else {
             // status === 'done': confirmed empty, enable the create button
@@ -2037,8 +2042,13 @@ async function _populateItineraryWeatherStrip(itinId, city, days) {
 
     const tripDates  = (days || []).map(d => _toYMD(d.date));
     const matched    = forecast.days.filter(fd => tripDates.includes(fd.date));
-    // Fall back to using the first N available forecast days when dates don't overlap
-    const pool       = matched.length > 0 ? matched : forecast.days.slice(0, Math.max((days || []).length, 1));
+    // UX-F-31 (batch 22, 21 Dec 2026): no borrowed weather. Before: with no overlapping dates the strip showed
+    // this week's first N forecast days as if they were the trip's. Now: "No forecast yet" until the dates are in range.
+    if (matched.length === 0) {
+        el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-[12px] text-slate-400" title="The forecast covers the next 7 days only">No forecast yet</span>`;
+        return;
+    }
+    const pool       = matched;
 
     const valid = pool.filter(d => d.temp !== undefined && d.temp !== null);
     if (valid.length === 0) { _noData(); return; }
@@ -2124,6 +2134,8 @@ function _injectItinHolidayBanner(container, itin, dateYMD) {
                 <div class="min-w-0">
                     <p class="text-[9px] font-black uppercase tracking-widest text-amber-500/60 mb-0.5">Public Holiday · ${_esc(itin.city)}</p>
                     <p class="text-[12px] font-bold text-amber-200 truncate">${_name}${_local}</p>
+                    <!-- UX-D-26 (batch 19, 21 Dec 2026): holiday source credited where it is shown -->
+                    <p class="v6-src v6-src-tight">${typeof s2gCreditHtml === 'function' ? s2gCreditHtml('holiday') : 'Holiday dates from Nager.Date.'}</p>
                 </div>
             </div>`;
         banner.classList.remove('hidden');
@@ -2170,13 +2182,10 @@ async function _fetchAndRenderDetailDayWeather(city, dateStr, dayIndex, days) {
     // 1st: exact date match
     let match = forecast.days.find(fd => fd.date === targetDate);
 
-    // 2nd: day-index fallback (same pool the master card uses)
-    if (!match && typeof dayIndex === 'number') {
-        match = forecast.days[Math.min(dayIndex, forecast.days.length - 1)];
-    }
-
+    // UX-D-23 (batch 20, 21 Dec 2026): no other day's weather for a day outside the forecast.
+    // Before: a day-index fallback showed e.g. day 2's forecast for a trip day 20 days away. Now: "No forecast yet".
     if (!match) {
-        badge.innerHTML = `<i class="fa-solid fa-cloud text-slate-700 text-[9px]"></i>`;
+        badge.innerHTML = `<span class="text-[12px] text-slate-400" title="The forecast covers the next few days only">No forecast yet</span>`;
         return;
     }
 
@@ -2298,13 +2307,11 @@ async function _populateItinActivityWeatherBadge(badgeId, city, dateStr, dayInde
         return;
     }
 
-    let match = forecast.days.find(fd => fd.date === targetDate);
-    if (!match && typeof dayIndex === 'number') {
-        match = forecast.days[Math.min(dayIndex, forecast.days.length - 1)];
-    }
-
+    // UX-D-23 (batch 20, 21 Dec 2026): exact date only (was a day-index fallback = another day's weather)
+    const match = forecast.days.find(fd => fd.date === targetDate);
     if (!match) {
-        el.innerHTML = `<i class="fa-solid fa-cloud text-[8px] opacity-30"></i>`;
+        el.innerHTML = `<i class="fa-solid fa-cloud text-[8px] opacity-30" aria-hidden="true"></i><span class="sr-only">No forecast yet</span>`;
+        el.title = 'No forecast yet';
         return;
     }
 
@@ -2382,7 +2389,7 @@ function openSpotTrayFromItinerary(spotObj) {
         _distStr = "<i class='fa-solid fa-location-dot mr-1'></i>GPS Off";
     } else if (typeof calculateDistance === 'function') {
         const _d = calculateDistance(userLat, userLon, parseFloat(_lat), parseFloat(_lng));
-        _distStr = _d < 1 ? `${Math.round(_d * 1000)}m` : `${_d.toFixed(1)}km`;
+        _distStr = s2gFmtDistance(_d * 1000);   // UX-B-37 (batch 16): one formatter (aap.js)
     } else {
         _distStr = 'GPS Off';
     }

@@ -1,5 +1,31 @@
 // map.js — production build, no mock/debug overrides
 
+// UX-B-22 (batch 16, 21 Dec 2026): camera moves honour Reduce Motion everywhere (map.js, ui_v6.js, itin_map_v6.js…).
+// Before: flyTo / panTo / fitBounds / setView animated regardless of the OS setting (only 3 call sites checked it).
+// Now: while `prefers-reduced-motion: reduce` matches, every programmatic camera move jumps (animate:false), and
+// flyTo becomes setView. Read live, so turning the setting on/off applies without a reload. Gestures are untouched.
+const S2G_REDUCE_MQ = (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)')) || { matches: false };
+function s2gReduceMotion() { return !!S2G_REDUCE_MQ.matches; }
+(function patchLeafletForReducedMotion() {
+    if (typeof L === 'undefined' || !L.Map || L.Map.prototype._s2gReducePatched) return;
+    const P = L.Map.prototype;
+    P._s2gReducePatched = true;
+    const still = o => Object.assign({}, o || {}, { animate: false, duration: 0 });
+    const wrap = (name, idx) => {
+        const orig = P[name]; if (typeof orig !== 'function') return;
+        P[name] = function () {
+            if (!s2gReduceMotion()) return orig.apply(this, arguments);
+            const args = Array.prototype.slice.call(arguments);
+            args[idx] = still(args[idx]);
+            return orig.apply(this, args);
+        };
+    };
+    wrap('setView', 2); wrap('panTo', 1); wrap('fitBounds', 1); wrap('setZoom', 1); wrap('panBy', 1);
+    const fly = P.flyTo, flyB = P.flyToBounds;
+    P.flyTo = function (c, z, o) { return s2gReduceMotion() ? this.setView(c, z, o) : fly.apply(this, arguments); };
+    P.flyToBounds = function (b, o) { return s2gReduceMotion() ? this.fitBounds(b, o) : flyB.apply(this, arguments); };
+})();
+
 function setupV4TwoFingerRotationListeners() {
     if (!ENABLE_MAP_ROTATION) return;
     const targetElement = document.getElementById('map-render-element');
@@ -243,7 +269,7 @@ async function fetchAndCacheCityCenter(city) {
     if (cityCenterCache.has(key)) return cityCenterCache.get(key);
     try {
         const url  = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city)}&format=json&limit=1`;
-        const resp = await fetch(url, { headers: { 'User-Agent': 'Save2Go/5.0 travel-app (raj.aryan@miniclip.com)' } });
+        const resp = await fetch(url, { headers: { 'User-Agent': 'Save2Go/5.0 travel-app (outsidekashyap@gmail.com)' } });
         if (!resp.ok) return null;
         const data = await resp.json();
         if (!data.length) return null;
@@ -411,8 +437,11 @@ function initLeafletMapEngineCanvas() {
     }).setView([initialView.lat, initialView.lng], initialView.zoom);
 
     // Tile credit line — required by Stadia / CARTO / Esri free-tier terms.
-    // Styled small and translucent in style.css (.leaflet-control-attribution).
-    L.control.attribution({ position: 'bottomright', prefix: false }).addTo(leafletMapInstance);
+    // UX-D-26 (batch 19, 21 Dec 2026): the 8 px credit sat at the bottom-right, under the tab bar, so no
+    // tile credit was visible anywhere. Now a 28 px "©" button (44 px hit area) under the weather pill opens
+    // the live Leaflet credit text at 12 px (it follows the base layer and the sky overlay's layer).
+    _s2gAttrCtrl = L.control.attribution({ position: 'topleft', prefix: false }).addTo(leafletMapInstance);
+    _s2gBuildCreditToggle(_s2gAttrCtrl);
 
     setMapBaseLayerProviderSource(currentMapStyleKey);
     mapMarkersLayerGroup = L.layerGroup().addTo(leafletMapInstance);
@@ -477,6 +506,8 @@ function initLeafletMapEngineCanvas() {
 
         // 350 ms tile-settle buffer
         setTimeout(() => {
+            // UX-A-03 (batch 13, 21 Dec 2026): hide through the launch controller (logs the time, stops its timers)
+            if (typeof window.s2gLaunchHide === 'function') { window.s2gLaunchHide('ready'); return; }
             const el = document.getElementById('mapCanvasWarmupLoader');
             if (!el || el.style.display === 'none') return;
             el.style.pointerEvents = 'none';
@@ -609,6 +640,7 @@ function setMapBaseLayerProviderSource(styleKey) {
     }
 
     activeBaseTileLayer = L.tileLayer(providerUrl, attributionMeta).addTo(leafletMapInstance);
+    _s2gWatchTiles(activeBaseTileLayer);   // UX-B-31 (batch 16)
     currentMapStyleKey = styleKey;
     localStorage.setItem('compass_map_style', styleKey);
     _syncTileProviderButtons();
@@ -676,6 +708,8 @@ function updateGpsHudStatus(statusKey, labelText) {
     if (typeof onHudGpsStateChange === 'function') onHudGpsStateChange();
     // UX-B-09 (batch 8): the compass button mirrors every GPS state change (finding / live / off)
     if (typeof syncCameraLockVisualUIState === 'function') syncCameraLockVisualUIState();
+    // UX-A-27 (batch 14): the hub / Settings location rows follow every state change, even when the label text is unchanged
+    if (typeof _gpsNotifyState === 'function') setTimeout(_gpsNotifyState, 0);
 }
 
 /**
@@ -698,10 +732,16 @@ const _GPS_QUIET_RETRY_MAX = 3;
 function _gpsSoftFail(errorType) {
     const userTapped = _gpsUserInitiated;
     _gpsUserInitiated = false;
+    // UX-B-38 (batch 16): a compass press that is still waiting gets the fallback (map moves + "Try again") now
+    let handled = false;
+    if (_compassAwaitingFix && !cachedUserCoords) {
+        _compassAwaitingFix = false; _cmpClearFallbackTimer(); _gpsSoftNoticeShown = true; handled = true;
+        _s2gShowFallback(errorType === 'signal_timeout' ? 'Still no GPS.' : 'Can\u2019t find you yet.');
+    }
     const msg = errorType === 'signal_timeout'
         ? 'Still no GPS. Try near a window or outdoors.'
         : "Can't find your location. Check location services are on.";
-    if (userTapped || !_gpsSoftNoticeShown) {
+    if (!handled && (userTapped || !_gpsSoftNoticeShown)) {
         _gpsSoftNoticeShown = true;
         const retry = () => { _gpsQuietRetries = 0; _gpsUserInitiated = true; startLiveHardwareGPSTracking(); };
         if (typeof window.v6Snack === 'function') window.v6Snack(msg, 'Try again', retry, 7000);
@@ -720,6 +760,34 @@ function _gpsSoftFail(errorType) {
     }
 }
 
+// UX-B-31 (batch 16, 21 Dec 2026): notice when map tiles fail. Before: no tileerror handler at all, so on
+// captive or failing Wi-Fi the map went grey with pins floating on it and nothing said why.
+// Now: 6 tile errors within 5 s → window.s2gTilesFailing = true + 's2g-tiles' event (ui_v6.js shows the strip);
+// a load cycle with no errors clears it; coming back online redraws the failed tiles.
+window.s2gTilesFailing = false;
+let _s2gTileErrTimes = [], _s2gTileCycleErrs = 0;
+function _s2gSetTilesFailing(v) {
+    if (window.s2gTilesFailing === v) return;
+    window.s2gTilesFailing = v;
+    try { window.dispatchEvent(new Event('s2g-tiles')); } catch (_) {}
+}
+function _s2gWatchTiles(layer) {
+    if (!layer || layer._s2gWatched) return;
+    layer._s2gWatched = true;
+    _s2gTileCycleErrs = 0;   // a new layer starts its first load cycle before we attach
+    layer.on('loading', () => { _s2gTileCycleErrs = 0; });
+    layer.on('tileerror', () => {
+        const now = Date.now();
+        _s2gTileCycleErrs++;
+        _s2gTileErrTimes = _s2gTileErrTimes.filter(t => now - t < 5000); _s2gTileErrTimes.push(now);
+        if (_s2gTileErrTimes.length >= 6) _s2gSetTilesFailing(true);
+    });
+    layer.on('load', () => { if (_s2gTileCycleErrs === 0) { _s2gTileErrTimes = []; _s2gSetTilesFailing(false); } });
+}
+window.addEventListener('online', () => {
+    if (window.s2gTilesFailing && activeBaseTileLayer && activeBaseTileLayer.redraw) { _s2gTileErrTimes = []; activeBaseTileLayer.redraw(); }
+});
+
 function _showGpsErrorModal(errorType) {
     if (errorType !== 'permission_denied') { _gpsSoftFail(errorType); return; }
     _gpsUserInitiated = false;
@@ -737,13 +805,34 @@ function _showGpsErrorModal(errorType) {
         return;
     }
 
+    const stepsEl = document.getElementById('gpsModalSteps');
+    const noteEl  = document.getElementById('gpsModalNote');
+    if (stepsEl) { stepsEl.innerHTML = ''; stepsEl.classList.add('hidden'); }
+    if (noteEl) noteEl.textContent = '';
     if (errorType === 'permission_denied') {
+        // UX-A-27 (batch 14): blocked = numbered steps for this platform + Try again (re-checks without a reload).
+        // Before: "Allow location for this site in your browser or phone settings, then try again." + OK.
+        const ps = _gpsPlatformSteps();
         iconEl.className      = 'text-3xl text-red-500';
         iconEl.innerHTML      = '<i class="fa-solid fa-ban"></i>';
         titleEl.textContent   = 'Location is blocked';
-        msgEl.textContent     = 'Allow location for this site in your browser or phone settings, then try again.';
-        btnEl.textContent     = 'OK';
-        btnEl.onclick         = () => modal.classList.add('hidden');
+        msgEl.textContent     = `Save2Go can't see where you are. To turn it on in ${ps.where}:`;
+        if (stepsEl) {
+            ps.steps.forEach(t => { const li = document.createElement('li'); li.textContent = t; stepsEl.appendChild(li); });
+            stepsEl.classList.remove('hidden');
+        } else msgEl.textContent += ' ' + ps.steps.join(' ');
+        btnEl.textContent     = 'Try again';
+        btnEl.onclick         = () => { if (noteEl) noteEl.textContent = 'Checking…'; _pollGpsForModalRecovery(); };
+        // UX-B-38 (batch 16, 21 Dec 2026): the dialog offers a way to keep using the map without location.
+        // Before: "Try again" / "Not now" only, and the map stayed wherever it was. Now the second button
+        // shows the trip city ("Show Paris instead") when there is one; it stays "Not now" otherwise.
+        _gpsBlockedModalShown = true;
+        setTimeout(() => {
+            const sec = document.getElementById('gpsModalSecondaryBtn'); if (!sec) return;
+            const fb = _s2gFallbackTarget();
+            sec.textContent = fb.city ? `Show ${fb.label} instead` : 'Not now';
+            sec.onclick = () => { modal.classList.add('hidden'); if (fb.city) _s2gShowFallback('Location is off.', { action: 'how' }); };
+        }, 0);
     } else if (errorType === 'signal_timeout') {
         iconEl.className      = 'text-3xl text-amber-400';
         iconEl.innerHTML      = '<i class="fa-solid fa-satellite-dish"></i>';
@@ -782,19 +871,83 @@ function handleGpsBadgeClickAction(event) {
     startLiveHardwareGPSTracking();
 }
 
+// UX-A-27 (batch 14, 21 Dec 2026): one answer to "what is location doing right now?", used by the hub
+// row, the Settings row and the hub tap. Before: the hub showed the HUD label ("GPS Off") plus
+// "· Tap to turn on" for every non-live case, so blocked, not asked, no signal and "off" read the same,
+// and monitorNativeGpsPermissions() was defined but never called.
+// States: on · searching · blocked · unavailable (position unavailable) · nosignal (timed out) ·
+//         not_asked (permission "prompt") · off · unsupported (no Geolocation API).
+let _gpsPermState = 'unknown';   // permissions.query result where supported (Firefox/Safari may not support it)
+let _gpsLastErr   = 0;           // last geolocation error code: 1 denied, 2 unavailable, 3 timeout; 0 after a fix
+function _gpsNotifyState() { if (typeof window.v6RefreshAvatar === 'function') { try { window.v6RefreshAvatar(); } catch (_) {} } }
+window.s2gLocationState = function () {
+    if (!navigator.geolocation) return 'unsupported';
+    if (gpsStatusCachedBool) return 'on';
+    if (_gpsSyncingInProgress || _gpsQuietRetryTimer) return 'searching';
+    // a dismissed prompt also reports PERMISSION_DENIED but leaves the permission at "prompt": that is "not asked", not blocked
+    if (_gpsPermState === 'denied' || (gpsLastKnownDenied && _gpsPermState === 'unknown')) return 'blocked';
+    if (_gpsPermState === 'prompt') return 'not_asked';
+    if (_gpsLastErr === 2) return 'unavailable';
+    if (_gpsLastErr === 3) return 'nosignal';
+    return 'off';
+};
 function monitorNativeGpsPermissions() {
     if (navigator.permissions && navigator.permissions.query) {
+        // feature-detect: some browsers reject "geolocation" here, so a failure just leaves the state unknown
         navigator.permissions.query({ name: 'geolocation' }).then(status => {
             const checkState = () => {
+                const was = _gpsPermState;
+                _gpsPermState = status.state;
                 if (status.state === 'denied') { 
                     gpsStatusCachedBool = false; 
                     updateGpsHudStatus('off', "GPS Off"); 
+                } else if (status.state === 'granted' && was === 'denied') {
+                    // fixed in system/browser settings and came back: clear the block and try again quietly
+                    gpsLastKnownDenied = false; _gpsLastErr = 0;
+                    const modal = document.getElementById('gpsInstructionsOverlayModal');
+                    if (modal && !modal.classList.contains('hidden')) _pollGpsForModalRecovery();
+                    else if (!gpsStatusCachedBool && !_gpsSyncingInProgress) startLiveHardwareGPSTracking();
                 }
+                _gpsNotifyState();
             };
             status.onchange = checkState; checkState();
-        });
+        }).catch(() => {});
     }
 }
+// re-read when the app comes back to the foreground (people fix permissions in system settings)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') monitorNativeGpsPermissions(); });
+setTimeout(monitorNativeGpsPermissions, 0);
+
+// UX-A-27 (batch 14): numbered steps for the platform we are running on. These follow the current
+// iOS 17-18 / Android Chrome menus and still need checking on real devices (iOS home-screen app,
+// Safari tab, Android Chrome tab, Android installed app).
+function _gpsPlatformSteps() {
+    const ua = navigator.userAgent || '';
+    const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    const android = /Android/i.test(ua);
+    const standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    if (ios && standalone) return { where: 'iPhone home-screen app', steps: [
+        'Open the Settings app, then Privacy & Security › Location Services, and make sure it is on.',
+        'In the same list, tap Safari Websites and choose “While Using the App”. Home-screen apps use this setting.',
+        'Come back to Save2Go and tap Try again.'] };
+    if (ios) return { where: 'Safari on iPhone', steps: [
+        'Tap “aA” (or the page menu) in the address bar, then Website Settings.',
+        'Set Location to Ask or Allow. If it is greyed out, turn on Settings › Privacy & Security › Location Services › Safari Websites.',
+        'Come back here and tap Try again.'] };
+    if (android && standalone) return { where: 'Android app', steps: [
+        'Touch and hold the Save2Go icon, then tap App info (ⓘ).',
+        'Tap Permissions › Location and choose Allow. Also check that Location is on in your quick settings.',
+        'Come back to Save2Go and tap Try again.'] };
+    if (android) return { where: 'Chrome on Android', steps: [
+        'Tap the icon to the left of the address bar, then Permissions (or Site settings).',
+        'Turn Location on. Also check that Location is on in your quick settings.',
+        'Tap Try again.'] };
+    return { where: 'this browser', steps: [
+        'Click the icon to the left of the address bar.',
+        'Set Location to Allow for this site.',
+        'Tap Try again. If nothing changes, reload the page.'] };
+}
+window.s2gLocationSteps = _gpsPlatformSteps;
 
 function startLiveHardwareGPSTracking() {
     if (!navigator.geolocation) {
@@ -835,6 +988,7 @@ function startLiveHardwareGPSTracking() {
             }
             gpsStatusCachedBool = false;
             isCameraLocked      = false;
+            _gpsLastErr = 3;   // UX-A-27 (batch 14)
             syncCameraLockVisualUIState();
             updateGpsHudStatus('off', 'GPS Off');
             _showGpsErrorModal('signal_timeout');
@@ -847,6 +1001,7 @@ function startLiveHardwareGPSTracking() {
             // Clear the hard timeout — a fix arrived, no need to force GPS Off
             if (_gpsSyncTimeoutId !== null) { clearTimeout(_gpsSyncTimeoutId); _gpsSyncTimeoutId = null; }
             _gpsSyncingInProgress = false;
+            _gpsLastErr = 0;   // UX-A-27 (batch 14)
 
             gpsStatusCachedBool  = true;
             gpsLastKnownDenied   = false;
@@ -897,7 +1052,11 @@ function startLiveHardwareGPSTracking() {
 
                 if (isCameraLocked) {
                     leafletMapInstance.setView([userLat, userLon], leafletMapInstance.getZoom());
-                    if (_compassAwaitingFix) { _compassAwaitingFix = false; _compassAnnounce('Centered on you'); }   // UX-B-09
+                    if (_compassAwaitingFix) {
+                        _compassAwaitingFix = false; _compassAnnounce('Centered on you');   // UX-B-09
+                        _cmpClearFallbackTimer();                                           // UX-B-38 (batch 16)
+                        if (typeof window.v6Snack === 'function') window.v6Snack('Centered on you', null, null, 2500);
+                    }
                 }
             }
         },
@@ -907,6 +1066,7 @@ function startLiveHardwareGPSTracking() {
             if (_gpsSyncTimeoutId !== null) { clearTimeout(_gpsSyncTimeoutId); _gpsSyncTimeoutId = null; }
             _gpsSyncingInProgress = false;
 
+            _gpsLastErr = err.code || 0;   // UX-A-27 (batch 14)
             if (err.code === err.PERMISSION_DENIED) {
                 // User explicitly denied location — cannot recover without OS/browser settings change
                 gpsLastKnownDenied  = true;
@@ -1080,9 +1240,14 @@ function _pollGpsForModalRecovery() {
             _gpsSyncingInProgress = false;
 
             if (err.code === err.PERMISSION_DENIED) gpsLastKnownDenied = true;
+            _gpsLastErr = err.code || 0;
             gpsStatusCachedBool = false;
             updateGpsHudStatus('off', 'GPS Off');
             // Modal stays visible — user still needs to change their settings
+            // UX-A-27 (batch 14): say that the check ran, so Try again never looks like it did nothing
+            const note = document.getElementById('gpsModalNote');
+            if (note) note.textContent = err.code === err.PERMISSION_DENIED ? 'Still blocked. Follow the steps above, then try again.' : "Location is allowed now, but there's no position yet. Try again in a moment.";
+            _gpsNotifyState();
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -1128,6 +1293,38 @@ function _playYouAreHerePulse() {
     }, 2200);
 }
 
+// UX-B-38 (batch 16, 21 Dec 2026): when we can't centre on the user, still move the map somewhere useful and
+// say so. Target: the cities you're viewing (fit their pins), else stay on your last view.
+let _gpsBlockedModalShown = false;
+let _cmpFallbackTimer = null;
+function _s2gFallbackTarget() {
+    const cities = (typeof checkedCitiesStateArray !== 'undefined' && Array.isArray(checkedCitiesStateArray)) ? checkedCitiesStateArray : [];
+    const pts = [];
+    if (cities.length && Array.isArray(travelSpots) && typeof _resolveSpotCoords === 'function') {
+        travelSpots.forEach(sp => { if (cities.includes(sp.city)) { const c = _resolveSpotCoords(sp); if (c) pts.push([c.lat, c.lon]); } });
+    }
+    if (!pts.length) return { city: null, label: 'your last view', pts };
+    return { city: cities[0], label: cities.length === 1 ? cities[0] : `${cities[0]} and ${cities.length - 1} more`, pts };
+}
+function _s2gShowFallback(lead, opts) {
+    // We stop waiting once we've moved the map for the user: a late fix must not yank the view away again.
+    _compassAwaitingFix = false; _cmpClearFallbackTimer(); _gpsSoftNoticeShown = true;
+    const fb = _s2gFallbackTarget();
+    if (fb.pts.length && leafletMapInstance) {
+        isCameraLocked = false;
+        // Median of the city's pins (same rule as getPlaceTarget), so a few far-away day trips don't zoom out to a country
+        const med = a => { const v = a.slice().sort((x, y) => x - y); return v[Math.floor(v.length / 2)]; };
+        try { leafletMapInstance.setView([med(fb.pts.map(p => p[0])), med(fb.pts.map(p => p[1]))], 13); } catch (_) {}
+    }
+    syncCameraLockVisualUIState();
+    const msg = `${lead} Showing ${fb.label}.`;
+    _compassAnnounce(msg);
+    if (typeof window.v6Snack !== 'function') return;
+    if (opts && opts.action === 'how') window.v6Snack(msg, 'How to turn it on', () => _showGpsErrorModal('permission_denied'), 8000);
+    else window.v6Snack(msg, 'Try again', () => { _gpsQuietRetries = 0; _gpsUserInitiated = true; triggerRecenterToGpsHardwareAction(); }, 8000);
+}
+function _cmpClearFallbackTimer() { if (_cmpFallbackTimer) { clearTimeout(_cmpFallbackTimer); _cmpFallbackTimer = null; } }
+
 function triggerRecenterToGpsHardwareAction(event) {
     if (event) event.stopPropagation();
 
@@ -1151,9 +1348,12 @@ function triggerRecenterToGpsHardwareAction(event) {
     }
 
     // ── State C: GPS known denied — show correct modal, no map changes ────────
+    // UX-B-38 (batch 16): the dialog opens once per session; after that a press moves the map to the trip city
+    // and a snackbar offers "How to turn it on" (re-opens the steps). Before: the same dialog on every press.
     if (!navigator.geolocation || gpsLastKnownDenied) {
-        _showGpsErrorModal('permission_denied');
         updateGpsHudStatus('off', 'GPS Off');
+        if (_gpsBlockedModalShown) { _s2gShowFallback('Location is off.', { action: 'how' }); return; }
+        _showGpsErrorModal('permission_denied');
         syncCameraLockVisualUIState();
         _compassAnnounce('Location is off. Allow it in your browser settings.');   // UX-B-09
         return;
@@ -1195,6 +1395,14 @@ function triggerRecenterToGpsHardwareAction(event) {
         isCameraLocked = true;
         _compassAwaitingFix = true;
         _compassAnnounce('Finding your location…');
+        // UX-B-38 (batch 16, 21 Dec 2026): say it on screen too (was screen-reader only), and if no fix arrives in
+        // 15 s show the trip city instead of leaving the map where it was ("Try again" asks once more).
+        if (typeof window.v6Snack === 'function') window.v6Snack('Finding your location…', null, null, 15000);
+        _cmpClearFallbackTimer();
+        _cmpFallbackTimer = setTimeout(() => {
+            _cmpFallbackTimer = null;
+            if (_compassAwaitingFix && !cachedUserCoords) _s2gShowFallback('Can\u2019t find you yet.');
+        }, 15000);
     }
 
     // ── 3. Background GPS refresh ─────────────────────────────────────────────
@@ -1687,13 +1895,33 @@ function plotDynamicMarkersOnCanvasMap() {
                 const clusterHTML = `<div class="cluster-map-cube">${clusterSize}</div>`;
                 const clusterIcon = L.divIcon({ html: clusterHTML, className: '', iconSize: [40, 40], iconAnchor: [20, 20] });
                 const clusterMarker = L.marker([cluster.leadLatLng.lat, cluster.leadLatLng.lng], { icon: clusterIcon });
+                // UX-B-27 (batch 15, 21 Dec 2026): a cluster tap shows its members.
+                // Before: setView(lead point, zoom + 2) — it zoomed to one member, not all, and spots sharing one
+                // address never separated. Now: members spread over more than ~15 m → fit them all on screen
+                // (max zoom 17, where pins fan out); members on one spot, or the map already at max zoom →
+                // open the spots list with just those members ("3 spots here").
+                const _members = cluster.spots.map(s => _resolveSpotCoords(s)).filter(Boolean);
+                const _mBounds = L.latLngBounds(_members.map(c => [c.lat, c.lon]));
+                const _spanM   = leafletMapInstance.distance(_mBounds.getSouthWest(), _mBounds.getNorthEast());
+                const _oneSpot = _spanM < 15;
                 clusterMarker.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
-                    const maxZoomPossible = leafletMapInstance.getMaxZoom();
-                    const targetZoomLevel = Math.min(leafletMapInstance.getZoom() + 2, maxZoomPossible);
-                    leafletMapInstance.setView([cluster.leadLatLng.lat, cluster.leadLatLng.lng], targetZoomLevel, { animate: true });
+                    const map = leafletMapInstance;
+                    const atMax = map.getZoom() >= map.getMaxZoom();
+                    if ((_oneSpot || atMax) && typeof window.v6OpenSpotsList === 'function') {
+                        window.v6OpenSpotsList(cluster.spots, `${clusterSize} spots here`);
+                        return;
+                    }
+                    map.stop();   // a rapid second tap cancels the first camera move (MI-61)
+                    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    try { isCameraLocked = false; if (typeof syncCameraLockVisualUIState === 'function') syncCameraLockVisualUIState(); } catch (_) {}
+                    map.fitBounds(_mBounds, { paddingTopLeft: [64, 150], paddingBottomRight: [64, 170], maxZoom: 17, animate: !reduce });
                 });
                 mapMarkersLayerGroup.addLayer(clusterMarker);
+                const _cEl = clusterMarker.getElement && clusterMarker.getElement();
+                if (_cEl) _cEl.setAttribute('aria-label', _oneSpot
+                    ? `${clusterSize} spots at the same place. Opens a list`
+                    : `${clusterSize} spots. Zooms in to show them`);
             }
         }
     });
@@ -1928,10 +2156,15 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const hasValidMapDestination = (directMapsUrl !== "" && directMapsUrl !== "N/A") || (rawLat !== "" && rawLat !== "0" && rawLng !== "" && rawLng !== "0");
 
     if (!hasValidMapDestination) {
-        actionBtn.innerHTML = "<i class='fa-solid fa-location-pin-lock'></i> No location"; 
+        // UX-B-05 (batch 15, 21 Dec 2026): the disabled state says why. Before: "No location". Now: "No map location saved".
+        actionBtn.innerHTML = "<i class='fa-solid fa-location-pin-lock' aria-hidden='true'></i> No map location saved";
+        actionBtn.setAttribute('aria-disabled', 'true');
         actionBtn.className = "px-6 bg-slate-950 border border-slate-800 text-amber-400 flex items-center justify-center rounded-xl text-sm font-black h-12 whitespace-nowrap";
     } else {
-        actionBtn.innerHTML = "<i class='fa-solid fa-diamond-turn-right'></i> Directions";
+        // UX-B-05 (batch 15, 21 Dec 2026): "Directions" → "Open in Maps" + external-link glyph, because this hands
+        // the spot to Google Maps. "Route on map" is the in-app route sheet; "Show on map" is the Tasks jump.
+        actionBtn.removeAttribute('aria-disabled');
+        actionBtn.innerHTML = "<i class='fa-solid fa-diamond-turn-right' aria-hidden='true'></i> Open in Maps <i class='fa-solid fa-arrow-up-right-from-square v6-ext-ico' aria-hidden='true'></i>";
         actionBtn.className = "px-4 bg-slate-950 border border-slate-800 text-slate-300 flex items-center justify-center rounded-xl text-xs font-bold h-12 whitespace-nowrap";
     }
 
@@ -2538,6 +2771,60 @@ let _sgCenterDarknessMod = 1.0;  // 0.05 (day) → 1.0 (astronomical night)
 let _sgTonightIndices    = [];   // [{index, timeStr}] — tonight's astronomical night hours in the 48-h hourly forecast
 let _sgSpotDetailData    = null; // last hitbox tapped for bottom HUD
 
+// ── UX-D-26 (batch 19, 21 Dec 2026): collapsible map credit ─────────
+var _s2gAttrCtrl = null;
+function _s2gBuildCreditToggle(ctrl) {
+    const box = ctrl && ctrl.getContainer && ctrl.getContainer();
+    if (!box || box.dataset.s2g) return;
+    box.dataset.s2g = '1';
+    box.id = 's2gMapCreditText';
+    const wrap = L.DomUtil.create('div', 's2g-map-credit leaflet-control');
+    box.parentNode.insertBefore(wrap, box);
+    const btn = L.DomUtil.create('button', 's2g-map-credit-btn', wrap);
+    btn.type = 'button';
+    btn.textContent = '©';
+    btn.setAttribute('aria-label', 'Map and data credits');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', 's2gMapCreditText');
+    wrap.appendChild(box);
+    L.DomEvent.disableClickPropagation(wrap);
+    L.DomEvent.disableScrollPropagation(wrap);
+    const set = open => { wrap.classList.toggle('is-open', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); };
+    btn.addEventListener('click', () => set(!wrap.classList.contains('is-open')));
+    wrap.addEventListener('keydown', e => { if (e.key === 'Escape' && wrap.classList.contains('is-open')) { e.stopPropagation(); set(false); btn.focus(); } });
+    if (leafletMapInstance) leafletMapInstance.on('movestart', () => set(false));
+}
+
+// ── UX-D-12 (batch 19, 21 Dec 2026): overlay clock in the place's local time ─────────
+// The grid is fetched with timezone=UTC (its hour indices are UTC-based), and the legend/HUD printed those
+// UTC hours bare ("18:00–20:00" for a 7–9 PM window in Paris). The centre's IANA zone now comes free with the
+// AOD request (timezone=auto); labels are formatted in that zone, 12-hour like the weather sheet, with the zone
+// tag when it differs from the phone ("7 – 9 PM CET").
+var _sgOverlayTz = null;   // { tz, abbr } for the overlay centre
+function _sgOverlayZone() {
+    if (_sgOverlayTz) return _sgOverlayTz;
+    if (typeof _s2gPlaceTz !== 'undefined' && _s2gPlaceTz) return _s2gPlaceTz;
+    return null;   // unknown → phone's clock, labelled as such
+}
+function _sgFmtUtcHour(timeStr) {
+    if (!timeStr) return '--';
+    const d = new Date(timeStr + ':00Z');
+    const z = _sgOverlayZone();
+    return (typeof _s2gFmtHourIn === 'function') ? _s2gFmtHourIn(d, z ? z.tz : undefined) : timeStr.slice(11, 16) + ' UTC';
+}
+function _sgZoneTag() {
+    const z = _sgOverlayZone();
+    if (!z) return '';
+    return (typeof _s2gTzDiffers === 'function' && _s2gTzDiffers(z.tz)) ? ' ' + _s2gTzAbbr(z.tz, z.abbr) : '';
+}
+/** "7 – 9 PM CET" (shared AM/PM collapsed) */
+function _sgFmtUtcRange(a, b) {
+    let s = _sgFmtUtcHour(a), e = _sgFmtUtcHour(b);
+    const ps = s.slice(-2), pe = e.slice(-2);
+    if (ps === pe && /M$/.test(ps)) s = s.slice(0, -3);
+    return `${s} – ${e}${_sgZoneTag()}`;
+}
+
 // ── Public: activate overlay ─────────────────────────────────────
 function sgActivateOverlay(radiusKm) {
     if (!leafletMapInstance) return;
@@ -2550,7 +2837,8 @@ function sgActivateOverlay(radiusKm) {
         _sgLpTileLayer = L.tileLayer(
             'https://djlorenz.github.io/astronomy/lp2022/overlay/tiles/{z}/{x}/{y}.png',
             {
-                attribution: '© <a href="https://djlorenz.github.io/astronomy/lp2022/" target="_blank">Falchi LP 2022</a>',
+                // UX-D-26 (batch 19): credit the atlas actually used (was "Falchi LP 2022")
+                attribution: 'Light pollution © <a href="https://djlorenz.github.io/astronomy/lp2022/" target="_blank" rel="noopener">David J. Lorenz, atlas 2022</a>',
                 opacity:  0.55,
                 maxZoom:  12,
                 minZoom:  3,
@@ -2874,6 +3162,8 @@ async function _sgFetchCenterAod(lat, lon, signal) {
         const resp = await fetch(url, { signal });
         if (!resp.ok) return;
         const json = await resp.json();
+        // UX-D-12 (batch 19): the centre's zone (timezone=auto) for overlay time labels
+        if (json && json.timezone) _sgOverlayTz = { tz: json.timezone, abbr: json.timezone_abbreviation || '' };
         const aod  = json?.current?.aerosol_optical_depth ?? 0.1;
         const dust = json?.current?.dust                  ?? 0;   // µg/m³
 
@@ -3004,7 +3294,7 @@ function _sgComputeTonightBestWindow(hourlyScores) {
     if (!hourlyScores || hourlyScores.length === 0) return null;
     if (hourlyScores.length === 1) {
         return { start: hourlyScores[0].timeStr, end: hourlyScores[0].timeStr, startIdx: 0,
-                 label: _sgFormatHourStr(hourlyScores[0].timeStr) };
+                 label: _sgFmtUtcHour(hourlyScores[0].timeStr) + _sgZoneTag() };   // UX-D-12 (batch 19)
     }
     let bestSum = -1, bestIdx = 0;
     for (let i = 0; i < hourlyScores.length - 1; i++) {
@@ -3016,7 +3306,7 @@ function _sgComputeTonightBestWindow(hourlyScores) {
         start:    hourlyScores[bestIdx].timeStr,
         end:      hourlyScores[endIdx].timeStr,
         startIdx: bestIdx,
-        label:    `${_sgFormatHourStr(hourlyScores[bestIdx].timeStr)}–${_sgFormatHourStr(hourlyScores[endIdx].timeStr)}`
+        label:    _sgFmtUtcRange(hourlyScores[bestIdx].timeStr, hourlyScores[endIdx].timeStr)   // UX-D-12 (batch 19): was bare UTC "18:00–20:00"
     };
 }
 
@@ -3120,6 +3410,7 @@ function _sgRefresh() {
         darknessEl.className   = `text-[8px] font-bold uppercase tracking-widest text-center mt-0.5 ${cls}`;
     }
 
+    _sgOverlayTz = null;   // UX-D-12 (batch 19): re-read for the new centre (AOD response)
     // ② Compute tonight's astronomical night window (pure math, no API needed)
     _sgTonightIndices = _sgComputeTonightHourIndices(lat, lon);
 
@@ -3593,7 +3884,7 @@ function sgShowSpotDetail(hitbox) {
             const bestStartIdx = win ? win.startIdx : 0;
             strip.innerHTML = hrs.map((h, i) => {
                 const { r: hr, g: hg, b: hb } = _sgScoreToRgb(h.score);
-                const label  = h.timeStr ? h.timeStr.slice(11, 16) : ('H' + i);
+                const label  = h.timeStr ? _sgFmtUtcHour(h.timeStr) : ('H' + i);   // UX-D-12 (batch 19): was UTC "HH:MM"
                 const isBest = (i === bestStartIdx || i === bestStartIdx + 1);
                 const bg     = isBest ? 'rgba(124,58,237,0.28)' : 'rgba(30,27,46,0.9)';
                 const border = isBest ? '1px solid rgba(139,92,246,0.55)' : '1px solid transparent';
@@ -3829,9 +4120,9 @@ async function _rteParseGoogleMapsUrl(url) {
 // ── Formatting helpers ────────────────────────────────────────────────────
 
 /** Format metres → "1.2 km" or "800 m". */
-function _rteFormatDistance(m) {
-    return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m';
-}
+// UX-B-37 (batch 16, 21 Dec 2026): delegates to the one app formatter (aap.js s2gFmtDistance).
+// Before: "1240.0 km" for long routes and "999 m" next to "1.0 km". Now: "1,240 km", locale decimals.
+function _rteFormatDistance(m) { return s2gFmtDistance(m); }
 
 /** Format seconds → "12 min" or "1 h 5 min". */
 function _rteFormatDuration(s) {
@@ -4003,6 +4294,7 @@ function _rteClearLayers() {
  */
 async function sgActivateRoute(opts) {
     const { start, end, mode = 'car' } = opts;
+    const fromName = opts.fromName || null, toName = opts.toName || null;   // UX-B-29 (batch 16)
 
     // Cancel any previous in-flight request
     if (_rteAbort) { _rteAbort.abort(); }
@@ -4019,11 +4311,12 @@ async function sgActivateRoute(opts) {
 
         const best = routes[0];
         _rteSetHUD(true, {
-            mode, estimated,
+            mode, estimated, fromName, toName,
             distance: _rteFormatDistance(best.distance),
             duration: _rteFormatDuration(best.duration),
             altCount: routes.length - 1,
         });
+        _rteHideRestoreChip();
 
         _rteToggleSettingsClearBtn(true);
 
@@ -4034,6 +4327,8 @@ async function sgActivateRoute(opts) {
                 start, end, mode,
                 routes,
                 savedAt: Date.now(),
+                fromName, toName,                                            // UX-B-29 (batch 16)
+                user: (typeof currentUser !== 'undefined' && currentUser) || null,
             }));
         } catch (_) { /* quota exceeded or private-browsing — silently skip */ }
 
@@ -4061,21 +4356,23 @@ function sgClearRoute() {
     _rteClearLayers();
     _rteSetHUD(false);
     _rteToggleSettingsClearBtn(false);
+    _rteHideRestoreChip();   // UX-B-29 (batch 16)
     // Remove the persisted route so it does not restore on next page load
     try { localStorage.removeItem('save2go_rte_v1'); } catch (_) {}
 }
 
 // UX-B-08 (batch 8, 18 Dec 2026): the route HUD × is now a 44 px target, so an accidental clear must be
 // undoable. Before: one tap removed the route for good. Now: "Route cleared" snackbar with Undo (6 s).
-function sgClearRouteFromHud() {
+function sgClearRouteFromHud(fromChip) {
     let saved = null;
     try { saved = localStorage.getItem('save2go_rte_v1'); } catch (_) {}
     sgClearRoute();
     if (!saved || typeof window.v6Snack !== 'function') return;
+    // UX-B-29 (batch 16, 21 Dec 2026): Undo window 6 s → 8 s, and Undo always redraws (even a route older than 24 h).
     window.v6Snack('Route cleared', 'Undo', () => {
         try { localStorage.setItem('save2go_rte_v1', saved); } catch (_) { return; }
-        _rteRestoreFromStorage();
-    }, 6000);
+        _rteRestoreFromStorage({ force: fromChip !== true });   // from the saved-route chip, Undo brings the chip back
+    }, 8000);
 }
 
 // ── Route persistence ─────────────────────────────────────────────────────
@@ -4085,12 +4382,59 @@ function sgClearRouteFromHud() {
  * The geometry is stored in full, so no network round-trip is needed.
  * Called once from initMap() after the Leaflet instance is ready.
  */
-function _rteRestoreFromStorage() {
+// UX-B-29 (batch 16, 21 Dec 2026): Before: every launch redrew the last route with only "Walking · 2.1 km /
+// about 28 min" — no ends, no age — even a week later. Now: the HUD names both ends when known and says how
+// old a restored route is ("saved 3 days ago"); a route older than 24 h is NOT drawn — a "Saved route" chip
+// offers Show (draws it) or × (clears it, with Undo). A route saved by another profile on this phone is left alone.
+const _RTE_STALE_MS = 24 * 60 * 60 * 1000;
+function _rteAgeText(savedAt) {
+    const ms = Date.now() - Number(savedAt || 0);
+    if (!savedAt || !isFinite(ms) || ms < 60 * 60 * 1000) return '';
+    const h = Math.floor(ms / 3600000), d = Math.floor(ms / 86400000);
+    if (h < 24) return `saved ${h} h ago`;
+    if (d === 1) return 'saved yesterday';
+    if (d < 30) return `saved ${d} days ago`;
+    try { return 'saved ' + new Date(Number(savedAt)).toLocaleDateString([], { day: 'numeric', month: 'short' }); } catch (_) { return 'saved a while ago'; }
+}
+function _rteNamesText(from, to) {
+    if (!from && !to) return '';
+    return `${from || 'Dropped pin'} \u2192 ${to || 'Dropped pin'}`;
+}
+function _rteHideRestoreChip() { const c = document.getElementById('rteRestoreChip'); if (c) c.classList.add('hidden'); }
+function _rteShowRestoreChip(data) {
+    let c = document.getElementById('rteRestoreChip');
+    if (!c) {
+        c = document.createElement('div');
+        c.id = 'rteRestoreChip'; c.className = 'v6-rte-restore hidden'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Saved route');
+        c.innerHTML = '<i class="fa-solid fa-route" aria-hidden="true"></i><span class="v6-rte-restore-txt"><b>Saved route</b><span></span></span>' +
+            '<button type="button" class="v6-rte-restore-go">Show</button>' +
+            '<button type="button" class="v6-rte-restore-x" aria-label="Clear saved route"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
+        document.body.appendChild(c);
+        c.querySelector('.v6-rte-restore-go').addEventListener('click', () => { _rteHideRestoreChip(); _rteRestoreFromStorage({ force: true }); });
+        c.querySelector('.v6-rte-restore-x').addEventListener('click', () => sgClearRouteFromHud(true));
+    }
+    const age = _rteAgeText(data.savedAt);
+    const bits = [_rteNamesText(data.fromName, data.toName), (data.mode === 'foot' ? 'Walking' : 'Driving')].filter(Boolean);
+    c.querySelector('.v6-rte-restore-txt b').textContent = 'Saved route' + (age ? ' \u00b7 ' + age.replace(/^saved /, '') : '');
+    c.querySelector('.v6-rte-restore-txt > span').textContent = bits.join(' · ');
+    if (age) bits.push(age);
+    c.querySelector('.v6-rte-restore-go').setAttribute('aria-label', 'Show saved route, ' + bits.join(', '));
+    c.classList.remove('hidden');
+}
+
+function _rteRestoreFromStorage(opts) {
+    const force = !!(opts && opts.force);
     try {
         const raw = localStorage.getItem('save2go_rte_v1');
         if (!raw) return;
         const data = JSON.parse(raw);
         if (!data || !Array.isArray(data.routes) || !data.routes.length) return;
+        if (!force && data.user && typeof currentUser !== 'undefined' && currentUser && data.user !== currentUser) return;
+        if (!force && data.savedAt && (Date.now() - data.savedAt) > _RTE_STALE_MS) {
+            _rteClearLayers(); _rteSetHUD(false); _rteShowRestoreChip(data);
+            return;
+        }
+        _rteHideRestoreChip();
 
         // Walking routes saved before batch 6 came from the car-only server: re-check their times.
         let estimated = false;
@@ -4101,6 +4445,7 @@ function _rteRestoreFromStorage() {
         const best = data.routes[0];
         _rteSetHUD(true, {
             mode: data.mode || 'car', estimated,
+            fromName: data.fromName || null, toName: data.toName || null, age: _rteAgeText(data.savedAt),
             distance: _rteFormatDistance(best.distance),
             duration: _rteFormatDuration(best.duration),
             altCount: data.routes.length - 1,
@@ -4130,10 +4475,14 @@ function _rteSetHUD(visible, info) {
     // Batch 6: say which mode the numbers are for, and when the time is an estimate.
     const modeWord = info.mode === 'foot' ? 'Walking' : 'Driving';
     if (distEl) distEl.textContent = `${modeWord} · ${info.distance || '--'}`;
-    if (durEl)  durEl.textContent  = info.estimated ? `about ${info.duration || '--'} (estimate)` : `about ${info.duration || '--'}`;
+    if (durEl)  durEl.textContent  = (info.estimated ? `about ${info.duration || '--'} (estimate)` : `about ${info.duration || '--'}`) + (info.age ? ` · ${info.age}` : '');
+    // UX-B-29 (batch 16): name both ends when known ("My location → Louvre"); unknown end = "Dropped pin"
+    const namesEl = document.getElementById('rteHudNames');
+    const names = _rteNamesText(info.fromName, info.toName);
+    if (namesEl) { namesEl.textContent = names; namesEl.classList.toggle('hidden', !names); }
     const modeIcon = hud.querySelector('.fa-route, .fa-car, .fa-person-walking');
     if (modeIcon) modeIcon.className = modeIcon.className.replace(/fa-(route|car|person-walking)/, info.mode === 'foot' ? 'fa-person-walking' : 'fa-car');
-    hud.setAttribute('aria-label', `${modeWord} route, ${info.distance || ''}, about ${info.duration || ''}${info.estimated ? ', estimated' : ''}`);
+    hud.setAttribute('aria-label', `${modeWord} route${names ? ', ' + names.replace(' \u2192 ', ' to ') : ''}, ${info.distance || ''}, about ${info.duration || ''}${info.estimated ? ', estimated' : ''}${info.age ? ', ' + info.age : ''}`);
     if (altBdg && altCnt) {
         const hasAlt = (info.altCount || 0) > 0;
         altBdg.classList.toggle('hidden', !hasAlt);

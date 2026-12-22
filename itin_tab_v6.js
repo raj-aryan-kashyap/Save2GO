@@ -1,4 +1,5 @@
 // ================================================================
+// UX-B-37 (batch 16, 21 Dec 2026): walk totals and nearby-spot distances use the app's one formatter s2gFmtDistance (aap.js).
 //  itin_tab_v6.js  —  Save2Go V6 · itinerary tab
 //
 //  1. Trips list (Happening now / Upcoming / Past) + day agenda with travel
@@ -86,11 +87,16 @@
         let next = null, nextDay = null;
         if (status === 'now') {
             const td = rd.find(d => d.date === t);
-            if (td) next = (td.timeline || []).find(s => !s.isDone && (s.sch_end || 0) > nowMin()) || null, nextDay = td;
-            if (!next) { const fd = rd.find(d => d.date > t && (d.timeline || []).some(s => !s.isDone)); if (fd) { nextDay = fd; next = fd.timeline.find(s => !s.isDone); } }
+            // UX-F-31 (batch 22, 21 Dec 2026): a skipped stop is never "Up next". Before: only !isDone was checked.
+            const open = s => !s.isDone && !s.isSkipped;
+            if (td) next = (td.timeline || []).find(s => open(s) && (s.sch_end || 0) > nowMin()) || null, nextDay = td;
+            if (!next) { const fd = rd.find(d => d.date > t && (d.timeline || []).some(open)); if (fd) { nextDay = fd; next = fd.timeline.find(open); } }
         }
         const dayNo = status === 'now' ? rd.findIndex(d => d.date >= t) + 1 : 0;
-        return { rd, first, last, status, total: all.length, done, next, nextDay, dayNo, days: rd.length };
+        // UX-F-31 (batch 22): today falls between two trip days (a gap). Before: the badge borrowed the next day's
+        // number ("Day 3 of 5"). Now: the card says "Between days · next is Day 3".
+        const gap = status === 'now' && !rd.some(d => d.date === t);
+        return { rd, first, last, status, total: all.length, done, next, nextDay, dayNo, gap, days: rd.length };
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -109,7 +115,8 @@
     const userKey = () => { try { return String(currentUser || '').trim().toLowerCase().replace(/\s+/g, '_'); } catch (_) { return ''; } };
     const pendKey = () => `v6_itin_pending_${userKey()}`;
     const pending = () => { try { return JSON.parse(localStorage.getItem(pendKey()) || '{}'); } catch (_) { return {}; } };
-    const setPending = p => { try { localStorage.setItem(pendKey(), JSON.stringify(p)); } catch (_) {} };
+    // UX-A-28 (batch 14, 21 Dec 2026): a full phone storage no longer fails silently (before: the error was swallowed)
+    const setPending = p => { try { localStorage.setItem(pendKey(), JSON.stringify(p)); } catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't save this change on the phone: storage is full. Stay online so it can sync.", 0, 'error'); } };
     // UX-F-15 (batch 12, 18 Dec 2026): honest sync wording. The trip POST is no-cors, so its reply can't be read and
     // nothing confirms the Sheet stored it. Before: green check + "Saved" as soon as the fetch resolved.
     // Now: "Saved on this phone · syncing" → "Saved on this phone · sent 14:05" (neutral, no green check);
@@ -131,6 +138,15 @@
         const p = Object.keys(pending()).length;
         const head = $('v6TripsSync');
         if (head) head.innerHTML = p ? `<i class="fa-solid fa-cloud-arrow-up"></i> ${p} ${p === 1 ? 'change' : 'changes'} waiting to sync` : '';
+        // UX-F-14 (batch 22): the "Not synced yet" tag on trip cards follows the queue without a full re-render
+        const pq = pending();
+        document.querySelectorAll('.v6-trip[data-id]').forEach(c => {
+            const tag = c.querySelector('.v6-trip-unsynced');
+            if (!pq[c.dataset.id] && tag) tag.remove();
+            else if (pq[c.dataset.id] && !tag) { const sub = c.querySelector('.v6-trip-sub'); if (sub) sub.insertAdjacentHTML('afterend', '<div class="v6-trip-unsynced"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Not synced yet · saved on this phone</div>'); }
+        });
+        // UX-A-28 (batch 14): the hub, avatar name and offline strip show the same count outside this tab
+        if (typeof window.v6RefreshAvatar === 'function') { try { window.v6RefreshAvatar(); } catch (_) {} }
     }
     function syncLabel(id) {
         const p = pending()[id];
@@ -277,6 +293,38 @@
     // ════════════════════════════════════════════════════════════════════
     //  1. TRIPS LIST
     // ════════════════════════════════════════════════════════════════════
+    // UX-C-27 (batch 18, 21 Dec 2026): the header search works on the Itinerary tab (backlog Option A). Before:
+    // a query typed here was saved as a spot search with no visible effect, and an AI question opened
+    // "Filter itineraries" with no search field while AI ran behind it. Now: on this tab the header searches
+    // trips by name, city, "staying at" and stop names/categories (no AI, works offline); the list shows
+    // "2 of 7 trips match “louvre”", matching cards say which stop matched, the chip row shows the query,
+    // and 0 matches offers "Search spots instead". Session only (not stored).
+    let itinQuery = '';
+    const fold = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    function queryHit(it, q) {
+        const words = fold(q).split(/\s+/).filter(Boolean); if (!words.length) return { ok: true };
+        const head = fold([it.title, it.city, it.config && it.config.base && it.config.base.label].join(' '));
+        const stops = [];
+        (it.days || []).forEach(d => (d && d.timeline || []).forEach(x => { const l = live(x) || {}; stops.push({ name: l.spot_name || x.spot_name || '', text: fold([x.spot_name, l.spot_name, x.category || l.category, l.city].join(' ')) }); }));
+        const all = head + ' ' + stops.map(s => s.text).join(' ');
+        if (!words.every(w => all.includes(w))) return { ok: false };
+        if (words.every(w => head.includes(w))) return { ok: true };
+        const st = stops.find(s => words.every(w => s.text.includes(w))) || stops.find(s => words.some(w => s.text.includes(w)));
+        return { ok: true, stop: st && st.name };
+    }
+    window.v6ItinQuery = () => itinQuery;
+    window.v6ItinQueryMatch = it => !itinQuery || queryHit(it, itinQuery).ok;
+    window.v6ItinSearch = function (q) {
+        itinQuery = String(q || '').trim();
+        const dv = $('itineraryDetailView');
+        if (itinQuery && dv && !dv.classList.contains('hidden') && has('closeItineraryDetailView')) closeItineraryDetailView();
+        else if (has('renderItineraryMasterDashboardWorkspace')) renderItineraryMasterDashboardWorkspace();
+        const list = itins(), n = list.filter(it => queryHit(it, itinQuery).ok).length;
+        if (has('v6RenderChips')) v6RenderChips();
+        const sc = $('itineraryMasterListScroll'); if (sc) sc.scrollTop = 0;
+        return { total: list.length, count: n };
+    };
+
     const origRenderMaster = window.renderItineraryMasterDashboardWorkspace;
     let pastOpen = false;
     function renderMaster() {
@@ -292,9 +340,11 @@
         hydrateAll();
         let starOnly = false, cities = [];
         try { starOnly = !!itinShowStarredOnly; cities = checkedCitiesStateArray || []; } catch (_) {}
-        const vis = itins().filter(it => (!starOnly || it.starred) && (!cities.length || cities.includes(it.city)));
+        const byFilter = itins().filter(it => (!starOnly || it.starred) && (!cities.length || cities.includes(it.city)));
+        const hits = new Map();   // UX-C-27 (batch 18): text search on top of city / Starred
+        const vis = byFilter.filter(it => { const h = queryHit(it, itinQuery); if (h.ok) hits.set(it.id, h.stop || ''); return h.ok; });
         const groups = { now: [], upcoming: [], past: [] };
-        vis.forEach(it => { const ti = tripInfo(it); groups[ti.status].push({ it, ti }); });
+        vis.forEach(it => { const ti = tripInfo(it); groups[ti.status].push({ it, ti, stop: hits.get(it.id) }); });
         const byStar = (a, b) => (b.it.starred ? 1 : 0) - (a.it.starred ? 1 : 0);
         groups.now.sort((a, b) => byStar(a, b) || (a.ti.first < b.ti.first ? -1 : 1));
         groups.upcoming.sort((a, b) => byStar(a, b) || ((a.ti.first || '9') < (b.ti.first || '9') ? -1 : 1));
@@ -302,18 +352,30 @@
         const wrap = document.createElement('div');
         wrap.className = 'v6-trips';
         let html = '';
-        if (!vis.length) {
+        const qq = itinQuery ? `“${esc(itinQuery)}”` : '';
+        if (itinQuery && !vis.length) {
+            html = `<div class="v6-empty-card"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><div class="v6-row-title">No trips match ${qq}</div>` +
+                `<div class="v6-row-sub">${byFilter.length < itins().length ? `Searched ${byFilter.length} of ${itins().length} trips (filters are on). ` : ''}Trip names, cities and stops are searched.</div>` +
+                `<div class="v6-empty-acts"><button class="v6-btn v6-btn-ghost" data-act="clearq">Clear search</button><button class="v6-btn v6-btn-ghost" data-act="spotsq">Search spots instead</button></div></div>`;
+        } else if (itinQuery) {
+            html = `<div class="v6-trips-note is-query" role="status"><span>${vis.length} of ${byFilter.length} ${byFilter.length === 1 ? 'trip matches' : 'trips match'} ${qq}</span><button data-act="clearq">Clear search</button></div>`;
+        }
+        if (!vis.length && !itinQuery) {
             html = `<div class="v6-empty-card"><i class="fa-regular fa-star"></i><div class="v6-row-title">${starOnly ? 'No starred trips' : 'No trips in this city'}</div><div class="v6-row-sub">${starOnly ? 'Star a trip to keep it here.' : 'Clear the city filter to see all trips.'}</div>
                 <button class="v6-btn v6-btn-ghost" data-act="${starOnly ? 'allstars' : 'allcities'}">Show all trips</button></div>`;
         }
-        const hidden = itins().length - vis.length;
-        if (hidden && vis.length) html += `<div class="v6-trips-note"><span>${hidden} trip${hidden !== 1 ? 's' : ''} hidden by ${starOnly ? 'the Starred filter' : 'the city filter'}</span><button data-act="${starOnly ? 'allstars' : 'allcities'}">Show all</button></div>`;
+        const hidden = itins().length - byFilter.length;
+        if (hidden && byFilter.length && (vis.length || !itinQuery)) html += `<div class="v6-trips-note"><span>${hidden} trip${hidden !== 1 ? 's' : ''} hidden by ${starOnly ? 'the Starred filter' : 'the city filter'}</span><button data-act="${starOnly ? 'allstars' : 'allcities'}">Show all</button></div>`;
+        // UX-F-14 (batch 22, 21 Dec 2026): a failed load with trips already on the phone shows them plus one inline row.
+        // Before: nothing said the list might be out of date. Now: "Couldn't refresh your trips · Try again".
+        let lst = ''; try { lst = has('_getItinSyncState') ? _getItinSyncState().status : ''; } catch (_) {}
+        if (lst === 'error') html = `<div class="v6-trips-note is-warn" role="status"><span>${navigator.onLine === false ? "You're offline · showing trips saved on this phone" : "Couldn't refresh your trips · showing the copy on this phone"}</span><button data-act="retryload">Try again</button></div>` + html;
         const sec = (title, arr, cls) => arr.length ? `<div class="v6-trips-sec ${cls || ''}">${title}</div>` + arr.map(card).join('') : '';
         html += sec('Happening now', groups.now) + sec('Upcoming', groups.upcoming);
         if (groups.past.length) {
-            const shown = pastOpen ? groups.past : groups.past.slice(0, 2);
+            const shown = (pastOpen || itinQuery) ? groups.past : groups.past.slice(0, 2);   // UX-C-27: a search shows every match
             html += `<div class="v6-trips-sec">Past · ${groups.past.length}</div>` + shown.map(card).join('');
-            if (groups.past.length > 2) html += `<button class="v6-trips-more" data-act="past">${pastOpen ? 'Show fewer' : `Show ${groups.past.length - 2} more`}</button>`;
+            if (groups.past.length > 2 && !itinQuery) html += `<button class="v6-trips-more" data-act="past">${pastOpen ? 'Show fewer' : `Show ${groups.past.length - 2} more`}</button>`;
         }
         wrap.innerHTML = html;
         list.appendChild(wrap);
@@ -323,9 +385,12 @@
                 e.stopPropagation();
                 if (b.dataset.act === 'star') return toggleItineraryStar(b.dataset.id);
                 if (b.dataset.act === 'past') { pastOpen = !pastOpen; return renderMaster(); }
+                if (b.dataset.act === 'clearq') { window.v6ItinSearch(''); const si = $('v6SearchInput'); if (si) si.focus(); return; }   // UX-C-27
+                if (b.dataset.act === 'spotsq') { const q = itinQuery; window.v6ItinSearch(''); if (has('v6SearchSpotsFrom')) v6SearchSpotsFrom(q); return; }
                 if (b.dataset.act === 'allstars') return setItinFilterState(false);
                 if (b.dataset.act === 'allcities') { try { checkedCitiesStateArray = []; localStorage.setItem('compass_active_cities', '[]'); if (has('commitFilterChanges')) commitFilterChanges(); if (has('updateCityHUDTriggerButtonLabelText')) updateCityHUDTriggerButtonLabelText(); } catch (_) {} return renderMaster(); }
                 if (b.dataset.act === 'again') { if (has('v6TripPlanAgain')) v6TripPlanAgain(b.dataset.id); return; }
+                if (b.dataset.act === 'retryload') { if (has('retryItinerarySync')) retryItinerarySync(); return; }   // UX-F-14 (batch 22)
             }
             const c = e.target.closest('.v6-trip'); if (c) openItineraryDetailView(c.dataset.id);
         };
@@ -333,10 +398,10 @@
         paintSync();
         tripWeather(groups.now.concat(groups.upcoming));
     }
-    function card({ it, ti }) {
+    function card({ it, ti, stop }) {
         const pct = ti.total ? Math.round(ti.done / ti.total * 100) : 0;
         const t = today();
-        const badge = ti.status === 'now' ? `Day ${ti.dayNo} of ${ti.days}`
+        const badge = ti.status === 'now' ? (ti.gap ? `Between days · next is Day ${ti.dayNo}` : `Day ${ti.dayNo} of ${ti.days}`)
             : ti.status === 'upcoming' ? (ti.first ? (daysBetween(t, ti.first) === 1 ? 'Tomorrow' : `in ${daysBetween(t, ti.first)} days`) : 'No dates')
             : `Ended ${fmtD(ti.last, { day: 'numeric', month: 'short' })}`;
         const base = it.config && it.config.base && it.config.base.source !== 'centre' ? ` · from ${esc(it.config.base.label)}` : '';
@@ -350,7 +415,9 @@
               <button class="v6-trip-star" data-act="star" data-id="${esc(it.id)}" aria-label="${it.starred ? 'Unstar' : 'Star'} trip" aria-pressed="${!!it.starred}"><i class="fa-${it.starred ? 'solid' : 'regular'} fa-star"></i></button>
               <span class="v6-trip-badge">${badge}</span></div>
             <div class="v6-trip-sub">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)} · ${ti.days} day${ti.days !== 1 ? 's' : ''}${base}</div>
+            ${pending()[it.id] ? '<div class="v6-trip-unsynced"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Not synced yet · saved on this phone</div>' : ''}
             ${mid}
+            ${stop ? `<div class="v6-trip-hit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Stop: ${esc(stop)}</div>` : ''}
             ${ti.total ? `<div class="v6-bar"><span style="width:${pct}%"></span></div>` : ''}
             <div class="v6-trip-foot"><span>${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span>${ti.status === 'past' ? `<button class="v6-trip-again" data-act="again" data-id="${esc(it.id)}">Copy to new dates</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
           </div>`;
@@ -432,8 +499,9 @@
         const done = T.filter(x => x.isDone).length;
         sum.innerHTML = `<div class="v6-ag-chips">
               <span class="v6-chip">${T.filter(x => !x.isSkipped).length} stop${T.filter(x => !x.isSkipped).length !== 1 ? 's' : ''}${done ? ` · ${done} done` : ''}</span>
-              ${T.length ? `<span class="v6-chip">${fmtT(T[0].sch_start)}–${fmtT(T[T.length - 1].sch_end)}</span>` : ''}
-              ${walkKm >= 0.3 ? `<span class="v6-chip"><i class="fa-solid fa-person-walking"></i> ${walkKm.toFixed(1)} km</span>` : ''}
+              ${(() => { const A = T.filter(x => !x.isSkipped); return A.length ? `<span class="v6-chip">${fmtT(A[0].sch_start)}–${fmtT(A[A.length - 1].sch_end)}</span>` : ''; })()}<!-- UX-F-31 (batch 22): the span ignores skipped stops; before it started at a skipped first stop -->
+
+              ${walkKm >= 0.3 ? `<span class="v6-chip"><i class="fa-solid fa-person-walking"></i> ${s2gFmtDistance(walkKm * 1000)}</span>` : ''}
               ${cost.cur ? `<button class="v6-chip" id="v6CostChip" data-act="cost" data-unknown="${cost.unknown}" aria-label="Estimated cost for this day">≈ ${money(cost.amt, cost.cur)}${cost.unknown ? '+' : ''}</button>` : ''}
               <span class="v6-chip" id="detailDayWeatherBadge"></span>
             </div>
@@ -593,7 +661,7 @@
             <button class="v6-row" data-act="ovday" data-day="${x.o.i}">
               <span class="v6-ov-date${x.o.d.date === t ? ' is-today' : ''}"><b>${fmtD(x.o.d.date, { day: 'numeric' })}</b><small>${fmtD(x.o.d.date, { weekday: 'short' })}</small></span>
               <span class="v6-row-main"><span class="v6-row-title">Day ${x.o.i + 1}${x.o.d.name ? ' · ' + esc(x.o.d.name) : ''}${x.o.d.isDayTrip ? ' · day trip' : ''}</span>
-                <span class="v6-row-sub">${x.n ? `${x.n} stop${x.n !== 1 ? 's' : ''} · ${fmtT(x.from)}–${fmtT(x.to)}${x.walk >= 0.3 ? ` · ${x.walk.toFixed(1)} km` : ''}${x.cost.cur ? ` · ≈ ${money(x.cost.amt, x.cost.cur)}` : ''}` : 'No stops yet'}${x.done ? ` · ${x.done} done` : ''}</span>
+                <span class="v6-row-sub">${x.n ? `${x.n} stop${x.n !== 1 ? 's' : ''} · ${fmtT(x.from)}–${fmtT(x.to)}${x.walk >= 0.3 ? ` · ${s2gFmtDistance(x.walk * 1000)}` : ''}${x.cost.cur ? ` · ≈ ${money(x.cost.amt, x.cost.cur)}` : ''}` : 'No stops yet'}${x.done ? ` · ${x.done} done` : ''}</span>
                 ${x.o.d.note ? `<span class="v6-row-sub v6-ov-note">${esc(x.o.d.note)}</span>` : ''}</span>
               <i class="fa-solid fa-chevron-right v6-row-ico"></i></button>`).join('')}
           </div>`;
@@ -813,7 +881,8 @@
           <div class="v6-st-head"><div class="v6-row-sub">${esc(String(h.category || '').split(',')[0])} · Day ${di + 1} · ${fmtT(x.sch_start)}–${fmtT(x.sch_end)}</div>
             ${stripReason(x._reason) ? `<div class="v6-stop-why">${esc(stripReason(x._reason))}</div>` : ''}</div>
           <div class="v6-st-quick">
-            <button data-a="dir"><i class="fa-solid fa-diamond-turn-right"></i><span>Directions</span></button>
+            <button data-a="dir"><i class="fa-solid fa-diamond-turn-right" aria-hidden="true"></i><span>Open in Maps</span></button><!-- UX-B-05 (batch 15, 21 Dec 2026): was "Directions"; opens Google Maps like the map card -->
+
             <button data-a="done"><i class="fa-solid ${x.isDone ? 'fa-rotate-left' : 'fa-check'}"></i><span>${x.isDone ? 'Not done' : 'Done'}</span></button>
             <button data-a="star" aria-pressed="${isStar(h)}"><i class="fa-${isStar(h) ? 'solid' : 'regular'} fa-star"></i><span>${isStar(h) ? 'Starred' : 'Star'}</span></button>
             <button data-a="details"><i class="fa-solid fa-circle-info"></i><span>Details</span></button>
@@ -972,7 +1041,7 @@
         }).sort((a, b) => (a.inDay != null) - (b.inDay != null) || (a.d ?? 9999) - (b.d ?? 9999));
         const rows = arr => arr.slice(0, 60).map(o => `<button class="v6-row v6-add-row${o.inDay != null ? ' is-disabled' : ''}" data-id="${esc(o.s.rowid)}" ${o.inDay != null ? 'aria-disabled="true"' : ''}>
               <span class="v6-row-main"><span class="v6-row-title">${esc(o.s.spot_name)}</span>
-              <span class="v6-row-sub">${esc(String(o.s.category || '').split(',')[0])}${o.d != null ? ' · ' + (o.d < 1 ? Math.round(o.d * 1000) + ' m' : o.d.toFixed(1) + ' km') : ''}${o.inDay != null ? ` · already on Day ${o.inDay + 1}` : o.open ? ' · ' + esc(o.open) : ''}</span></span>
+              <span class="v6-row-sub">${esc(String(o.s.category || '').split(',')[0])}${o.d != null ? ' · ' + s2gFmtDistance(o.d * 1000) : ''}${o.inDay != null ? ` · already on Day ${o.inDay + 1}` : o.open ? ' · ' + esc(o.open) : ''}</span></span>
               ${o.inDay != null ? '' : `<i class="fa-solid ${o.closed ? 'fa-moon v6-row-ico' : 'fa-plus v6-row-ico v6-add-plus'}"></i>`}</button>`).join('') || '<div class="v6-empty">No saved spots match.</div>';
         openSheet(`Add to Day ${di + 1} · ${fmtD(day.date, { weekday: 'short', day: 'numeric' })}`, `
             <div class="v6-fsearch"><i class="fa-solid fa-magnifying-glass"></i><input class="v6-input" id="v6AddQ" type="search" placeholder="Search your saved spots" autocomplete="off" autofocus aria-label="Search your saved spots"></div>
@@ -1011,19 +1080,43 @@
         const rowid = $('trayActionBtn') && $('trayActionBtn').getAttribute('data-row-id');
         const s = spots().find(y => String(y.rowid) === String(rowid)); if (!s) return;
         const list = itins().map(it => ({ it, ti: tripInfo(it) })).filter(o => o.ti.status !== 'past' && o.it.city === s.city);
-        if (!list.length) { if (has('v6Alert')) v6Alert('No trip for this city yet', `Create a trip for ${s.city} in the Itinerary tab first.`); return; }
+        // UX-F-34 (batch 22, 21 Dec 2026): no dead end. Before: v6Alert "No trip for this city yet / Create a trip for
+        // Paris in the Itinerary tab first." Now: "New trip in Paris" opens the trip form with the city set, and after
+        // building it offers to add this spot if the plan left it out.
+        if (!list.length) {
+            const go = () => {
+                if (has('dismissMapDetailTrayHUDCard')) dismissMapDetailTrayHUDCard();
+                if (has('openItineraryCreationDrawerForm')) openItineraryCreationDrawerForm({ city: s.city, keepSpot: String(s.rowid) });
+            };
+            if (has('v6Confirm')) v6Confirm({ title: `No trip for ${s.city} yet`, body: `Start a trip for ${s.city} and plan ${s.spot_name} into it.`, action: `New trip in ${s.city}`, cancel: 'Not now' }).then(ok => { if (ok) go(); });
+            else go();
+            return;
+        }
         if (has('dismissMapDetailTrayHUDCard')) dismissMapDetailTrayHUDCard();
+        const t0 = today();
         openSheet(`Add ${s.spot_name}`, list.map(({ it, ti }) => {
             const u = usedMap(it).get(String(s.rowid));
-            return `<div class="v6-gl">${esc(it.title)} · ${fmtRange(ti.first, ti.last)}</div><div class="v6-fchips">${it.days.map((d, k) => d.isSuggested ? '' :
-                `<button class="v6-fchip${u === k ? ' is-on' : ''}" data-it="${esc(it.id)}" data-d="${k}" ${u != null ? 'disabled' : ''}>Day ${k + 1} · ${fmtD(d.date, { weekday: 'short', day: 'numeric' })}</button>`).join('')}</div>
-                ${u != null ? `<div class="v6-fhint">Already on Day ${u + 1}.</div>` : ''}`;
+            // UX-F-34: a spot already in the trip gets one status line instead of a wall of disabled day chips,
+            // and a running trip offers only today and later days.
+            if (u != null) return `<div class="v6-gl">${esc(it.title)} · ${fmtRange(ti.first, ti.last)}</div><div class="v6-fhint" role="status"><i class="fa-solid fa-check" aria-hidden="true"></i> Already on Day ${u + 1} · ${fmtD(it.days[u].date, { weekday: 'short', day: 'numeric' })}</div>`;
+            const chips = it.days.map((d, k) => d.isSuggested || (d.date && d.date < t0) ? '' :
+                `<button class="v6-fchip" data-it="${esc(it.id)}" data-d="${k}">Day ${k + 1} · ${fmtD(d.date, { weekday: 'short', day: 'numeric' })}</button>`).join('');
+            return `<div class="v6-gl">${esc(it.title)} · ${fmtRange(ti.first, ti.last)}</div><div class="v6-fchips">${chips || '<span class="v6-fhint">No days left in this trip.</span>'}</div>`;
         }).join(''), body => body.addEventListener('click', e => {
             const b = e.target.closest('[data-it]'); if (!b || b.disabled) return;
             const it = itins().find(i => i.id === b.dataset.it);
             addToDay(it, +b.dataset.d, s, true);
         }));
     }
+
+    // UX-F-34 (batch 22): after "New trip in <city>" from the map, offer the spot if the planner left it out.
+    window.v6ItinOfferSpot = function (itId, rowid) {
+        const it = itins().find(i => i.id === itId); const s = spots().find(y => String(y.rowid) === String(rowid));
+        if (!it || !s || s.city !== it.city || usedMap(it).has(String(rowid))) return;   // city changed in the form → no offer
+        const di = it.days.findIndex(d => !d.isSuggested && (!d.date || d.date >= today()));
+        if (di < 0) return;
+        setTimeout(() => snack(`${s.spot_name} isn't in the plan yet`, `Add to Day ${di + 1}`, () => addToDay(it, di, s, false), 9000), 3800);
+    };
 
     // ════════════════════════════════════════════════════════════════════
     //  4. Swap
@@ -1051,7 +1144,7 @@
           .slice(0, 3);
         const box = $('v6SwapList'); if (!box) return;
         box.innerHTML = opts.length ? opts.map(o => `<button class="v6-row v6-swap-row" data-sw="${esc(o.s.rowid)}"><span class="v6-row-main"><span class="v6-row-title">${esc(o.s.spot_name)}</span>
-            <span class="v6-row-sub">${esc(String(o.s.category || '').split(',')[0])} · ${o.d < 1 ? Math.round(o.d * 1000) + ' m' : o.d.toFixed(1) + ' km'} away · ${o.real ? 'open then' : 'hours not confirmed'}</span></span><span class="v6-swap-go">Swap</span></button>`).join('')
+            <span class="v6-row-sub">${esc(String(o.s.category || '').split(',')[0])} · ${s2gFmtDistance(o.d * 1000)} away · ${o.real ? 'open then' : 'hours not confirmed'}</span></span><span class="v6-swap-go">Swap</span></button>`).join('')
             : `<div class="v6-row"><span class="v6-row-sub">Nothing similar and open within 3 km. Try "Add a stop" to pick anything.</span></div>`;
         box.onclick = e => {
             const b = e.target.closest('[data-sw]'); if (!b) return;
@@ -1094,22 +1187,35 @@
     // ════════════════════════════════════════════════════════════════════
     //  7. Calendar (.ics)
     // ════════════════════════════════════════════════════════════════════
-    function icsText(it, only) {
+    // UX-F-26/UX-F-38 (batch 22, 21 Dec 2026): what goes into shared text and calendar files.
+    // opts.codes  → include booking codes and ticket links (default off; Print always includes them).
+    // opts.alarms → 'key' (default: booked/fixed stops 30 min before + first stop of each day 60 min before),
+    //               'all' (old behaviour: every open stop 30 min before) or 'none'.
+    const hasCodes = it => realDays(it).some(d => (d.timeline || []).some(x => !x.isSkipped && (x._ticketCode || x._ticketUrl)));
+    let shareCodesFor = null;     // trip id whose "Include booking codes" switch is on (this session only, never stored)
+    let calAlarms = 'key';        // remembered for the session
+    function icsText(it, only, opts) {
+        opts = opts || {};
+        const mode = opts.alarms || 'key';
         const e = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
         const dt = (ds, m) => `${ds.replace(/-/g, '')}T${String(Math.floor(m / 60) % 24).padStart(2, '0')}${String(m % 60).padStart(2, '0')}00`;
         const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
         const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Save2Go//Itinerary//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${e(it.title)}`];
         it.days.forEach(d => {
             if (d.isSuggested || !d.date || (only && d !== only)) return;
+            const firstOpen = (d.timeline || []).find(x => !x.isSkipped && !x.isDone);
             (d.timeline || []).filter(x => !x.isSkipped).forEach(x => {
                 const h = hydrate(x); const c = coords(h);
                 const endDate = x.sch_end >= 1440 ? (function () { const o = dateObj(d.date); o.setDate(o.getDate() + 1); return `${o.getFullYear()}-${String(o.getMonth() + 1).padStart(2, '0')}-${String(o.getDate()).padStart(2, '0')}`; })() : d.date;
-                const desc = [stripReason(x._reason), x._note, x._ticketCode ? 'Confirmation: ' + x._ticketCode : '', x._ticketUrl, c ? `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}` : ''].filter(Boolean).join('\n');
+                const desc = [stripReason(x._reason), x._note, opts.codes && x._ticketCode ? 'Confirmation: ' + x._ticketCode : '', opts.codes ? x._ticketUrl : '', c ? `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}` : ''].filter(Boolean).join('\n');
                 L.push('BEGIN:VEVENT', `UID:${it.id}-${d.date}-${x.rowid}@save2go`, `DTSTAMP:${stamp}`, `DTSTART:${dt(d.date, x.sch_start)}`, `DTEND:${dt(endDate, x.sch_end % 1440)}`,
                     `SUMMARY:${e(h.spot_name)}`, `LOCATION:${e(h.spot_name + (it.city ? ', ' + it.city : ''))}`);
                 if (c) L.push(`GEO:${c.lat.toFixed(6)};${c.lon.toFixed(6)}`);
                 if (desc) L.push(`DESCRIPTION:${e(desc)}`);
-                if (!x.isDone) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e(h.spot_name)}`, 'TRIGGER:-PT30M', 'END:VALARM');
+                // UX-F-38: before, every open stop got a 30 min alarm (9 stops = 9 notifications)
+                const trig = x.isDone || mode === 'none' ? null : mode === 'all' ? '-PT30M'
+                    : x === firstOpen ? '-PT60M' : (isFixed(x) || x._ticketCode) ? '-PT30M' : null;
+                if (trig) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e(h.spot_name)}`, `TRIGGER:${trig}`, 'END:VALARM');
                 L.push('END:VEVENT');
             });
         });
@@ -1128,19 +1234,24 @@
         const day = scope === 'day' ? it.days[dayIdx()] : null;
         const n = (day ? [day] : realDays(it)).reduce((a, d) => a + (d.timeline || []).length, 0);
         if (!n) { toast('Nothing to add yet'); return; }
-        download(`${slug(it.title)}${day ? '-day-' + (dayIdx() + 1) : ''}.ics`, icsText(it, day), 'text/calendar');
-        toast(`Calendar file with ${n} stop${n !== 1 ? 's' : ''} ready — open it to add them`, 4000);
+        const ics = icsText(it, day, { codes: shareCodesFor === it.id, alarms: calAlarms });
+        const r = (ics.match(/BEGIN:VALARM/g) || []).length;
+        download(`${slug(it.title)}${day ? '-day-' + (dayIdx() + 1) : ''}.ics`, ics, 'text/calendar');
+        // UX-F-38 (batch 22): the toast says how many reminders the file holds
+        toast(`Calendar file with ${n} stop${n !== 1 ? 's' : ''} · ${r ? r + ' reminder' + (r !== 1 ? 's' : '') : 'no reminders'} — open it to add them`, 4000);
     }
 
     // ════════════════════════════════════════════════════════════════════
     //  8. Share — text, read-only link, print
     // ════════════════════════════════════════════════════════════════════
-    function textSummary(it) {
+    // UX-F-26 (batch 22, 21 Dec 2026): booking codes only when opts.codes is set. Before: always appended "(booking CODE)".
+    function textSummary(it, opts) {
+        opts = opts || {};
         const ti = tripInfo(it);
         let s = `${it.title} · ${it.city || ''} · ${fmtRange(ti.first, ti.last)}\n`;
         realDays(it).forEach(d => {
             s += `\n${fmtD(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}\n`;
-            (d.timeline || []).filter(x => !x.isSkipped).forEach(x => { s += `${fmtT(x.sch_start)}  ${hydrate(x).spot_name}${x._ticketCode ? ' (booking ' + x._ticketCode + ')' : ''}\n`; });
+            (d.timeline || []).filter(x => !x.isSkipped).forEach(x => { s += `${fmtT(x.sch_start)}  ${hydrate(x).spot_name}${opts.codes && x._ticketCode ? ' (booking ' + x._ticketCode + ')' : ''}\n`; });
         });
         return s.trim();
     }
@@ -1171,20 +1282,47 @@
     }
     function openShare() {
         const it = active(); if (!it) return;
+        // UX-F-26 (batch 22, 21 Dec 2026): each row says what leaves the phone; booking codes are out unless the
+        // "Include booking codes" switch is on (shown only when the trip has codes; this trip, this session only).
+        // Before: one footer hint, and "Send as text" and the calendar file always carried confirmation codes.
+        // UX-F-38 (batch 22): a Reminders choice (default "Booked stops and first stop of each day").
+        const withCodes = hasCodes(it);
+        if (shareCodesFor && shareCodesFor !== it.id) shareCodesFor = null;
+        const subs = () => {
+            const on = shareCodesFor === it.id;
+            return { text: on ? 'Times, places and booking codes' : 'Times and places only',
+                cal: on ? 'Times, places, your notes and booking codes' : 'Times, places and your notes' };
+        };
+        const remRow = () => `<div class="v6-row v6-row-stack v6-share-rem"><span class="v6-row-title" id="v6ShareRemLbl">Calendar reminders</span>
+              <div class="v6-seg" role="radiogroup" aria-labelledby="v6ShareRemLbl">${[['key', 'Booked + first'], ['all', 'Every stop'], ['none', 'None']].map(([v, l]) =>
+                `<button class="v6-seg-btn${calAlarms === v ? ' is-on' : ''}" role="radio" aria-checked="${calAlarms === v}" data-rem="${v}">${l}</button>`).join('')}</div>
+              <span class="v6-row-sub" id="v6ShareRemSub">${calAlarms === 'key' ? 'Booked stops 30 min before, first stop of each day 1 hour before' : calAlarms === 'all' ? 'Every stop, 30 min before' : 'No reminders'} · your calendar app shows them, not Save2Go</span></div>`;
+        const s0 = subs();
         openSheet('Share trip', `
+          ${withCodes ? `<div class="v6-grp"><div class="v6-row"><span class="v6-row-main"><span class="v6-row-title" id="v6ShareCodesLbl">Include booking codes</span><span class="v6-row-sub">In the text and calendar file. Off by default so codes don't end up in group chats.</span></span>
+              <button class="v6-switch" data-codes aria-pressed="${shareCodesFor === it.id}" aria-labelledby="v6ShareCodesLbl"><span></span></button></div></div>` : ''}
           <div class="v6-grp">
-            <button class="v6-row" data-s="text"><i class="fa-regular fa-message v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Send as text</span><span class="v6-row-sub">Days and times, ready for any chat</span></span></button>
-            <button class="v6-row" data-s="link"><i class="fa-solid fa-link v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share read-only link</span><span class="v6-row-sub">Opens in Save2Go — no account needed to view</span></span></button>
-            <button class="v6-row" data-s="print"><i class="fa-solid fa-print v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Print or save as PDF</span></span></button>
+            <button class="v6-row" data-s="text"><i class="fa-regular fa-message v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Send as text</span><span class="v6-row-sub" data-sub="text">${s0.text}</span></span></button>
+            <button class="v6-row" data-s="link"><i class="fa-solid fa-link v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share read-only link</span><span class="v6-row-sub">Times and places only · opens in Save2Go, no account needed</span></span></button>
+            <button class="v6-row" data-s="print"><i class="fa-solid fa-print v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Print or save as PDF</span><span class="v6-row-sub">Everything, including notes and booking codes</span></span></button>
           </div>
           <div class="v6-grp">
-            <button class="v6-row" data-s="cal-trip"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add trip to calendar</span><span class="v6-row-sub">Every stop with a 30 min reminder</span></span></button>
+            <button class="v6-row" data-s="cal-trip"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add trip to calendar</span><span class="v6-row-sub" data-sub="cal">${s0.cal}</span></span></button>
             <button class="v6-row" data-s="cal-day"><i class="fa-regular fa-calendar v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add this day to calendar</span></span></button>
-          </div>
-          <div class="v6-fhint">Links and text don't include your notes, ticket links or confirmation codes, except booking codes in the text version.</div>`, body => body.addEventListener('click', async e => {
+            ${remRow()}
+          </div>`, body => body.addEventListener('click', async e => {
+            const sw = e.target.closest('[data-codes]');
+            if (sw) {
+                shareCodesFor = shareCodesFor === it.id ? null : it.id;
+                sw.setAttribute('aria-pressed', String(shareCodesFor === it.id));
+                const s1 = subs(); body.querySelectorAll('[data-sub]').forEach(el => { el.textContent = s1[el.dataset.sub]; });
+                return;
+            }
+            const rb = e.target.closest('[data-rem]');
+            if (rb) { calAlarms = rb.dataset.rem; const old = body.querySelector('.v6-share-rem'); if (old) { old.outerHTML = remRow(); const nb = body.querySelector(`[data-rem="${calAlarms}"]`); if (nb) nb.focus(); } return; }
             const b = e.target.closest('[data-s]'); if (!b) return;
             const k = b.dataset.s;
-            if (k === 'text') { const t = textSummary(it); closeSheet(); if (navigator.share) { try { await navigator.share({ title: it.title, text: t }); } catch (_) {} } else { await copy(t); toast('Trip copied — paste it anywhere'); } }
+            if (k === 'text') { const t = textSummary(it, { codes: shareCodesFor === it.id }); closeSheet(); if (navigator.share) { try { await navigator.share({ title: it.title, text: t }); } catch (_) {} } else { await copy(t); toast('Trip copied — paste it anywhere'); } }
             if (k === 'link') {
                 const url = await shareLink(it); closeSheet();
                 if (navigator.share) { try { await navigator.share({ title: it.title, url }); return; } catch (_) {} }
@@ -1275,7 +1413,7 @@
         window.openInlineUnscheduledSpotDrawer = () => openAddStop();
         window.swapActivityInTimeline = (d, i) => { activeItineraryDayTracker = d; openStop(i); setTimeout(() => stopAction('swap', () => { const day = active().days[d]; return { d: day, k: i, x: day.timeline[i] }; }), 350); };
         window.v6ItinAddStop = () => openAddStop();
-        window.v6It = { render, renderMaster, openSheet, closeSheet, retime, bestSlot, firstStart, hydrate, coords, tripInfo, saveAndSync, snap, fmtD, fmtT, fmtRange, esc, toast, snack, realDays, today, isFixed, newItemFrom, dateObj,
+        window.v6It = { textSummary, icsText, openShare, addFromMap, render, renderMaster, openSheet, closeSheet, retime, bestSlot, firstStart, hydrate, coords, tripInfo, saveAndSync, snap, fmtD, fmtT, fmtRange, esc, toast, snack, realDays, today, isFixed, newItemFrom, dateObj,
             setOverview: id => { overviewFor = id; } };
         // Trip focus mode: inside a trip the search bar, map chips and + button step aside
         const focusSync = () => {

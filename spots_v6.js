@@ -29,7 +29,7 @@
     const today = () => (has('_getLocalYMD') ? _getLocalYMD(0) : new Date().toISOString().slice(0, 10));
     const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
     const fmtT = m => new Date(2000, 0, 1, 0, Math.round(m % 1440)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const kmTxt = d => d < 1 ? `${Math.round(d * 1000 / 10) * 10} m` : d < 10 ? `${d.toFixed(1)} km` : `${Math.round(d)} km`;
+    const kmTxt = d => s2gFmtDistance(d * 1000);   // UX-B-37 (batch 16): one formatter (aap.js)
     function coords(s) { const la = parseFloat(String(s.latitude ?? '').trim()), lo = parseFloat(String(s.longitude ?? '').trim()); return (!isNaN(la) && !isNaN(lo) && !(la === 0 && lo === 0)) ? { lat: la, lon: lo } : null; }
     function km(a, b) { if (!a || !b) return null; const R = 6371, r = x => x * Math.PI / 180; const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
     function gps() { try { return (gpsStatusCachedBool && userLat && userLon) ? { lat: +userLat, lon: +userLon } : null; } catch (_) { return null; } }
@@ -95,7 +95,7 @@
 
     // ── areas: dense neighbourhoods named after a well-known spot ───────────
     function areas(items) {
-        const sig = items.map(o => o.s.rowid).join(',');
+        const sig = items.map(o => o.s.rowid + (isDone(o.s) ? 'd' : '') + (isStar(o.s) ? 's' : '')).join(',');   // UX-E-31 (batch 21): state in the key, so a cached group never shows a stale copy
         if (clusterCache && clusterCache.sig === sig) return clusterCache.groups;
         const pts = items.filter(o => coords(o.s));
         const noLoc = items.filter(o => !coords(o.s));
@@ -115,7 +115,7 @@
             const name = ms.slice().sort((a, b) => notable(b) - notable(a))[0].s.spot_name;
             const short = String(name).split(/\s[-–(|,]/)[0].slice(0, 34);
             const d = centre ? km(centre, seed) : 0;
-            groups.push({ key: 'a' + i, label: d > 40 ? `${short} · ${Math.round(d)} km out` : `Near ${short}`, far: d > 40, dist: d, items: ms });
+            groups.push({ key: 'a' + i, label: d > 40 ? `${short} · ${kmTxt(d)} out` : `Near ${short}`, far: d > 40, dist: d, items: ms });
         });
         // small city groups (< 4) → "Elsewhere in the city"; far spots re-grouped by town (25 km)
         const city = groups.filter(g => !g.far);
@@ -134,7 +134,7 @@
         });
         towns.sort((a, b) => a.d - b.d);
         const further = [];
-        towns.forEach((t, k) => { if (t.items.length >= 3) out.push({ key: 'f' + k, label: `${t.name} area · ${Math.round(t.d)} km out`, items: t.items }); else further.push(...t.items); });
+        towns.forEach((t, k) => { if (t.items.length >= 3) out.push({ key: 'f' + k, label: `${t.name} area · ${kmTxt(t.d)} out`, items: t.items }); else further.push(...t.items); });
         if (further.length) out.push({ key: 'further', label: 'Further out', items: further.sort((a, b) => km(centre, coords(a.s)) - km(centre, coords(b.s))) });
         if (noLoc.length) out.push({ key: 'noloc', label: 'No location yet', items: noLoc });
         clusterCache = { sig, groups: out };
@@ -162,7 +162,8 @@
         const s = o.s, st = o.st;
         const c = coords(s);
         const far = cityCentre && c && km(cityCentre, c) > 40;
-        return (isDone(s) ? 1000 : 0) + (far ? 500 : 0) + (!c ? 300 : 0) - (isStar(s) ? 100 : 0) - (st && st.open ? 10 : 0);
+        // UX-E-31 (batch 21): a row just marked visited keeps its place until its Undo window ends
+        return (isDone(s) && !keepIds.has(String(s.rowid)) ? 1000 : 0) + (far ? 500 : 0) + (!c ? 300 : 0) - (isStar(s) ? 100 : 0) - (st && st.open ? 10 : 0);
     }
     function centreOf(items) {
         const C = items.map(o => coords(o.s)).filter(Boolean); if (!C.length) return null;
@@ -190,7 +191,7 @@
         // UX-E-34 (batch 11, 18 Dec 2026): "Newest first" — one flat list by id (the sheet's id column
         // is max+1 on every append, so it is the add order). A folded row counts as new as its newest save.
         if (mode === 'new') {
-            const newest = o => Math.max(idNum(o.s), ...o.twins.map(idNum));
+            const newest = o => o.s._pending ? Infinity : Math.max(idNum(o.s), ...o.twins.map(idNum));   // UX-E-05 (batch 21): a just-saved row is newest
             return [{ key: 'new', label: 'Newest first', items: items.slice().sort((a, b) => newest(b) - newest(a)) }];
         }
         if (mode === 'az') {
@@ -244,7 +245,7 @@
             <div class="v6-row-sub">${navigator.onLine === false ? 'You\u2019re offline. Connect to the internet and try again.' : 'Check your connection and try again.'}</div>
             <button class="v6-btn v6-btn-primary" data-act="retryload"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Try again</button></div>`;
     }
-    let lastDoneHidden = 0;
+    let lastDoneHidden = 0, lastRowIds = [];   // lastRowIds: UX-E-31 (batch 21)
     function doneOnlyCount() { try { return has('v6EmptyInfo') ? (v6EmptyInfo().doneOnly || 0) : 0; } catch (_) { return 0; } }
     function render() {
         const box = $('gesture-touch-container'); if (!box) return;
@@ -253,8 +254,18 @@
         const wrap = document.createElement('div'); wrap.className = 'v6-sl'; box.appendChild(wrap);
 
         if (!spotsAll().length) { wrap.innerHTML = emptyLibrary(); paintHead([], [], null); bind(wrap); return; }
-        const rows = has('getFilteredDatasetRows') ? getFilteredDatasetRows() : spotsAll();
-        refreshNewBase(spotsAll());
+        let rows = has('getFilteredDatasetRows') ? getFilteredDatasetRows() : spotsAll();
+        // UX-E-31 (batch 21, 21 Dec 2026): a row just marked visited from the list stays where it is while
+        // its Undo snack is up, even when done spots are hidden (it leaves on the next render after 8 s).
+        let kept = 0;
+        if (keepIds.size) { const have = new Set(rows.map(x => String(x.rowid))); const extra = spotsAll().filter(x => keepIds.has(String(x.rowid)) && !have.has(String(x.rowid))); kept = extra.length; if (kept) {
+            rows = rows.concat(extra);
+        } }
+        // while a row is kept, feed rows in the previous render's order (getFilteredDatasetRows reorders when a
+        // spot becomes done), so ties and area groups don't reshuffle under the finger
+        if (keepIds.size && lastRowIds.length) { const prev = new Map(lastRowIds.map((id, i) => [id, i])); const pos = x => (prev.has(String(x.rowid)) ? prev.get(String(x.rowid)) : 1e9); rows = rows.slice().sort((a, b) => pos(a) - pos(b)); }
+        lastRowIds = rows.map(x => String(x.rowid));
+        refreshNewBase(spotsAll().filter(x => !x._pending));
         const near = nearSet(rows);
         const dc = dayContext();
         // a day's plan shows every stop as planned (no folding)
@@ -282,7 +293,7 @@
         // UX-C-28 (batch 9, 18 Dec 2026): say when the default "hide done" is keeping spots out.
         // Before: done spots vanished from the list and only a switch deep in the filter sheet said so.
         // Now: "3 done spots hidden · Show" at the top of the list (not in a day plan, 0 → no line).
-        const hid = dc ? 0 : (has('v6DoneHiddenCount') ? v6DoneHiddenCount() : 0);
+        const hid = dc ? 0 : Math.max(0, (has('v6DoneHiddenCount') ? v6DoneHiddenCount() : 0) - kept);
         if (hid) html += `<div class="v6-sl-donehint${lastDoneHidden ? '' : ' is-new'}"><span><i class="fa-solid fa-circle-check" aria-hidden="true"></i>${hid} done ${hid === 1 ? 'spot' : 'spots'} hidden</span><button type="button" data-act="showdone" aria-label="Show ${hid} done ${hid === 1 ? 'spot' : 'spots'}">Show</button></div>`;
         lastDoneHidden = hid;
         if (dc) {
@@ -325,6 +336,8 @@
         // ellipsis line, so at 360 px 64 of 310 rows lost their right end (the states). Now: Visited,
         // opening status, Book ahead, No location, Ticket, then category and distance; 2 lines max.
         const bits = [];
+        const pend = !!s._pending;   // UX-E-05 (batch 21): saved from this phone, waiting for the sync to give it an id
+        if (pend) bits.push('<span class="is-pend"><i class="fa-solid fa-circle" aria-hidden="true"></i> Saved, syncing</span>');
         if (done) bits.push('<span class="is-ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Visited</span>');   // UX-E-13: done = word + icon + colour
         if (o.st && !done) bits.push(`<span class="${o.st.cls ? 'is-' + o.st.cls : ''}">${esc(o.st.txt.replace(/^Today /, ''))}</span>`);
         if (!done && needsBooking(s)) bits.push('<span class="is-warn">Book ahead</span>');
@@ -341,6 +354,7 @@
         const leadTxt = lead ? String(lead).replace(/<[^>]*>/g, '').trim() : '';
         if (leadTxt) spoken.push(leadTxt);
         spoken.push(s.spot_name || 'Unnamed spot');
+        if (pend) spoken.push('saved, syncing');
         if (o.twins.length) spoken.push(`saved ${o.twins.length + 1} times`);
         if (isNew) spoken.push('new');
         spoken.push(firstCat(s));
@@ -357,6 +371,7 @@
               ${lead || `<span class="v6-sl-ic"><i class="fa-solid ${done ? 'fa-check' : iconFor(s)}"></i></span>`}
               <span class="v6-sl-txt"><span class="v6-sl-name"><span class="v6-sl-nm">${stopNo ? `<b>${stopNo}</b> ` : ''}${esc(s.spot_name)}</span>${o.twins.length ? `<em>· ${o.twins.length + 1} saves</em>` : ''}${isNew ? '<span class="v6-sl-new" aria-hidden="true">New</span>' : ''}</span><span class="v6-sl-sub">${bits.map(b => `<span class="v6-sl-bit">${b}</span>`).join(' · ')}</span></span>
             </button>
+            <button type="button" class="v6-sl-done${done ? ' is-on' : ''}" data-act="visited" aria-pressed="${done}" aria-label="Mark visited: ${esc(s.spot_name)}"><i class="fa-${done ? 'solid' : 'regular'} fa-circle-check" aria-hidden="true"></i></button>
             <button class="v6-sl-star${star ? ' is-on' : ''}" data-act="star" aria-pressed="${star}" aria-label="${star ? 'Unstar' : 'Star'} ${esc(s.spot_name)}"><i class="fa-${star ? 'solid' : 'regular'} fa-star"></i></button>
           </div>`;
     }
@@ -392,9 +407,92 @@
             const id = b.closest('.v6-sl-row') && b.closest('.v6-sl-row').dataset.id;
             const s = spotsAll().find(x => String(x.rowid) === String(id)); if (!s) return;
             if (a === 'open') return openSpot(s);
+            // UX-E-31 (batch 21, 21 Dec 2026): one tap marks visited from the list (Undo snack from hookUndo).
+            // Before: only the spot card or the planner could set Visited. Now: a 44 px check next to the star.
+            if (a === 'visited') {
+                if (s._pending) return pendingNote();
+                const toDone = !isDone(s);
+                if (toDone) keepRow(s.rowid);
+                if (has('updateCloudAction')) updateCloudAction(s.rowid, 'update_status', toDone ? 'Done' : 'Pending');
+                return;
+            }
+            if (a === 'star' && s._pending) return pendingNote();
             if (a === 'star') { if (has('updateCloudAction')) updateCloudAction(s.rowid, 'toggle_priority', isStar(s) ? 'Normal' : 'Starred'); }
         };
     }
+    // ── UX-E-31 (batch 21): keep a just-visited row on screen for the Undo window ──
+    const keepIds = new Set();
+    function keepRow(id) {
+        const k = String(id); keepIds.add(k);
+        setTimeout(() => { keepIds.delete(k); try { if (activeTabID === 'list' && !document.querySelector('.v6-sl-row:focus-within')) render(); } catch (_) {} }, 8500);
+    }
+    function pendingNote() { if (has('v6Toast')) v6Toast('Still syncing this spot. Try again in a moment.', 3000, 'info'); }
+
+    // ── UX-E-05 (batch 21, 21 Dec 2026): show a spot that was just saved ──
+    // Before: no confirmation; the new row appeared ~1 s later only if a sync ran, with nothing pointing at it.
+    // Now: aap.js inserts a "Saved, syncing" row and a snack "Saved <name> · Show"; Show (and the AI panel's
+    // "View in Saved spots") switches to this tab only on tap, scrolls to the row and tints it for 1.4 s.
+    // If filters hide it the snack says so and offers "Show anyway".
+    function locate(t) {
+        const all = spotsAll();
+        if (t.rowid != null) { const hit = all.find(x => String(x.rowid) === String(t.rowid)); if (hit) return hit; }
+        if (!t.name) return null;
+        const k = norm(t.name), c = norm(t.city || 'Global');
+        return all.filter(x => norm(x.spot_name) === k && norm(x.city || 'Global') === c).sort((a, b) => (b._pending ? 1e12 : idNum(b)) - (a._pending ? 1e12 : idNum(a)))[0] || null;
+    }
+    const rowEl = s => document.querySelector(`.v6-sl-row[data-id="${String(s.rowid).replace(/["\\]/g, '')}"]`);
+    function flash(el) {
+        const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+        el.classList.remove('is-flash'); void el.offsetWidth; el.classList.add('is-flash');
+        setTimeout(() => el.classList.remove('is-flash'), 1400);
+        const m = el.querySelector('.v6-sl-main'); if (m) try { m.focus({ preventScroll: true }); } catch (_) {}
+    }
+    window.v6SpotsIsShown = t => { const s = locate(t || {}); return !!(s && rowEl(s)); };
+    window.v6SpotsReveal = function (t) {
+        t = t || {};
+        const go = () => {
+            render();
+            const s = locate(t);
+            if (!s) { if (has('v6Toast')) v6Toast('Saved. It will show here after the next sync.', 4000, 'info'); return; }
+            const el = rowEl(s);
+            if (el) return flash(el);
+            const showAnyway = () => {
+                chipsOn.clear();
+                if (has('v6ClearAllFilters')) v6ClearAllFilters();
+                if (isDone(s) && has('v6ShowDoneSpots')) v6ShowDoneSpots();
+                render(); const e2 = rowEl(s); if (e2) flash(e2);
+            };
+            if (t.force) return showAnyway();   // the user already chose "Show anyway"
+            if (has('v6Snack')) v6Snack(`${s.spot_name} is hidden by your filters`, 'Show anyway', showAnyway, 8000);
+        };
+        let tab = 'list'; try { tab = activeTabID; } catch (_) {}
+        if (tab !== 'list' && has('switchMasterMenuDashboardTab')) { switchMasterMenuDashboardTab('list'); setTimeout(go, 350); } else go();
+    };
+
+    // ── UX-E-30 (batch 21, 21 Dec 2026): is this spot already saved? Same normaliser as fold() above.
+    // Match: same name + city (articles and accents ignored), the same link (query string dropped), or a
+    // Maps link whose position is within 30 m of a saved spot with that name. No fuzzy matching (v1).
+    // Reference links drop the whole query (?igsh=…); Maps links keep it (?q=lat,lng is the place) minus tracking.
+    const linkKey = (u, keepQ) => { try { const x = new URL(String(u || '').trim()); ['igsh', 'igshid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'g_st', 'entry'].forEach(p => x.searchParams.delete(p)); const q = keepQ ? x.searchParams.toString() : ''; return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + (q ? '?' + q : '')).toLowerCase(); } catch (_) { return ''; } };
+    function linkCoords(u) {
+        let v = String(u || ''); try { v = decodeURIComponent(v); } catch (_) {}
+        const m = v.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || v.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/);
+        return m ? { lat: +m[1], lon: +m[2] } : null;
+    }
+    window.v6FindSavedTwin = function (q) {
+        q = q || {};
+        const k = norm(q.name), c = norm(q.city || 'Global'), refK = linkKey(q.ref), mapK = linkKey(q.maps, true), at = linkCoords(q.maps);
+        for (const s of spotsAll()) {
+            if (k && norm(s.spot_name) === k && norm(s.city || 'Global') === c) return { s, why: 'name' };
+            if (refK && /\/[^/]{4,}/.test(refK) && linkKey(s.instagram_url) === refK) return { s, why: 'link' };
+            if (mapK && !/\/maps$/.test(mapK) && linkKey(s.maps_url, true) === mapK) return { s, why: 'link' };
+            if (at && k && norm(s.spot_name) === k) { const sc = coords(s); if (sc && km(at, sc) < 0.03) return { s, why: 'place' }; }
+        }
+        return null;
+    };
+    window.v6OpenSavedSpot = id => { const s = spotsAll().find(x => String(x.rowid) === String(id)); if (s) openSpot(s); };
+
     function openSpot(s) {
         const g = gps(), c = coords(s);
         const d = g && c ? km(g, c) : null;

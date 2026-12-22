@@ -2,6 +2,25 @@ const APP_VERSION = "v6.0.0";
 const API_URL = "https://script.google.com/macros/s/AKfycbyYTU_I0zel50EKpB767LmQ2NjeKudS93yv8-DYSYnBxaFS5_I1TWily79rOkMdGTu5IA/exec";
 const BACKEND_URL = API_URL;
 
+// UX-B-37 (batch 16, 21 Dec 2026): ONE distance formatter for the whole app (spot list badge, spot card,
+// Spots sheet, Saved Spots, itinerary legs and off-screen chips, route HUD and route status).
+// Before: six copies giving "3.2km" (no space), "3.2 km", "1240.0 km" and "1240 km" for the same kind of value.
+// Now: a no-break space before the unit; under 1 km → metres rounded to 10 ("0 m" when you are there; never "1000 m"); 1–10 km → one
+// decimal in the phone's locale ("3,2 km" in de/fr); 10 km+ → whole km with grouping ("1,240 km").
+// Latin digits are kept so numbers match the sheet. Kilometres only: the app has no units setting yet
+// (miles for US/UK is a product decision, see UX_CHANGELOG batch 16).
+function s2gFmtDistance(meters) {
+    const m = Number(meters);
+    if (!isFinite(m) || m < 0) return '';
+    const NB = ' ';
+    let loc; try { loc = (navigator.languages && navigator.languages[0]) || navigator.language || undefined; } catch (_) {}
+    const nf = (min, max) => { try { return new Intl.NumberFormat(loc, { minimumFractionDigits: min, maximumFractionDigits: max, numberingSystem: 'latn' }); } catch (_) { return new Intl.NumberFormat('en', { minimumFractionDigits: min, maximumFractionDigits: max }); } };
+    if (m < 995) return nf(0, 0).format(Math.round(m / 10) * 10) + NB + 'm';
+    const km = m / 1000;
+    if (km < 9.95) return nf(1, 1).format(km) + NB + 'km';
+    return nf(0, 0).format(Math.round(km)) + NB + 'km';
+}
+
 // ── Weather (Open-Meteo) ─────────────────────────────────────────────────────
 // All live weather data now comes from Open-Meteo (free, no API key, CORS-safe).
 // OpenWeatherMap code is preserved in the GAS backend for future use but is NOT
@@ -326,8 +345,12 @@ function setupNativePullToRefreshGestures() {
         isPulling = false;
         if(PULL_INDICATOR) PULL_INDICATOR.style.height = '0px';
         
-        if (pullDelta > 40) {
-            syncData(true);
+        // UX-A-05 (batch 14, 21 Dec 2026): pull-to-refresh goes through the same runSync as "Sync now"
+        // (avatar ring + a result toast). Threshold 64 px of finger travel (was 40), and only when the list is
+        // at the top. Before: syncData(true) ran with no result shown once the "Refresh..." strip closed.
+        if (pullDelta > 64 && GESTURE_CONTAINER.scrollTop <= 0) {
+            if (typeof window.s2gRunSync === 'function') window.s2gRunSync({ source: 'pull' });
+            else syncData(true);
         }
         pullDelta = 0; 
     }, { passive: true });
@@ -365,6 +388,11 @@ async function populateUserDropdown() {
     }
 
     // ── Step 2: background fetch to refresh the list from the server ────────
+    // UX-A-21 (batch 13, 21 Dec 2026): the landing shows this state (skeleton rows while loading
+    // with no cache, an inline message + Try again when it fails). Before: nothing while loading,
+    // and on failure a bare create form.
+    window._s2gUsersLoad = 'loading';
+    if (typeof window.v6RenderLanding === 'function') window.v6RenderLanding();
     try {
         const response = await fetch(`${BACKEND_URL}?action=get_users`);
         if (!response.ok) throw new Error('Failed to reach server');
@@ -372,9 +400,12 @@ async function populateUserDropdown() {
 
         registeredUsersList = freshUsers;
         localStorage.setItem('compass_registered_users', JSON.stringify(freshUsers));
+        window._s2gUsersLoad = 'ok';
         _fillUserDropdowns(freshUsers); // silently update both dropdowns
     } catch (err) {
         console.error('Failed to load users:', err);
+        window._s2gUsersLoad = 'error';
+        if (typeof window.v6RenderLanding === 'function') window.v6RenderLanding();
         // If we had nothing from cache either, show the error state
         if (cachedUsers.length === 0) {
             const select = document.getElementById('user-dropdown-select');
@@ -384,7 +415,38 @@ async function populateUserDropdown() {
     }
 }
 
+// UX-A-21 (batch 13, 21 Dec 2026): one request at a time. Before: no busy state or in-flight guard,
+// so a double tap (or Enter + tap) on "Create profile" sent register_new_user twice.
+// Now: the first tap disables the button and the name field and shows "Creating…" with a spinner;
+// later taps and Enter are ignored until it finishes; on a thrown error the button comes back with
+// the name kept.
+let _s2gLoginBusy = false;
+function _s2gSetCreateBusy(busy) {
+    const btn = document.getElementById('beginSessionBtn');
+    const inp = document.getElementById('customUsernameInput');
+    if (inp) inp.disabled = busy;
+    if (!btn) return;
+    btn.setAttribute('aria-busy', busy ? 'true' : 'false');
+    if (busy) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Creating…';
+    } else {
+        btn.textContent = 'Create profile';
+        if (typeof validateLandingRegisterInput === 'function') validateLandingRegisterInput();
+    }
+}
 async function handleInitialLoginSubmit() {
+    if (_s2gLoginBusy) return;
+    _s2gLoginBusy = true;
+    try { await _s2gHandleInitialLoginSubmit(); }
+    catch (e) {
+        console.error('[landing] submit failed', e);
+        _s2gSetCreateBusy(false);
+        if (typeof v6Toast === 'function') v6Toast('Couldn\u2019t create your profile. Check your connection and try again.', 0, 'warn');
+    }
+    finally { _s2gLoginBusy = false; }
+}
+async function _s2gHandleInitialLoginSubmit() {
     const dropdown    = document.getElementById('user-dropdown-select');
     const newNameInput = document.getElementById('customUsernameInput');
     const newName     = newNameInput ? newNameInput.value.trim() : '';
@@ -398,6 +460,8 @@ async function handleInitialLoginSubmit() {
         const isDup = registeredUsersList.some(u => u.toLowerCase() === newName.toLowerCase());
         if (isDup) return;
 
+        _s2gSetCreateBusy(true);
+        let _regFailed = false;
         try {
             await fetch(BACKEND_URL, {
                 method: 'POST',
@@ -410,6 +474,11 @@ async function handleInitialLoginSubmit() {
         } catch (err) {
             console.error('Failed to register new user on server:', err);
             // Continue anyway — user still gets a local session
+            _regFailed = true;
+        }
+        // UX-A-21 (batch 13): say so when the profile only exists on this phone (was silent, A-11)
+        if (_regFailed && typeof v6Toast === 'function') {
+            setTimeout(() => v6Toast('Profile saved on this phone. Couldn\u2019t reach the server, so it isn\u2019t online yet.', 0, 'warn'), 800);
         }
         selectedUser = newName;
 
@@ -517,7 +586,10 @@ function resetUserModalForm() {
     if (dropdown)     dropdown.value = '';
     if (minCharWarn)  minCharWarn.classList.add('hidden');
     if (nameTakenWarn) nameTakenWarn.classList.add('hidden');
-    if (beginBtn)     _setBeginBtnState(beginBtn, false);
+    if (beginBtn)     { beginBtn.textContent = 'Create profile'; beginBtn.removeAttribute('aria-busy'); _setBeginBtnState(beginBtn, false); }   // UX-A-21 (batch 13)
+    if (input)        input.disabled = false;
+    const off = document.getElementById('landingOfflineNote');
+    if (off) off.classList.toggle('hidden', navigator.onLine !== false);
 }
 
 // Small helper — sets the Begin button's enabled/disabled visual state.
@@ -531,7 +603,8 @@ function _setBeginBtnState(btn, enabled) {
 }
 
 function initializeSessionDashboard() {
-    syncData(true);
+    // UX-A-05 (batch 14): boot sync is ambient (avatar ring only); a toast appears only if it fails.
+    if (typeof window.s2gRunSync === 'function') window.s2gRunSync({ source: 'boot' }); else syncData(true);
     updateNetworkStatusHUD();
     updateUserGreetingCapsule();
     // Start the HUD cycle slot — will snap to GPS row immediately if GPS is not yet active
@@ -553,11 +626,18 @@ async function syncData(isManualForce) {
     // UX-E-17 (17 Dec 2026): remember how the last load went, so an empty Saved Spots tab can
     // say "loading", "no spots yet" or "couldn't load" instead of spinning forever.
     window.s2gSpotsSync = { state: 'loading', at: Date.now() };
+    // UX-A-05 (batch 14, 21 Dec 2026): syncData now returns what happened, so every entry point can say it:
+    // { ok, offline, error, count, prevCount }. Before: nothing was returned and a JSON reply that was not a
+    // list (e.g. an Apps Script error object) still led to "Synced · N spots".
+    const _result = { ok: false, offline: false, error: '', count: 0, prevCount: (travelSpots || []).length };
     
     try {
         const response = await fetch(API_URL);
-        const cloudData = await response.json();
+        let cloudData = null;
+        try { cloudData = await response.json(); } catch (_) { _result.error = 'bad_reply'; }
+        if (!Array.isArray(cloudData) && !_result.error) _result.error = (cloudData && cloudData.error) ? 'server' : 'bad_reply';
         if(Array.isArray(cloudData)) {
+            _result.ok = true; _result.count = cloudData.length;
             window.s2gSpotsSync = { state: 'ok', at: Date.now() };
             try { localStorage.setItem('s2g_last_sync_at', String(Date.now())); } catch (_) {}   // UX-A-04: "Up to date · 14:32"
             travelSpots = cloudData;
@@ -599,6 +679,7 @@ async function syncData(isManualForce) {
         else window.s2gSpotsSync = { state: 'failed', at: Date.now() };
     } catch (e) {
         window.s2gSpotsSync = { state: 'failed', at: Date.now() };
+        _result.offline = true; _result.error = 'network';
         if(syncText) syncText.innerText = "Offline Mode";
     } finally {
         if (window.s2gSpotsSync && window.s2gSpotsSync.state !== 'ok' && !(travelSpots && travelSpots.length) && typeof renderList === 'function') {
@@ -609,12 +690,15 @@ async function syncData(isManualForce) {
         }
         hudCycleUnlockAfterSync();
     }
+    return _result;
 }
 
 async function updateCloudAction(rowId, action, value) {
     // NOTE: spot name is intentionally NOT taken as a parameter — embedding
     // spot_name in inline onclick strings breaks on any name containing a
     // single-quote (e.g. "Jim's Bar"). We look it up from travelSpots instead.
+    // UX-E-05 (batch 21, 21 Dec 2026): a just-saved spot has no sheet id until the sync; don't send a change for it.
+    if (/^pending-/.test(String(rowId))) { if (typeof window.v6Toast === 'function') window.v6Toast('Still syncing this spot. Try again in a moment.', 3000, 'info'); return; }
     const target = travelSpots.find(s => s.rowid === rowId);
     const resolvedSpotName = target ? (target.spot_name || '') : '';
 
@@ -640,6 +724,25 @@ async function updateCloudAction(rowId, action, value) {
             body: JSON.stringify({ rowId, action, value, spot: resolvedSpotName, deviceMeta: cachedHardwareString })
         });
     } catch(err) {}
+}
+
+// UX-E-05 (batch 21): local row + confirmation + refresh-on-save. Show switches to Saved spots only on tap.
+function _s2gAfterSpotSaved(v) {
+    let dec = String(v.mapsUrl || ''); try { dec = decodeURIComponent(dec); } catch (_) {}
+    const m = dec.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || dec.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/);
+    const pend = { rowid: 'pending-' + Date.now(), _pending: true, city: v.city, spot_name: v.name, category: v.category, notes: v.notes || '',
+        instagram_url: v.url || '', maps_url: v.mapsUrl || '', priority: v.priority || 'Normal', status: 'Pending',
+        latitude: m ? m[1] : '', longitude: m ? m[2] : '', opening_hours: '', booking_requirement: '', ticket_url: '' };
+    try { travelSpots.push(pend); if (typeof renderList === 'function') renderList(); } catch (_) {}
+    const target = { rowid: pend.rowid, name: v.name, city: v.city };
+    const syncing = (typeof window.s2gRunSync === 'function') ? Promise.resolve(window.s2gRunSync({ source: 'add' })) : syncData(true);
+    window.__s2gAddSync = syncing;
+    const show = () => Promise.resolve(syncing).catch(() => {}).then(() => { if (typeof window.v6SpotsReveal === 'function') window.v6SpotsReveal(target); });
+    const hidden = typeof window.v6SpotsIsShown === 'function' && !window.v6SpotsIsShown(target);
+    if (hidden) target.force = true;
+    if (typeof window.v6Snack === 'function') window.v6Snack(hidden ? `Saved ${v.name}. Hidden by your filters` : `Saved ${v.name}`, hidden ? 'Show anyway' : 'Show', show, 8000);
+    // on the Saved spots tab the new row is right there: tint it once (no tab switch from the Map)
+    try { if (activeTabID === 'list' && !hidden) { const el = document.querySelector('.v6-sl-row[data-id="' + pend.rowid + '"]'); if (el) { el.classList.add('is-flash'); setTimeout(() => el.classList.remove('is-flash'), 1400); } } } catch (_) {}
 }
 
 async function submitNewSpotToCloud() {
@@ -684,7 +787,12 @@ async function submitNewSpotToCloud() {
         document.getElementById('new-category').value = ''; 
         document.getElementById('new-keyword').value = ''; 
         document.getElementById('new-notes').value = '';
-        toggleQuickAddModal(false); setTimeout(() => syncData(true), 1000);
+        toggleQuickAddModal(false);
+        // UX-E-05 (batch 21, 21 Dec 2026): confirm by name and show the row at once.
+        // Before: the sheet closed with no message and the row appeared ~1 s later (fixed delay) only after a sync.
+        // Now: a local "Saved, syncing" row is inserted right away, a snack says "Saved <name>" with Show,
+        // and the ambient sync (UX-A-05) runs immediately; its result replaces the local row with the real one.
+        _s2gAfterSpotSaved({ name: keyword, city: city || 'Global', category: cat || 'General', notes, url, mapsUrl, priority: formPriorityState });
     } catch(err) {   // UX-E-04: say what is known, not "timed out" for every failure
         console.warn('[Add spot] save failed:', err);
         v6Alert("Couldn't save the spot", navigator.onLine === false
@@ -1112,7 +1220,8 @@ async function _aiAssistStep3(text) {
         try { localStorage.removeItem(_AI_ASSIST_DRAFT_KEY); } catch (e) {}
         _aiAssistParsedData = null;
         _aiAssistRetryFn    = null;
-        // User must close manually via X or tapping outside.
+        // UX-E-05 (batch 21): refresh the list now, so "View in Saved spots" lands on the new rows.
+        window.__s2gAddSync = (typeof window.s2gRunSync === 'function') ? Promise.resolve(window.s2gRunSync({ source: 'add' })) : syncData(true);
 
     } catch (err) {
         if (_aiAssistWasStopped(err, ctrl) || ctrl !== _aiAssistAbort) return;
@@ -1177,6 +1286,7 @@ function _aiAssistSetProgressStep(step) {
     // stopping could leave a half-known result, so the 60 s timeout is the way out instead.
     const cancelBtn = document.getElementById('aiAssistCancelBtn');
     if (cancelBtn) cancelBtn.style.display = step >= 3 ? 'none' : '';
+    const viewBtn = document.getElementById('aiAssistViewBtn'); if (viewBtn) viewBtn.style.display = 'none';   // UX-E-05 (batch 21)
 
     // Dot states: step 1 → [active,pending,pending]
     //             step 2 → [done,  active, pending]  (brief transition)
@@ -1211,17 +1321,25 @@ function _aiAssistShowSuccess(count, newIds) {
     const subEl   = document.getElementById('aiAssistProgressSub');
     const isMulti = count && count > 1;
     if (titleEl) {
-        titleEl.textContent = isMulti ? count + ' spots added!' : 'Spot added!';
+        // UX-E-05 (batch 21, 21 Dec 2026): outcome words, no sheet internals.
+        // Before: "2 spots added!" / "2 locations saved to Database (IDs #813–#817)", "Saved to Database (Row #812)",
+        // and the list was not refreshed. Now: "2 spots added" / "They’re in your saved spots." (one: "Spot added" / "Saved to your spots.") + "View in Saved spots".
+        titleEl.textContent = isMulti ? count + ' spots added' : 'Spot added';
         titleEl.style.color = '#86efac';
     }
-    if (subEl) {
-        if (isMulti) {
-            subEl.textContent = count + ' locations saved to Database'
-                + (newIds && newIds.length ? ' (IDs #' + newIds[0] + '–#' + newIds[newIds.length - 1] + ')' : '');
-        } else {
-            subEl.textContent = 'Saved to Database'
-                + (newIds && newIds.length ? ' (Row #' + newIds[0] + ')' : '');
-        }
+    if (subEl) subEl.textContent = isMulti ? 'They\u2019re in your saved spots.' : 'Saved to your spots.';
+    const viewBtn = document.getElementById('aiAssistViewBtn');
+    if (viewBtn) {
+        viewBtn.style.display = '';
+        viewBtn.onclick = function () {
+            closeAIAssistNotepad();
+            const first = newIds && newIds.length ? newIds[0] : null;
+            Promise.resolve(window.__s2gAddSync).catch(function () {}).then(function () {
+                if (typeof window.v6SpotsReveal === 'function') window.v6SpotsReveal({ rowid: first });
+                else if (typeof switchMasterMenuDashboardTab === 'function') switchMasterMenuDashboardTab('list');
+            });
+        };
+        setTimeout(function () { try { viewBtn.focus(); } catch (_) {} }, 50);
     }
 
     _aiAssistUpdateStepDot(1, 'done');
@@ -1274,7 +1392,7 @@ function _aiAssistUpdateStepDot(n, state) {
     } else {
         dot.style.cssText   = 'background:rgba(30,41,59,0.9);border:2px solid rgba(51,65,85,0.5);animation:none;width:2rem;height:2rem;border-radius:9999px;display:flex;align-items:center;justify-content:center;margin-bottom:6px;transition:all 0.3s;';
         if (icon)  { icon.className = 'fa-solid ' + ICONS[n]; icon.style.color = '#475569'; icon.style.fontSize = '9px'; }
-        if (label) label.style.color = '#475569';
+        if (label) label.style.color = '#8c95a8';   // UX-E-22 (batch 21): was #475569 (~2.3:1), now text-3 (≥4.5:1)
     }
 }
 
@@ -3124,12 +3242,14 @@ async function _fetchWeatherDrawerData(lat, lon) {
             aqiValue = _calcUsAqi(aqi.current.pm2_5);
         }
 
-        // Build hourly slots: find current-hour index then take next 24 slots
-        const nowH    = new Date();
-        const nowISO  = `${nowH.getFullYear()}-` +
-                        `${String(nowH.getMonth()+1).padStart(2,'0')}-` +
-                        `${String(nowH.getDate()).padStart(2,'0')}T` +
-                        `${String(nowH.getHours()).padStart(2,'0')}:00`;
+        // UX-D-12 (batch 19): remember the place's zone, and find "now" on the place's clock.
+        // Before: "now" came from the phone's clock, so a trip city 1–12 h away started the strip at the wrong hour.
+        const tzInfo  = _s2gRememberTz(lat, lon, wx);
+        const nowH    = new Date(Date.now() + (tzInfo ? tzInfo.offset * 1000 : -new Date().getTimezoneOffset() * 60000));
+        const nowISO  = `${nowH.getUTCFullYear()}-` +
+                        `${String(nowH.getUTCMonth()+1).padStart(2,'0')}-` +
+                        `${String(nowH.getUTCDate()).padStart(2,'0')}T` +
+                        `${String(nowH.getUTCHours()).padStart(2,'0')}:00`;
         const htimes  = wx.hourly?.time || [];
         let   startIdx = htimes.findIndex(t => t >= nowISO);
         if (startIdx < 0) startIdx = 0;
@@ -3175,6 +3295,7 @@ async function _fetchWeatherDrawerData(lat, lon) {
             aqi:           aqiValue,
             uvi:           cur.uv_index ?? 0,
             hourly,
+            tz:            tzInfo ? { tz: tzInfo.tz, abbr: tzInfo.abbr } : null,   // UX-D-12 (batch 19)
         };
 
         const now = Date.now();
@@ -3202,6 +3323,10 @@ function _renderWeatherDrawer(data) {
     const feelsLine = document.getElementById('wdFeelsLine');
     const feelsVal  = document.getElementById('wdFeelsVal');
 
+    // UX-D-12 (batch 19, 21 Dec 2026): note whose clock the hours, sunrise and golden hour use
+    const wdTzEl = document.getElementById('wdTzNote');
+    if (wdTzEl) { const n = _s2gTzNote(data.tz, data.city); wdTzEl.textContent = n; wdTzEl.classList.toggle('hidden', !n); }
+    if (data.tz && !_s2gPlaceTz) _s2gPlaceTz = { tz: data.tz.tz, abbr: data.tz.abbr, offset: 0, lat: NaN, lon: NaN };
     if (cityEl) {
         cityEl.textContent = (data.city && data.country)
             ? `${data.city}, ${data.country}`
@@ -3548,6 +3673,68 @@ function _sgHourScore(slot, moonIllum, moonriseUnix, moonsetUnix, stHour) {
     };
 }
 
+// UX-D-09 (batch 19, 21 Dec 2026): one band table for Tonight's sky, the overlay legend bar, the overlay
+// controls legend and the planner. We keep the sheet's 80/60/40/20 cut-offs (the legend used 90/70/50/30, so
+// a 75 was "Good" in the sheet and sat in the "Good (70–89)" swatch on the map but read differently by colour).
+// Legend colours come from the canvas colour function (_sgScoreToRgb in map.js) at each band's midpoint.
+const SG_BANDS = [
+    { min: 80, max: 100, word: 'Excellent' },
+    { min: 60, max: 79,  word: 'Good' },
+    { min: 40, max: 59,  word: 'Fair' },
+    { min: 20, max: 39,  word: 'Poor' },
+    { min: 0,  max: 19,  word: 'Very poor' },
+];
+function _sgBandFor(score) { const s = Math.round(score || 0); return SG_BANDS.find(b => s >= b.min) || SG_BANDS[SG_BANDS.length - 1]; }
+function _sgBandRgb(b) {
+    if (typeof _sgScoreToRgb !== 'function') return null;
+    const { r, g, b: bl } = _sgScoreToRgb((b.min + b.max) / 2);
+    return `rgb(${r},${g},${bl})`;
+}
+/** Draw the overlay legends from SG_BANDS + the canvas colours (controls drawer list + bottom bar gradient). */
+function _sgRenderLegends() {
+    const list = document.getElementById('sgLegendBands');
+    if (list && typeof _sgScoreToRgb === 'function') {
+        list.setAttribute('role', 'list');
+        list.innerHTML = SG_BANDS.map(b => {
+            const c = _sgBandRgb(b);
+            return `<div class="flex items-center gap-2.5" role="listitem"><div class="sg-swatch" style="background:${c}" aria-hidden="true"></div>` +
+                   `<span class="text-[11px] text-slate-300">${b.word} <span class="text-slate-500">(${b.min}–${b.max})</span></span></div>`;
+        }).join('');
+    }
+    const bar = document.querySelector('#sgHeatLegendPill > div > .w-3');
+    if (bar && typeof _sgScoreToRgb === 'function') {
+        const stops = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(s => { const { r, g, b } = _sgScoreToRgb(s); return `rgb(${r},${g},${b}) ${s}%`; });
+        bar.style.setProperty('background', `linear-gradient(90deg, ${stops.join(', ')})`, 'important');
+        bar.setAttribute('role', 'img');
+        bar.setAttribute('aria-label', 'Colour scale from very poor (0) to excellent (100)');
+        const spans = bar.parentElement.querySelectorAll(':scope > span');
+        if (spans[0]) spans[0].textContent = 'Excellent';   // right end (CSS order 3)
+        if (spans[1]) spans[1].textContent = 'Very poor';   // left end (CSS order 1)
+    }
+}
+
+// UX-D-38 (batch 19, 21 Dec 2026): "Rural Sky (Bortle 3)" → "Dark sky: rural (Bortle 3)"
+function _sgDarkSkyWords(b) {
+    if (!b) return 'Dark sky: unknown';
+    const words = String(b.label || '').replace(/\s*\(Bortle \d\)\s*/, '').replace(/\s*sky\s*$/i, '').trim().toLowerCase();
+    return `Dark sky: ${words || 'unknown'}${b.bortle ? ` (Bortle ${b.bortle})` : ''}`;
+}
+// ⓘ buttons next to sky terms: tap toggles a two-line explanation below; one open at a time; state kept on refresh
+document.addEventListener('click', e => {
+    const btn = e.target.closest && e.target.closest('.v6-term-btn');
+    if (!btn) return;
+    e.stopPropagation();
+    const tip = document.getElementById(btn.getAttribute('aria-controls'));
+    if (!tip) return;
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    document.querySelectorAll('.v6-term-btn[aria-expanded="true"]').forEach(b => {
+        b.setAttribute('aria-expanded', 'false');
+        const t = document.getElementById(b.getAttribute('aria-controls')); if (t) t.hidden = true;
+    });
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    tip.hidden = !open;
+});
+
 /** Seeing quality label from score 0–100 */
 function _sgSeeingLabel(score) {
     if (score >= 80) return { label: 'Excellent', color: '#a78bfa' };
@@ -3566,44 +3753,98 @@ function _sgFormatHour(unixSec) {
     return _wdFormatTime(unixSec); // "9:30 PM" format
 }
 
-/**
- * Find the best consecutive viewing window from night-hour seeing scores.
- * Returns a string like "10 PM – 2 AM" or "No clear window tonight".
- */
-function _sgBestWindow(nightScores) {
-    if (!nightScores.length) return 'No night hours in forecast';
+// UX-D-23 (batch 20, 21 Dec 2026): a best window is a real window.
+// Before: one qualifying hour printed "Best window: 3 AM – 3 AM" (start = end, and the end was the START of the
+// last hour), and night hours from two different nights (tonight + tomorrow evening in the 24 h list) were
+// treated as one run. Now: runs must be hour-contiguous, the end is the end of the last hour, a single hour
+// reads "Best around 3 AM", and the caller passes tonight's hours only (_sgTonightHours).
+function _sgIsoHour(iso) { const h = parseInt(String(iso || '').slice(11, 13), 10); return isNaN(h) ? null : h; }
+function _sgHourLbl(h24) { return `${h24 % 12 || 12} ${h24 < 12 ? 'AM' : 'PM'}`; }
+/** "9 – 11 PM", "11 PM – 2 AM" (end hour is exclusive, so a 9 PM and a 10 PM slot read "9 – 11 PM"). */
+function _sgHourRange(a, b) {
+    const ap = h => h < 12 ? 'AM' : 'PM';
+    return ap(a) === ap(b) && a < b ? `${a % 12 || 12} – ${b % 12 || 12} ${ap(b)}` : `${_sgHourLbl(a)} – ${_sgHourLbl(b)}`;
+}
+/** First unbroken run of night hours in the 24 h list = tonight (or the rest of it after midnight). */
+function _sgTonightHours(hourly) {
+    const hrs = hourly || [];
+    const first = hrs.findIndex(h => !h.isDay);
+    if (first < 0) return [];
+    let end = first;
+    while (end + 1 < hrs.length && !hrs[end + 1].isDay) end++;
+    return hrs.slice(first, end + 1);
+}
+/** Best run of hours scoring ≥ 55. { none:'dark'|'clear' } or { startH, endH, single, len, avg, startIdx, endIdx }. */
+function _sgBestWindowInfo(nightScores) {
+    const s = nightScores || [];
+    if (!s.length) return { none: 'dark' };
     const threshold = 55;
-    let bestStart = -1, bestEnd = -1, bestAvg = 0;
-    let i = 0;
-    while (i < nightScores.length) {
-        if (nightScores[i].score >= threshold) {
-            let j = i;
-            let sum = 0;
-            while (j < nightScores.length && nightScores[j].score >= threshold) {
-                sum += nightScores[j].score;
-                j++;
-            }
-            const avg = sum / (j - i);
-            if (avg > bestAvg) {
-                bestAvg  = avg;
-                bestStart = i;
-                bestEnd   = j - 1;
-            }
+    const gapOk = (a, b) => { const d = (new Date(b.time) - new Date(a.time)) / 3600000; return d > 0.5 && d < 1.5; };
+    let best = null, i = 0;
+    while (i < s.length) {
+        if (s[i].score >= threshold) {
+            let j = i, sum = 0;
+            while (j < s.length && s[j].score >= threshold && (j === i || gapOk(s[j - 1], s[j]))) { sum += s[j].score; j++; }
+            const len = j - i, avg = sum / len;
+            if (!best || avg > best.avg || (avg === best.avg && len > best.len)) best = { startIdx: i, endIdx: j - 1, len, avg };
             i = j;
-        } else {
-            i++;
-        }
+        } else i++;
     }
-    if (bestStart < 0) return 'No clear window tonight';
-    const startTime = nightScores[bestStart].time;
-    const endTime   = nightScores[bestEnd].time;
-    const fmt = iso => {
-        const h24 = parseInt((iso || '').slice(11, 13), 10);
-        const ampm = h24 < 12 ? 'AM' : 'PM';
-        const h12  = h24 % 12 || 12;
-        return `${h12} ${ampm}`;
-    };
-    return `Best window: ${fmt(startTime)} – ${fmt(endTime)}`;
+    if (!best) return { none: 'clear' };
+    const startH = _sgIsoHour(s[best.startIdx].time);
+    const endH   = (_sgIsoHour(s[best.endIdx].time) + 1) % 24;
+    return { ...best, startH, endH, single: best.len === 1 };
+}
+/** Short phrase for the window: "Best 10 PM – 2 AM", "Best around 3 AM", "No clear spell tonight", "No dark hours tonight". */
+function _sgWindowPhrase(info) {
+    if (!info || info.none === 'dark') return 'No dark hours tonight';
+    if (info.none === 'clear') return 'No clear spell tonight';
+    return info.single ? `Best around ${_sgHourLbl(info.startH)}` : `Best ${_sgHourRange(info.startH, info.endH)}`;
+}
+/** Kept for callers that want the old one-string API. */
+function _sgBestWindow(nightScores) {
+    const info = _sgBestWindowInfo(nightScores);
+    if (info.none) return _sgWindowPhrase(info);
+    return info.single ? `Best around ${_sgHourLbl(info.startH)}` : `Best window: ${_sgHourRange(info.startH, info.endH)}`;
+}
+
+// UX-D-30 (batch 20, 21 Dec 2026): one plain sentence that answers "is it worth going out tonight?".
+// Verdict from the score band (same 80/60/40/20 bands as the gauge), the window from _sgBestWindowInfo,
+// and one reason: the weakest factor of tonight's hours. Pure function, so it can be checked with fixtures.
+// Before: gauge + eleven numbers, and the user combined score, window, moon and cloud by hand.
+function _sgSkyVerdict(o) {
+    if (!o || o.noDark) return 'No dark hours tonight. The sky stays light all night here at this time of year.';
+    const sc = o.scored || [];
+    const score = o.score || 0;
+    const avg = k => sc.length ? Math.round(sc.reduce((a, h) => a + (h[k] ?? 100), 0) / sc.length) : 100;
+    const illum = Math.round((o.moonIllum || 0) * 100);
+    const cands = [
+        { v: avg('precipScore'),   t: 'rain is likely' },
+        { v: avg('cloudScore'),    t: `about ${100 - avg('cloudScore')}% cloud cover` },
+        { v: avg('humScore'),      t: 'damp, hazy air' },
+        { v: 100 - illum,          t: `a bright moon (${illum}% lit)` },
+        { v: avg('surfWindScore'), t: 'strong wind' },
+        { v: avg('seeingScore'),   t: 'unsteady air (twinkly stars)' },
+    ];
+    // An overcast or rainy night is not "Fair" whatever the other factors say: the sentence must not contradict
+    // the cloud row (the score model still weights cloud at about a quarter, so 100% cloud can score ~50).
+    const cloudPct = 100 - avg('cloudScore');
+    if (cloudPct >= 70 && sc.length) {
+        const clearest = sc.reduce((a, b) => (b.cloudScore ?? 0) > (a.cloudScore ?? 0) ? b : a);
+        const gap = (clearest.cloudScore ?? 0) >= 50 ? ` Clearest around ${_sgHourLbl(_sgIsoHour(clearest.time))}.` : '';
+        return cloudPct >= 85 && !gap ? `Stars hidden tonight: the sky stays overcast (about ${cloudPct}% cloud).`
+                                      : `Few stars tonight: mostly cloudy (about ${cloudPct}% cloud).${gap}`;
+    }
+    if (avg('precipScore') < 30) return `Stars hidden tonight: rain is likely most of the night.`;
+    const worst = cands.reduce((a, b) => b.v < a.v ? b : a);
+    const reason = worst.v < 70 ? worst.t : null;
+    const win = _sgWindowPhrase(o.info);
+    const band = score >= 80 ? 'Excellent' : score >= 60 ? 'Good' : score >= 40 ? 'Fair' : score >= 20 ? 'Poor' : 'Very poor';
+    if (score >= 40) {
+        return `${band} night for stars. ${win}${reason ? `; held back by ${reason}` : ', clear and calm'}.`;
+    }
+    const tail = o.info && !o.info.none ? ` ${o.info.single ? `Best chance around ${_sgHourLbl(o.info.startH)}` : `Best chance ${_sgHourRange(o.info.startH, o.info.endH)}`}.` : '';
+    return `${band} night for stars: ${reason || 'conditions are weak all night'}.${tail}`;
 }
 
 /** Switch tab UI only (no data ops) */
@@ -3839,8 +4080,10 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     const bortle = _sgBortleEstimate(data.city, data.tier);
 
     // ── Night hours from hourly forecast ─────────────────────────────────────
-    const nightHours = (data.hourly || []).filter(h => !h.isDay);
-    // Fallback: if no night hours (e.g. Arctic summer), use all hours
+    // UX-D-23 (batch 20): tonight only. Before: every night hour of the next 24 h, so tomorrow evening's
+    // hours were averaged into "tonight" and joined into the best window.
+    const nightHours = _sgTonightHours(data.hourly);
+    // Fallback: if no night hours (e.g. Arctic summer), use all hours for the score (the text says "No dark hours")
     const targetHours = nightHours.length > 0 ? nightHours : data.hourly || [];
 
     // ── Per-hour seeing scores ────────────────────────────────────────────────
@@ -3866,10 +4109,14 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     const qual = _sgSeeingLabel(overallScore);
 
     // ── Best viewing window ───────────────────────────────────────────────────
-    const bestWindow = _sgBestWindow(scored);
+    const bestInfo   = nightHours.length ? _sgBestWindowInfo(scored) : { none: 'dark' };
+    const bestWindow = bestInfo.none ? _sgWindowPhrase(bestInfo) : _sgBestWindow(scored);
 
-    // ── Current-hour conditions (first night hour, or first hourly slot) ──────
-    const curSlot = scored[0] || {};
+    // ── Conditions: UX-D-30 (batch 20) the first hour of the best window, so the numbers describe the hour
+    // the sentence recommends (before: always the first night hour, often a different hour) ──────
+    const curSlot = (bestInfo.startIdx != null ? scored[bestInfo.startIdx] : scored[0]) || {};
+    const condHead = document.getElementById('sgCondHead');
+    if (condHead) condHead.textContent = curSlot.time ? `Conditions at ${_sgHourLbl(_sgIsoHour(curSlot.time))}` : 'Conditions';
 
     // ── Render gauge ─────────────────────────────────────────────────────────
     const gaugeArc   = document.getElementById('sgGaugeArc');
@@ -3892,7 +4139,7 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     // Before: unlabelled SVG with a 5.4 px "SEEING" sub-label (now removed from index.html).
     const gaugeSvg = document.getElementById('sgGaugeSvg');
     if (gaugeSvg) {
-        const noDark = bestWindow === 'No night hours in forecast';
+        const noDark = bestInfo.none === 'dark';
         gaugeSvg.setAttribute('aria-label', `Tonight's sky score ${overallScore} of 100, ${qual.label.toLowerCase()}` + (noDark ? '. No dark hours tonight' : ''));
     }
     if (gaugeWrap && overallScore >= 80) {
@@ -3911,7 +4158,24 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
         qualLabelEl.textContent = qual.label; qualLabelEl.style.color = qual.color;
     }
     if (bestWindowEl) bestWindowEl.textContent = bestWindow;
-    if (bortleEl)     bortleEl.textContent = `${bortle.label} — ${bortle.desc}`;
+    // UX-D-30 (batch 20, 21 Dec 2026): verdict sentence under the score. On refresh only the text changes
+    // (150 ms fade, none under reduced motion); the gauge animation is not replayed.
+    const verdictEl = document.getElementById('sgVerdict');
+    if (verdictEl) {
+        const v = _sgSkyVerdict({ score: overallScore, scored, info: bestInfo, moonIllum: moon.illumination, noDark: bestInfo.none === 'dark' });
+        if (verdictEl.textContent !== v) {
+            if (verdictEl.textContent) {
+                verdictEl.setAttribute('aria-live', 'polite');
+                verdictEl.classList.remove('is-fresh'); void verdictEl.offsetWidth; verdictEl.classList.add('is-fresh');
+            }
+            verdictEl.textContent = v;
+        }
+    }
+    // UX-D-38 (batch 19): plain words first — "Dark sky: city (Bortle 8) — …". Before: "City Sky (Bortle 8) — …"
+    if (bortleEl)     bortleEl.textContent = `${_sgDarkSkyWords(bortle)} — ${bortle.desc}`;
+    // UX-D-12 (batch 19): these times are the place's own clock; say so when it differs from the phone's
+    const tzNoteEl = document.getElementById('sgTzNote');
+    if (tzNoteEl) { const n = _s2gTzNote(data.tz, data.city); tzNoteEl.textContent = n; tzNoteEl.classList.toggle('hidden', !n); }
 
     // ── Sub-score chips: Transparency + Seeing ────────────────────────────────
     const tScoreEl  = document.getElementById('sgTransparencyScore');
@@ -3921,11 +4185,11 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     const _subColor = v => v >= 75 ? '#a78bfa' : v >= 55 ? '#34d399' : v >= 35 ? '#fbbf24' : '#f87171';
 
     if (tScoreEl) {
-        tScoreEl.textContent = `☁ Transparency ${avgTransparency}`;
+        tScoreEl.textContent = `Clarity ${avgTransparency}`;          // UX-D-38 (batch 19): was "☁ Transparency"
         tScoreEl.style.color = _subColor(avgTransparency);
     }
     if (sScoreEl) {
-        sScoreEl.textContent = `✦ Seeing ${avgSeeing}`;
+        sScoreEl.textContent = `Steadiness ${avgSeeing}`;             // UX-D-38 (batch 19): was "✦ Seeing"
         sScoreEl.style.color = _subColor(avgSeeing);
     }
     if (calibEl) {
@@ -3981,17 +4245,22 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
 
     // ── Condition cards ───────────────────────────────────────────────────────
     // Cloud cover
-    const cc = curSlot.cloudCoverLow != null ? Math.round(curSlot.cloudCoverLow) : (curSlot.cloudCover != null ? Math.round(curSlot.cloudCover) : null);
+    // UX-D-23 (batch 20): effective cloud (low + mid + high, as the score uses it). Before: low cloud only, so
+    // high cirrus read "0% · Clear" while the score was low.
+    const cc = curSlot.cloudScore != null ? 100 - Math.round(curSlot.cloudScore)
+             : curSlot.cloudCover != null ? Math.round(curSlot.cloudCover) : null;
+    const _layers = (curSlot.cloudCoverLow != null || curSlot.cloudCoverHigh != null)
+        ? ` · low ${Math.round(curSlot.cloudCoverLow ?? 0)}%, mid ${Math.round(curSlot.cloudCoverMid ?? 0)}%, high ${Math.round(curSlot.cloudCoverHigh ?? 0)}%` : '';
     const cloudValEl   = document.getElementById('sgCloudVal');
     const cloudLabelEl = document.getElementById('sgCloudLabel');
     if (cloudValEl) cloudValEl.textContent = cc != null ? `${cc}%` : '—';
     if (cloudLabelEl) {
         cloudLabelEl.textContent = cc == null ? '—'
-            : cc < 20  ? 'Clear — excellent transparency'
+            : (cc < 20  ? 'Clear'
             : cc < 40  ? 'Mostly clear'
             : cc < 70  ? 'Partly cloudy'
             : cc < 90  ? 'Mostly cloudy'
-            : 'Overcast';
+            : 'Overcast') + _layers;
     }
 
     // Humidity
@@ -4055,7 +4324,7 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
                         `<span class="text-[9px] text-slate-500 font-black uppercase tracking-wider tabular-nums">${timeLbl}</span>` +
                         `<i class="fa-solid fa-star text-[13px]" style="color:${q.color}; opacity:${starOpacity}"></i>` +
                         `<span class="text-[13px] font-black tabular-nums" style="color:${q.color}">${slot.score}</span>` +
-                        `<span class="text-[8px] font-bold text-slate-600 tabular-nums">${Math.round(slot.cloudScore)}%☁</span>` +
+                        `<span class="text-[8px] font-bold text-slate-600 tabular-nums sg-hr-cloud">${100 - Math.round(slot.cloudScore)}% cloud</span>` +   /* UX-D-23 (batch 20): was "100%☁" for a CLEAR sky (it printed the clear-sky score) */
                     `</div>`
                 );
             }).join('');
@@ -4123,21 +4392,61 @@ function _sgpClosePlanner() {
  * and plain text via the Open-Meteo Geocoding API (free, no key, same origin
  * as weather data — more reliable than Nominatim search for this use-case).
  */
+// UX-D-20 (batch 19, 21 Dec 2026): one coordinate parser for the planner search.
+// Before: one regex that needed two separators, so "48.8566,2.3522" and "-33.8688 151.2093" fell through to
+// "Couldn't find … or enter GPS coordinates" (1 of 6 common formats worked).
+// Now accepts: "lat,lon", "lat lon", "48.8566° N, 2.3522° E", "48.85N 2.35E", "N48 51.4 E2 21.1"
+// (degrees + decimal minutes), degrees-minutes-seconds, and "geo:lat,lon" share links. Ranges are checked.
+// Returns {lat, lon}, {invalid:true} when the text looks like coordinates but isn't valid, or null.
+function _sgpParseCoords(raw) {
+    let q = String(raw || '').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+    if (/^geo:/i.test(q)) q = q.slice(4).split(/[;?]/)[0].trim();
+    if (!q || !/\d/.test(q)) return null;
+    const coordLike = /^[-+\d.,;:\s°º'′"″NSEWnsew]+$/.test(q);
+    if (!coordLike) return null;
+    const ok = (lat, lon) => isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    const num = '([-+]?\\d{1,3}(?:\\.\\d+)?)';
+    // a) Two signed decimals, optional ° and hemisphere letter on either side, comma/semicolon/space between
+    const dec = new RegExp(`^([NS])?\\s*${num}\\s*[°º]?\\s*([NS])?\\s*(?:[,;]\\s*|\\s+)([EW])?\\s*${num}\\s*[°º]?\\s*([EW])?$`, 'i');
+    let m = q.match(dec);
+    if (m) {
+        let lat = parseFloat(m[2]), lon = parseFloat(m[5]);
+        if (/s/i.test(m[1] || m[3] || '')) lat = -Math.abs(lat);
+        if (/w/i.test(m[4] || m[6] || '')) lon = -Math.abs(lon);
+        return ok(lat, lon) ? { lat, lon } : { invalid: true };
+    }
+    // b) Degrees with minutes (and seconds), hemisphere letters required: "N48 51.4 E2 21.1", 48°51'24"N 2°21'8"E
+    m = q.match(/^([NS])?\s*([\d.°º'′"″\s]+?)\s*([NS])?\s*[,;]?\s*([EW])?\s*([\d.°º'′"″\s]+?)\s*([EW])?$/i);
+    if (m && (m[1] || m[3]) && (m[4] || m[6])) {
+        const dms = part => {
+            const n = (part.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+            if (!n.length || n.length > 3 || (n[1] || 0) >= 60 || (n[2] || 0) >= 60) return NaN;
+            return n[0] + (n[1] || 0) / 60 + (n[2] || 0) / 3600;
+        };
+        let lat = dms(m[2]), lon = dms(m[5]);
+        if (/s/i.test(m[1] || m[3])) lat = -lat;
+        if (/w/i.test(m[4] || m[6])) lon = -lon;
+        return ok(lat, lon) ? { lat: +lat.toFixed(6), lon: +lon.toFixed(6) } : { invalid: true };
+    }
+    // Digits and separators only, but no format matched → treat as a coordinate typo, not a place name.
+    // A lone number (e.g. a postcode) still goes to the place search.
+    return /[\s,;°º'′"″]/.test(q) ? { invalid: true } : null;
+}
+
 async function _sgpResolveLocation(query) {
     const q = query.trim();
 
-    // ── 1. Decimal coordinates  e.g. "48.8566, 2.3522"  or  "-33.8688 151.2093"
-    const decCoordRe = /^(-?\d{1,3}\.?\d*)[°\s,]+([NS])?[,\s]+(-?\d{1,3}\.?\d*)[°\s]*([EW])?$/i;
-    const decMatch = q.match(decCoordRe);
-    if (decMatch) {
-        let lat = parseFloat(decMatch[1]);
-        let lon = parseFloat(decMatch[3]);
-        if (decMatch[2] && decMatch[2].toUpperCase() === 'S') lat = -lat;
-        if (decMatch[4] && decMatch[4].toUpperCase() === 'W') lon = -lon;
-        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-            const geo = await _reverseGeocode(lat, lon);
-            return { lat, lon, name: geo.city || `${lat.toFixed(4)}, ${lon.toFixed(4)}`, country: geo.country, tier: geo.tier };
-        }
+    // ── 1. Coordinates in any common format (UX-D-20)
+    const pc = _sgpParseCoords(q);
+    if (pc && pc.invalid) {
+        return { error: 'format', message: 'That doesn\'t look like a latitude and longitude. Try 48.8566, 2.3522.' };
+    }
+    if (pc) {
+        const { lat, lon } = pc;
+        const geo = await _reverseGeocode(lat, lon);
+        // Show what was understood, so a typo that lands somewhere else is visible
+        const coords = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+        return { lat, lon, name: geo.city ? `${coords} · near ${geo.city}` : coords, country: geo.country, tier: geo.tier };
     }
 
     // ── 2. Google Maps full URL — extract @lat,lon from URL
@@ -4167,9 +4476,10 @@ async function _sgpResolveLocation(query) {
         const json = await res.json();
         const r    = json?.results?.[0];
         if (!r) {
+            // UX-D-20 (batch 19): not-found copy no longer tells people to type coordinates they may have just typed
             return {
                 error:   'not_found',
-                message: `Couldn't find "${q.length > 40 ? q.slice(0, 40) + '…' : q}". Try a more specific name (e.g. "Matera, Italy") or enter GPS coordinates.`,
+                message: `No place called “${q.length > 40 ? q.slice(0, 40) + '…' : q}”. Try adding the country, e.g. “Matera, Italy”.`,
             };
         }
         // Derive Bortle-relevant tier from population + feature code
@@ -4187,7 +4497,7 @@ async function _sgpResolveLocation(query) {
             tier,
         };
     } catch (_) {
-        return { error: 'network', message: 'Network error. Check your connection and try again.' };
+        return { error: 'network', message: 'Couldn\'t reach the place search. Check your connection and try again.' };
     }
 }
 
@@ -4274,7 +4584,45 @@ async function _sgpFetch7Day(lat, lon) {
         precipSum: d.precipitation_sum?.[i] ?? null,
     }));
 
-    return { hourly, daily, hasEcmwf: !!ecmwf };
+    // UX-D-12 (batch 19): keep the place's zone so the result can say whose clock its times use
+    const tz = json.timezone ? { tz: json.timezone, abbr: json.timezone_abbreviation || '' } : null;
+    return { hourly, daily, hasEcmwf: !!ecmwf, tz };
+}
+
+// UX-D-31 (batch 20, 21 Dec 2026): a planner "night" is sunset on that date to sunrise the next morning, on
+// the place's clock (Open-Meteo timezone=auto). Before: each card averaged the dark hours of one calendar
+// day (the early morning of the PREVIOUS night + the evening of that date, D-P2), yet was called a night.
+/** Night of daily[i]: { hours, from, to, partial } — hours strictly after sunset and before the next sunrise. */
+function _sgpNightOf(hourly, daily, i) {
+    const day = daily[i], next = daily[i + 1];
+    if (!day) return { hours: [], partial: false };
+    const from = day.sunset || null;
+    const to   = next && next.sunrise ? next.sunrise : null;
+    let hours;
+    if (from) {
+        hours = to ? hourly.filter(h => h.time > from && h.time < to && !h.isDay) : [];
+        if (!to) { // last day in the data: keep the contiguous dark hours after sunset, mark as partial
+            const out = []; for (const h of hourly) { if (h.time > from && !h.isDay) out.push(h); else if (out.length) break; }
+            hours = out;
+        }
+    } else {
+        // polar day / night: no sunset that date — use dark hours from noon to next noon
+        const a = day.date + 'T12:00', b = next ? next.date + 'T12:00' : '9999';
+        hours = hourly.filter(h => h.time >= a && h.time < b && !h.isDay);
+    }
+    const lastH = hours.length ? hours[hours.length - 1].time : null;
+    const partial = !to && hours.length > 0;
+    return { hours, from, to, partial, startH: hours.length ? _sgIsoHour(hours[0].time) : null, endH: lastH ? (_sgIsoHour(lastH) + 1) % 24 : null };
+}
+/** "Night of Wed 28 Dec" (long: "Night of Wednesday 28 Dec"). */
+function _sgpNightName(dateStr, long) {
+    const d = new Date(dateStr + 'T12:00');
+    return 'Night of ' + d.toLocaleDateString('en-GB', { weekday: long ? 'long' : 'short', day: 'numeric', month: 'short' }).replace(',', '');
+}
+/** Today's date on the place's clock (D-P11); falls back to the phone's date. */
+function _sgpPlaceToday(tz) {
+    try { if (tz) return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch (_) {}
+    const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /**
@@ -4397,11 +4745,36 @@ function _sgpSyncEmptyState() {
 }
 
 /** Main search entry point — called from "Go" button and Enter key. */
+// UX-D-20 (batch 19, 21 Dec 2026): one search in flight. Before: a second tap on Go (or a hint) started a
+// second request that could overwrite the first. Now Go is disabled + aria-busy while searching, extra taps
+// are ignored, and a sequence token drops any late response.
+let _sgpBusy = false, _sgpSeq = 0;
+function _sgpSetBusy(on) {
+    _sgpBusy = on;
+    const go = document.getElementById('sgpGoBtn');
+    if (go) { go.disabled = on; go.setAttribute('aria-busy', on ? 'true' : 'false'); go.textContent = on ? 'Searching…' : 'Go'; }
+}
+function _sgpSearchFor(text) {
+    const input = document.getElementById('sgpInput');
+    if (!input || _sgpBusy) return;
+    input.value = text;
+    _sgpSearch();
+}
+
 async function _sgpSearch() {
     const input = document.getElementById('sgpInput');
     if (!input) return;
     const query = input.value.trim();
-    if (!query) return;
+    if (_sgpBusy) return;
+    input.removeAttribute('aria-invalid');
+    if (!query) {
+        // UX-D-20: empty Go used to do nothing at all
+        input.focus();
+        _sgpShowError('Type a place, coordinates or a Maps link.');
+        return;
+    }
+    const seq = ++_sgpSeq;
+    _sgpSetBusy(true);
 
     // Hide previous results and show loading
     const errEl = document.getElementById('sgpError');
@@ -4413,8 +4786,10 @@ async function _sgpSearch() {
     try {
         // Step 1: resolve to coordinates
         const loc = await _sgpResolveLocation(query);
+        if (seq !== _sgpSeq) return;
         if (loc.error) {
             _sgpShowLoading(false);
+            if (loc.error === 'format') input.setAttribute('aria-invalid', 'true');
             _sgpShowError(loc.message);
             _sgpSyncEmptyState();
             return;
@@ -4422,6 +4797,7 @@ async function _sgpSearch() {
 
         // Step 2: fetch 7-day Open-Meteo data
         const weatherData = await _sgpFetch7Day(loc.lat, loc.lon);
+        if (seq !== _sgpSeq) return;
         if (!weatherData) {
             _sgpShowLoading(false);
             _sgpShowError('Weather data unavailable. Please try again in a moment.');
@@ -4455,6 +4831,8 @@ async function _sgpSearch() {
         _sgpShowLoading(false);
         _sgpShowError('Something went wrong. Check your connection and try again.');
         _sgpSyncEmptyState();
+    } finally {
+        if (seq === _sgpSeq) _sgpSetBusy(false);
     }
 }
 
@@ -4498,8 +4876,9 @@ function _sgpCondCard(icon, label, value, sublabel) {
 // templates read `.class`, which printed "Bortle undefined" and "Bundefined".
 function _s2gSkyLabel(b) {
     if (!b) return 'Sky darkness unknown';
-    const words = String(b.label || '').replace(/\s*\(Bortle \d\)\s*/, '').trim();
-    const nice = words ? words.charAt(0) + words.slice(1).toLowerCase() : 'Sky';
+    // UX-D-38 (batch 19): same words as Tonight's sky — "Dark sky: city · Bortle 8 of 9" (was "City sky · Bortle 8 of 9")
+    const words = String(b.label || '').replace(/\s*\(Bortle \d\)\s*/, '').replace(/\s*sky\s*$/i, '').trim().toLowerCase();
+    const nice = `Dark sky: ${words || 'unknown'}`;
     return b.bortle ? `${nice} · Bortle ${b.bortle} of 9` : nice;
 }
 function _s2gSkyShort(b) {
@@ -4522,7 +4901,7 @@ function _sgpRenderResults(result, targetDateStr = null) {
         const day = String(d.getDate()).padStart(2, '0');
         return `${y}-${m}-${day}`;
     };
-    const todayStr  = _localYMD(new Date());
+    const todayStr  = _sgpPlaceToday(weatherData.tz && weatherData.tz.tz);   // UX-D-31 (batch 20): "tonight" on the place's clock
     const targetStr = targetDateStr || todayStr;
     const isCustomDate = !!targetDateStr && targetDateStr !== todayStr;
 
@@ -4547,32 +4926,32 @@ function _sgpRenderResults(result, targetDateStr = null) {
         const i = wi + windowOffset; // global day index from today
         const isTarget   = day.date === targetStr;
         const isPast     = day.date < todayStr;
-        const start      = day.date + 'T00:00';
-        const end        = day.date + 'T23:59';
-        const nightHours = hourly.filter(h => h.time >= start && h.time <= end && !h.isDay);
-        const moon       = _sgMoonPhase(new Date(day.date + 'T20:00'));
+        const night      = _sgpNightOf(hourly, daily, i);              // UX-D-31 (batch 20): sunset → next sunrise
+        const nightHours = night.hours;
+        const moon       = _sgMoonPhase(new Date(day.date + 'T23:00'));
         const dayResult  = _sgpDayScore(nightHours, moon.illumination);
         const score      = dayResult.score;
         const conf       = _sgpConfidence(i);
         const qual       = _sgSeeingLabel(score);
-        const dayLabel   = new Date(day.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
+        const _dd        = new Date(day.date + 'T12:00');
+        const dayLabel   = `${_dd.toLocaleDateString('en-US', { weekday: 'short' })} ${_dd.getDate()}`;   // "Mon 21" (Chrome printed "21 Mon")
+        const nextD      = new Date(day.date + 'T12:00'); nextD.setDate(nextD.getDate() + 1);
+        const toLabel    = 'to ' + nextD.toLocaleDateString('en-US', { weekday: 'short' });
         const border     = isTarget
             ? 'rgba(139,92,246,0.70)'
             : score >= 70 ? 'rgba(139,92,246,0.40)'
             : score >= 50 ? 'rgba(34,197,94,0.30)'
             : score >= 30 ? 'rgba(245,158,11,0.30)'
             : 'rgba(100,116,139,0.18)';
-        return { score, conf, qual, dayLabel, border, day, moon, isTarget, isPast };
+        return { score, conf, qual, dayLabel, toLabel, border, day, moon, isTarget, isPast, night, noDark: !nightHours.length };
     });
 
     // Best night (within the visible window)
     const bestDay   = dayScores.reduce((b, d) => d.score > b.score ? d : b, dayScores[0] || { score: 0 });
-    const bestLabel = bestDay.day ? new Date(bestDay.day.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) : '—';
+    const bestLabel = bestDay.day ? _sgpNightName(bestDay.day.date, true) : '—';   // UX-D-31 (batch 20): was "Wednesday, Dec 28"
     // Target date display label (for conditions header)
     const targetDayEntry = daily.find(d => d.date === targetStr);
-    const targetDateLabel = targetDayEntry
-        ? new Date(targetStr + 'T12:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
-        : null;
+    const targetDateLabel = targetDayEntry ? _sgpNightName(targetStr) : null;   // UX-D-31 (batch 20): "Night of Wed 28 Dec"
 
     // ── Next New Moon countdown ─────────────────────────────────────────────
     // Phase 0/1 = New Moon, increases linearly over 29.53 days.
@@ -4655,20 +5034,23 @@ function _sgpRenderResults(result, targetDateStr = null) {
     // cut to its first word ("Very Poor" → "Very"), moon "72%" at 7 px, "92% conf" at 6.5 px slate-700,
     // past cards at 38 % opacity. Now: 12 px floor, full quality word, "Moon 72% lit", reliability
     // only when it is low, past cards labelled instead of faded.
-    const dayCardHtml = dayScores.map(({ score, conf, qual, dayLabel, border, moon, isTarget, isPast }) => {
+    const dayCardHtml = dayScores.map(({ score, conf, qual, dayLabel, toLabel, border, moon, isTarget, isPast, night, noDark }) => {
         const mi = _moonMiniIcon(moon);
         const qWord = qual.label.charAt(0) + qual.label.slice(1).toLowerCase();
         const tag = isTarget ? `<span class="v6-sg-tag">${isPast ? 'Past' : 'Selected'}</span>`
                   : isPast ? '<span class="v6-sg-tag is-past">Past</span>' : '';
         const lowRel = conf < 60;
-        const aria = `${dayLabel}${isPast ? ', past' : ''}: score ${score}, ${qWord}, moon ${mi.illumPct}% lit${lowRel ? ', low reliability' : ''}`;
+        const hrs  = night && night.startH != null ? `, ${_sgHourRange(night.startH, night.endH)}` : '';
+        const aria = noDark ? `Night of ${dayLabel} ${toLabel}: no dark hours`
+                   : `Night of ${dayLabel} ${toLabel}${hrs}${isPast ? ', past' : ''}${night && night.partial ? ', forecast ends mid-night' : ''}: score ${score}, ${qWord}, moon ${mi.illumPct}% lit${lowRel ? ', low reliability' : ''}`;
         return (
             `<div class="v6-sg-day${isTarget ? ' is-target' : ''}${isPast ? ' is-past' : ''}" ${isTarget ? 'data-sel="1"' : ''}
                   style="border-color:${border};" role="group" aria-label="${aria}">
                 <span class="v6-sg-date">${dayLabel}</span>
+                <span class="v6-sg-to">${toLabel}</span>
                 ${tag}
-                <span class="v6-sg-score" style="color:${qual.color}">${score}</span>
-                <span class="v6-sg-qual" style="color:${qual.color}">${qWord}</span>
+                ${noDark ? '<span class="v6-sg-qual">No dark hours</span>' : `<span class="v6-sg-score" style="color:${qual.color}">${score}</span>
+                <span class="v6-sg-qual" style="color:${qual.color}">${qWord}</span>`}
                 <span class="v6-sg-moon"><i class="${mi.icon}" style="color:${mi.color}" aria-hidden="true"></i> Moon ${mi.illumPct}% lit</span>
                 ${lowRel ? '<span class="v6-sg-rel">Low reliability</span>' : ''}
             </div>`
@@ -4676,11 +5058,21 @@ function _sgpRenderResults(result, targetDateStr = null) {
     }).join('');
 
     // ── Target-night conditions (the selected date, or tonight by default) ───
+    // UX-D-31 (batch 20): the conditions describe the whole selected night (sunset → sunrise), averaged.
+    // Before: the first hour after 8 PM of that calendar date, low cloud only, and the calendar day's low.
     const tonight       = targetDayEntry || daily[0];
-    const tonightNightHrs = hourly.filter(h =>
-        tonight && h.time >= tonight.date + 'T20:00' && h.time <= tonight.date + 'T23:59' && !h.isDay
-    );
-    const repSlot = tonightNightHrs[0] || hourly.find(h => !h.isDay) || hourly[0] || {};
+    const tIdx          = Math.max(0, daily.indexOf(tonight));
+    const tNight        = _sgpNightOf(hourly, daily, tIdx);
+    const tonightNightHrs = tNight.hours;
+    const _avgOf = (arr, f) => { const v = arr.map(f).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const repSlot = tonightNightHrs.length ? {
+        cloudEff:  _avgOf(tonightNightHrs, h => h.cloudCoverLow == null && h.cloudCoverMid == null && h.cloudCoverHigh == null ? h.cloudCover : Math.min(100, (h.cloudCoverLow ?? 0) + (h.cloudCoverMid ?? 0) * 0.65 + (h.cloudCoverHigh ?? 0) * 0.25)),
+        humidity:  _avgOf(tonightNightHrs, h => h.humidity),
+        windSpeed: _avgOf(tonightNightHrs, h => h.windSpeed),
+        low:       (() => { const t = tonightNightHrs.map(h => h.temp).filter(x => x != null); return t.length ? Math.min(...t) : null; })(),
+    } : {};
+    const nightHrsLbl = tNight.startH != null ? `${_sgHourRange(tNight.startH, tNight.endH)}${tNight.partial ? ' (forecast ends)' : ''}` : 'no dark hours';
+    const condTitle = (targetStr === todayStr ? 'Tonight' : _sgpNightName(tonight.date)) + ' · ' + nightHrsLbl;
 
     // ── Astronomical events ─────────────────────────────────────────────────
     const events    = _sgpAstroEvents(new Date());
@@ -4725,6 +5117,8 @@ function _sgpRenderResults(result, targetDateStr = null) {
                     </span>
                     <span class="text-[8px] text-slate-600">Updated ${_sgpTimeAgo(fetchedAt)}</span>
                 </div>
+                ${(() => { const n = _s2gTzNote(weatherData.tz, String(name).split(' · near ').pop()); return n ? `<p class="v6-tz-note" role="note">${n}</p>` : ''; })()}
+                <!-- UX-D-12 (batch 19): zone note above; UX-D-38: plain words in the sky label -->
             </div>
             <button id="sgpSaveBtn" onclick="_sgpToggleSave()"
                     class="flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider"
@@ -4739,7 +5133,7 @@ function _sgpRenderResults(result, targetDateStr = null) {
              style="background:linear-gradient(135deg,rgba(139,92,246,0.10) 0%,rgba(99,102,241,0.07) 100%);border:1px solid rgba(139,92,246,0.18);">
             <i class="fa-solid fa-star text-violet-400 text-[18px]"></i>
             <div class="flex-1 min-w-0">
-                <div class="text-[8.5px] font-black uppercase tracking-widest text-violet-400/70 mb-0.5">Best Night This Week</div>
+                <div class="text-[8.5px] font-black uppercase tracking-widest text-violet-400/70 mb-0.5">${isCustomDate ? 'Best night of these 7' : 'Best night this week'}</div>
                 <div class="text-[13px] font-black text-violet-100">${bestLabel}</div>
                 <div class="text-[9px] text-slate-400 mt-0.5">Score <span class="font-black" style="color:${bestDay.qual?.color}">${bestDay.score}</span> · ${bestDay.qual?.label || '—'}</div>
             </div>
@@ -4752,11 +5146,11 @@ function _sgpRenderResults(result, targetDateStr = null) {
         <div>
             <div class="flex items-center justify-between mb-2.5">
                 <div class="text-[9px] font-black uppercase tracking-widest text-slate-500">
-                    ${isCustomDate ? `Around ${targetDateLabel || targetStr}` : '7-Day Seeing Forecast'}
+                    ${isCustomDate ? `Nights around ${(targetDateLabel || targetStr).replace('Night of ', '')}` : 'Next 7 nights'}
                 </div>
                 ${isCustomDate
                     ? `<button onclick="_sgpResetDate()"
-                              class="flex items-center gap-1 px-2 py-1 rounded-lg text-[8px] font-black"
+                              class="sgp-reset flex items-center gap-1 px-2 py-1 rounded-lg text-[8px] font-black"
                               style="background:rgba(51,65,85,0.5);color:rgba(148,163,184,0.8);border:1px solid rgba(71,85,105,0.35);-webkit-tap-highlight-color:transparent;">
                           <i class="fa-solid fa-xmark text-[8px] pointer-events-none"></i> Reset
                       </button>`
@@ -4766,7 +5160,7 @@ function _sgpRenderResults(result, targetDateStr = null) {
             <div class="flex items-center gap-2 mb-2.5 px-3 py-2 rounded-xl"
                  style="background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.18);">
                 <i class="fa-regular fa-calendar text-violet-400 text-[10px]"></i>
-                <span class="text-[9px] font-black text-violet-300">Viewing: ${targetDateLabel || targetStr}</span>
+                <span class="text-[9px] font-black text-violet-300">Viewing ${targetDateLabel || targetStr}</span>
                 <span class="text-[8px] text-slate-600 ml-auto">±3 days shown</span>
             </div>` : ''}
             <div class="flex gap-2 overflow-x-auto pb-1 wd-forecast-strip">${dayCardHtml}</div>
@@ -4782,12 +5176,12 @@ function _sgpRenderResults(result, targetDateStr = null) {
                     <i class="fa-regular fa-calendar-days text-slate-400 text-[13px]"></i>
                     <div class="text-left">
                         <div class="text-[11px] font-black text-slate-300">
-                            ${isCustomDate ? 'Change Date' : 'Pick a Date'}
+                            ${isCustomDate ? 'Change night' : 'Pick a night'}
                         </div>
                         <div class="text-[8.5px] text-slate-600 mt-0.5">
                             ${isCustomDate
                                 ? `Viewing ${targetDateLabel || targetStr}`
-                                : 'Forecast available up to 16 days ahead'}
+                                : 'Forecast covers up to 16 nights ahead'}
                         </div>
                     </div>
                 </div>
@@ -4798,21 +5192,21 @@ function _sgpRenderResults(result, targetDateStr = null) {
         <!-- Target-night conditions -->
         <div>
             <div class="text-[9px] font-black uppercase tracking-widest text-slate-500 mb-2.5">
-                ${isCustomDate && targetDateLabel ? `${targetDateLabel} · Conditions` : "Tonight's Conditions"}
+                ${condTitle}
             </div>
             <div class="grid grid-cols-2 gap-2">
-                ${_sgpCondCard('fa-cloud', 'Cloud Cover',
-                    repSlot.cloudCoverLow != null ? `${Math.round(repSlot.cloudCoverLow)}%` : '—',
-                    repSlot.cloudCoverLow == null ? '—' : repSlot.cloudCoverLow < 20 ? 'Clear — excellent' : repSlot.cloudCoverLow < 50 ? 'Partly cloudy' : 'Cloudy')}
+                ${_sgpCondCard('fa-cloud', 'Cloud cover',
+                    repSlot.cloudEff != null ? `${Math.round(repSlot.cloudEff)}%` : '—',
+                    repSlot.cloudEff == null ? '—' : repSlot.cloudEff < 20 ? 'Clear — excellent' : repSlot.cloudEff < 50 ? 'Partly cloudy' : 'Cloudy')}
                 ${_sgpCondCard('fa-droplet', 'Humidity',
                     repSlot.humidity != null ? `${Math.round(repSlot.humidity)}%` : '—',
                     repSlot.humidity == null ? '—' : repSlot.humidity < 50 ? 'Dry — great for optics' : repSlot.humidity < 75 ? 'Moderate' : 'High — dew risk')}
                 ${_sgpCondCard('fa-wind', 'Wind',
                     repSlot.windSpeed != null ? `${Math.round(repSlot.windSpeed)} km/h` : '—',
                     repSlot.windSpeed == null ? '—' : repSlot.windSpeed < 10 ? 'Calm' : repSlot.windSpeed < 25 ? 'Light breeze' : 'Windy')}
-                ${_sgpCondCard('fa-temperature-half', 'Night Low',
-                    tonight?.tempMin != null ? `${Math.round(tonight.tempMin)}°C` : '—',
-                    tonight?.tempMin == null ? '—' : tonight.tempMin < 5 ? 'Cold — dress warm' : tonight.tempMin < 15 ? 'Cool' : 'Mild')}
+                ${_sgpCondCard('fa-temperature-half', 'Night low',
+                    repSlot.low != null ? `${Math.round(repSlot.low)}°C` : '—',
+                    repSlot.low == null ? '—' : repSlot.low < 5 ? 'Cold — dress warm' : repSlot.low < 15 ? 'Cool' : 'Mild')}
             </div>
         </div>
 
@@ -4836,9 +5230,11 @@ function _sgpRenderResults(result, targetDateStr = null) {
             </div>
         </div>` : ''}
 
-        <!-- Footer attribution -->
-        <div class="text-[7.5px] text-slate-700 leading-relaxed pb-4 border-t border-slate-800/40 pt-3">
-            Score = Transparency (cloud 55% + humidity 25% + precip 20%) × 50% + Seeing (jet stream 40% + stability 35% + wind 25%) × 50%, moon blended at 12%.${weatherData.hasEcmwf ? ' Days 4–7 use ECMWF + GFS blend.' : ''} Weather: Open-Meteo. Moon: Meeus algorithm. Accuracy decreases beyond day 3.
+        <!-- Footer: UX-D-38 (batch 19) plain words; UX-D-26 (batch 19) 12.5 px source line from S2G_SOURCES.
+             Before: 7.5 px slate-700 "Score = Transparency (…) × 50% + Seeing (…) … Weather: Open-Meteo." -->
+        <div class="sgp-foot pb-4 border-t border-slate-800/40 pt-3">
+            <p class="v6-footnote">How the score works: clarity (cloud, damp air, rain) and steadiness (high and ground wind, air stability) count half each; the moon counts about 12%. A night runs from sunset to the next sunrise, on the place's clock.${weatherData.hasEcmwf ? ' From day 4 on, two weather models are blended (ECMWF and GFS).' : ''} Forecasts get less certain after day 3.</p>
+            <p class="v6-src">${s2gCreditHtml('planner')}</p>
         </div>
     `;
 
@@ -4897,7 +5293,7 @@ function _sgpOpenCalendar() {
             const ds = ymd(new Date(y, m, d));
             const off = ds < todayStr || ds > maxStr;
             const cls = `v6-cal-d${ds === selected ? ' is-on' : ''}${ds === todayStr ? ' is-today' : ''}`;
-            const label = new Date(y, m, d).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + (off ? ', no forecast' : '');
+            const label = 'Night of ' + new Date(y, m, d).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + (off ? ', no forecast' : '');   // UX-D-31 (batch 20)
             cells += `<button class="${cls}" data-cal-day="${ds}" ${off ? 'disabled' : ''} aria-pressed="${ds === selected}" aria-label="${label}">${d}</button>`;
         }
         grid.innerHTML = `<div class="v6-cal-head">
@@ -4906,7 +5302,7 @@ function _sgpOpenCalendar() {
               <button class="v6-x" data-cal-nav="1" aria-label="Next month" ${mi === months.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-chevron-right"></i></button></div>
             <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + i).toLocaleDateString([], { weekday: 'narrow' })}</span>`).join('')}</div>
             <div class="v6-cal-grid">${cells}</div>
-            <div class="v6-cal-foot"><span>${selected === todayStr && !_sgpTargetDate ? 'Showing this week' : 'Showing ' + new Date(selected + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`;
+            <div class="v6-cal-foot"><span>${selected === todayStr && !_sgpTargetDate ? 'Showing this week' : 'Showing night of ' + new Date(selected + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>`;
     };
     paint();
     overlay.addEventListener('click', e => {
@@ -4983,6 +5379,42 @@ function _sgpIsLocationSaved(lat, lon) {
     } catch (_) { return false; }
 }
 
+// UX-D-32 (batch 20, 21 Dec 2026): saving never deletes a place on its own and never fails silently.
+// Before: the 11th save ran saved.shift() (oldest place gone, no message) and every write was wrapped in
+// try { … } catch (_) {}, so a full storage made Save look like it worked. Now: one write helper that reports
+// failure; at 10 places a sheet lets the user pick which place to remove (with Undo); a quota error shows a
+// message and leaves the stored list as it was.
+function _sgpReadSaved() {
+    try { const a = JSON.parse(localStorage.getItem(_SGP_LS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+}
+/** Write the list; true on success. On failure the previous stored value is untouched (setItem is atomic). */
+function _sgpWriteSaved(list) {
+    try { localStorage.setItem(_SGP_LS_KEY, JSON.stringify(list)); return true; }
+    catch (e) { console.warn('[Planner] save failed:', e && e.name); return false; }
+}
+function _sgpStorageFull() {
+    const msg = 'Couldn\u2019t save: storage is full. Remove a saved place and try again.';
+    if (typeof window.v6Toast === 'function') window.v6Toast(msg, 0, 'error'); else alert(msg);
+}
+function _sgpSameLoc(a, b) { return a && b && Math.abs(a.lat - b.lat) < 0.1 && Math.abs(a.lon - b.lon) < 0.1; }
+function _sgpEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+/** Refresh the Save button, the saved list and the empty state after any change. */
+function _sgpAfterSaveChange() {
+    const result = window._sgpCurrentResult;
+    const btn = document.getElementById('sgpSaveBtn');
+    if (btn && result) {
+        const saved = _sgpIsLocationSaved(result.lat, result.lon);
+        btn.innerHTML = `<i class="fa-${saved ? 'solid' : 'regular'} fa-bookmark text-[9px]"></i> ${saved ? 'Saved' : 'Save'}`;
+        btn.style.background = saved ? 'rgba(139,92,246,0.22)' : 'rgba(51,65,85,0.5)';
+        btn.style.color      = saved ? 'rgb(196,181,253)'      : 'rgba(148,163,184,0.8)';
+        btn.style.border     = `1px solid ${saved ? 'rgba(139,92,246,0.40)' : 'rgba(71,85,105,0.4)'}`;
+        btn.setAttribute('aria-pressed', String(saved));
+    }
+    _sgpRenderSaved();
+    _sgpSyncEmptyState();
+}
+
 /** Toggle save state for the currently displayed result. */
 function _sgpToggleSave() {
     const result = window._sgpCurrentResult;
@@ -4992,40 +5424,93 @@ function _sgpToggleSave() {
     } else {
         _sgpSaveResult(result);
     }
-    // Re-render just the save button
-    const btn = document.getElementById('sgpSaveBtn');
-    if (btn) {
-        const saved = _sgpIsLocationSaved(result.lat, result.lon);
-        btn.innerHTML = `<i class="fa-${saved ? 'solid' : 'regular'} fa-bookmark text-[9px]"></i> ${saved ? 'Saved' : 'Save'}`;
-        btn.style.background = saved ? 'rgba(139,92,246,0.22)' : 'rgba(51,65,85,0.5)';
-        btn.style.color      = saved ? 'rgb(196,181,253)'      : 'rgba(148,163,184,0.8)';
-        btn.style.border     = `1px solid ${saved ? 'rgba(139,92,246,0.40)' : 'rgba(71,85,105,0.4)'}`;
-    }
-    _sgpRenderSaved();
-    _sgpSyncEmptyState();
+    _sgpAfterSaveChange();
 }
 
-/** Save a result to localStorage. */
+/** Save a result. Returns 'saved' | 'updated' | 'full' (chooser opened) | 'error'. */
 function _sgpSaveResult(result) {
-    try {
-        const saved = JSON.parse(localStorage.getItem(_SGP_LS_KEY) || '[]');
-        const idx   = saved.findIndex(s => Math.abs(s.lat - result.lat) < 0.1 && Math.abs(s.lon - result.lon) < 0.1);
-        if (idx !== -1) { saved[idx] = result; }
-        else {
-            if (saved.length >= _SGP_MAX_SAVED) saved.shift(); // drop oldest
-            saved.push(result);
-        }
-        localStorage.setItem(_SGP_LS_KEY, JSON.stringify(saved));
-    } catch (_) {}
+    const saved = _sgpReadSaved();
+    const idx   = saved.findIndex(s => _sgpSameLoc(s, result));
+    const snack = (m, label, fn) => { if (typeof window.v6Snack === 'function') window.v6Snack(m, label || null, fn || null, label ? 8000 : 3000); };
+    if (idx !== -1) {
+        const next = saved.slice(); next[idx] = result;
+        if (!_sgpWriteSaved(next)) { _sgpStorageFull(); return 'error'; }
+        snack('Updated'); return 'updated';
+    }
+    if (saved.length >= _SGP_MAX_SAVED) { _sgpOpenLimit(result); return 'full'; }
+    const next = saved.concat([result]);
+    if (!_sgpWriteSaved(next)) { _sgpStorageFull(); return 'error'; }
+    snack(`Saved \u00b7 ${next.length} of ${_SGP_MAX_SAVED}`);
+    return 'saved';
+}
+
+/** "You can keep 10 places" sheet: the user picks which place to remove so the new one fits. */
+function _sgpOpenLimit(result) {
+    _sgpCloseLimit(true);
+    const saved = _sgpReadSaved();
+    const rows = saved.map((loc, i) => ({ loc, i })).sort((a, b) => (a.loc.fetchedAt || 0) - (b.loc.fetchedAt || 0));
+    const overlay = document.createElement('div');
+    overlay.id = 'sgpLimitOverlay';
+    overlay.className = 'sgp-limit-ov';
+    overlay.innerHTML = `<div class="v6-sgcal" role="dialog" aria-modal="true" aria-labelledby="sgpLimitTitle" aria-describedby="sgpLimitSub">
+        <div class="v6-sheet-handle"></div>
+        <div class="v6-sheet-head"><div><span id="sgpLimitTitle" class="v6-sheet-title">You can keep ${_SGP_MAX_SAVED} places</span>
+            <div id="sgpLimitSub" class="v6-row-sub">Choose one to remove so ${_sgpEsc(result.name || 'this place')} fits. Nothing is removed until you choose.</div></div>
+          <button class="v6-sheet-close" data-limit-close aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+        <div class="sgp-limit-list">${rows.map(({ loc, i }, k) => `
+            <button type="button" class="sgp-limit-row" data-limit-rm="${i}">
+                <span><span>${_sgpEsc(loc.name || 'Saved place')}${loc.country ? `<span style="color:var(--v6-text-3)">, ${_sgpEsc(loc.country)}</span>` : ''}</span>
+                <small>${k === 0 ? 'Oldest · ' : ''}updated ${_sgpTimeAgo(loc.fetchedAt || 0)}</small></span>
+                <span class="sgp-limit-act">Remove and save</span>
+            </button>`).join('')}</div>
+        <div class="v6-ffoot"><button class="v6-btn v6-btn-ghost" data-limit-close>Cancel</button></div>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', e => {
+        if (e.target === overlay || e.target.closest('[data-limit-close]')) return _sgpCloseLimit();
+        const rm = e.target.closest('[data-limit-rm]');
+        if (rm) _sgpReplaceSaved(Number(rm.dataset.limitRm), result);
+    });
+    overlay._onKey = e => { if (e.key === 'Escape') _sgpCloseLimit(); };
+    document.addEventListener('keydown', overlay._onKey);
+    overlay._returnFocus = document.activeElement;
+    requestAnimationFrame(() => {
+        overlay.classList.add('is-open');
+        const f = overlay.querySelector('[data-limit-rm]') || overlay.querySelector('[data-limit-close]');
+        if (f) f.focus({ preventScroll: true });
+    });
+}
+function _sgpCloseLimit(instant) {
+    const overlay = document.getElementById('sgpLimitOverlay');
+    if (!overlay) return;
+    if (overlay._onKey) document.removeEventListener('keydown', overlay._onKey);
+    overlay.removeAttribute('id');
+    const back = overlay._returnFocus;
+    if (instant) { overlay.remove(); return; }
+    overlay.classList.remove('is-open');
+    setTimeout(() => overlay.remove(), 220);
+    if (back && document.body.contains(back)) try { back.focus({ preventScroll: true }); } catch (_) {}
+}
+/** Remove saved[removeIdx], add result; Undo puts the old list back. */
+function _sgpReplaceSaved(removeIdx, result) {
+    const before = _sgpReadSaved();
+    const removed = before[removeIdx];
+    if (!removed) return;
+    const next = before.filter((_, k) => k !== removeIdx).concat([result]);
+    _sgpCloseLimit();
+    if (!_sgpWriteSaved(next)) { _sgpStorageFull(); _sgpAfterSaveChange(); return; }
+    _sgpAfterSaveChange();
+    if (typeof window.v6Snack === 'function') window.v6Snack(`Removed ${removed.name || 'a place'} and saved ${result.name || 'this place'}`, 'Undo', () => {
+        if (!_sgpWriteSaved(before)) { _sgpStorageFull(); return; }
+        _sgpAfterSaveChange();
+    }, 8000);
 }
 
 /** Delete a saved entry by lat/lon match. */
 function _sgpDeleteByLatLon(lat, lon) {
-    try {
-        const saved = JSON.parse(localStorage.getItem(_SGP_LS_KEY) || '[]');
-        const filtered = saved.filter(s => !(Math.abs(s.lat - lat) < 0.1 && Math.abs(s.lon - lon) < 0.1));
-        localStorage.setItem(_SGP_LS_KEY, JSON.stringify(filtered));
-    } catch (_) {}
+    const saved = _sgpReadSaved();
+    const filtered = saved.filter(s => !(Math.abs(s.lat - lat) < 0.1 && Math.abs(s.lon - lon) < 0.1));
+    if (!_sgpWriteSaved(filtered)) _sgpStorageFull();
 }
 
 /** Delete a saved entry by index in the saved array. */
@@ -5087,8 +5572,10 @@ function _sgpLoadSaved(displayIndex) {
             if (!weatherData) return;
             loc.weatherData = weatherData;
             loc.fetchedAt   = Date.now();
-            saved[realIndex] = loc;
-            localStorage.setItem(_SGP_LS_KEY, JSON.stringify(saved));
+            // UX-D-32 (batch 20): re-read and update by place, so a place removed meanwhile is not brought back
+            // (before: wrote back the array read before the fetch, D-P3)
+            const cur = _sgpReadSaved(), ci = cur.findIndex(s => _sgpSameLoc(s, loc));
+            if (ci !== -1) { cur[ci] = loc; _sgpWriteSaved(cur); }
             window._sgpCurrentResult = loc;
             _sgpRenderResults(loc); // re-render with fresh data
             _sgpRenderSaved();
@@ -5115,27 +5602,29 @@ function _sgpRenderSaved() {
             const bortle = _sgBortleEstimate(loc.name, loc.tier);
             const ago    = _sgpTimeAgo(loc.fetchedAt || 0);
             // Build 7 mini dot scores
-            const dots = (loc.weatherData?.daily || []).slice(0, 7).map((day) => {
-                const start = day.date + 'T00:00', end = day.date + 'T23:59';
-                const nightHrs = (loc.weatherData?.hourly || []).filter(h => h.time >= start && h.time <= end && !h.isDay);
-                const moon  = _sgMoonPhase(new Date(day.date + 'T20:00'));
+            // UX-D-31 (batch 20): same night definition as the cards (sunset → next sunrise)
+            const _d = loc.weatherData?.daily || [], _h = loc.weatherData?.hourly || [];
+            const dots = _d.slice(0, 7).map((day, di) => {
+                const nightHrs = _sgpNightOf(_h, _d, di).hours;
+                const moon  = _sgMoonPhase(new Date(day.date + 'T23:00'));
                 const score = _sgpDayScore(nightHrs, moon.illumination).score;
                 const c     = score >= 70 ? '#8b5cf6' : score >= 50 ? '#22c55e' : score >= 30 ? '#f59e0b' : '#475569';
                 return `<span style="width:6px;height:6px;border-radius:50%;background:${c};display:inline-block;flex-shrink:0;"></span>`;
             }).join('');
             // Best score
-            const allScores = (loc.weatherData?.daily || []).map((day) => {
-                const start = day.date + 'T00:00', end = day.date + 'T23:59';
-                const nightHrs = (loc.weatherData?.hourly || []).filter(h => h.time >= start && h.time <= end && !h.isDay);
-                const moon = _sgMoonPhase(new Date(day.date + 'T20:00'));
+            const allScores = _d.map((day, di) => {
+                const nightHrs = _sgpNightOf(_h, _d, di).hours;
+                const moon = _sgMoonPhase(new Date(day.date + 'T23:00'));
                 return _sgpDayScore(nightHrs, moon.illumination).score;
             });
             const best    = allScores.length > 0 ? Math.max(...allScores) : 0;
             const bestQ   = _sgSeeingLabel(best);
-            return `<div class="flex items-center gap-3 px-4 py-3 border-b border-slate-800/40 last:border-0"
-                         onclick="_sgpLoadSaved(${displayIdx})"
-                         style="-webkit-tap-highlight-color:transparent;cursor:pointer;">
-                <div class="flex-1 min-w-0">
+            // UX-D-20 (batch 19, 21 Dec 2026): the card body is a real <button> (was a div with onclick, not
+            // reachable by keyboard); the trash is a separate named button beside it.
+            const safeName = String(loc.name || 'this place').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+            return `<div class="flex items-center gap-3 px-4 py-3 border-b border-slate-800/40 last:border-0">
+                <button type="button" class="sgp-saved-open flex-1 min-w-0 text-left" onclick="_sgpLoadSaved(${displayIdx})"
+                        style="-webkit-tap-highlight-color:transparent;cursor:pointer;background:none;border:0;padding:0;color:inherit;">
                     <div class="flex items-center gap-2 flex-wrap">
                         <span class="text-[13px] font-black text-white truncate">${loc.name}</span>
                         ${loc.country ? `<span class="text-[10px] text-slate-500">${loc.country}</span>` : ''}
@@ -5145,11 +5634,10 @@ function _sgpRenderSaved() {
                         <span class="text-[8px] text-slate-600">${_s2gSkyShort(bortle)} · ${ago}</span>
                     </div>
                     <div class="text-[9px] mt-0.5 font-bold" style="color:${bestQ.color}">Best night: ${best} · ${bestQ.label.charAt(0) + bestQ.label.slice(1).toLowerCase()}</div>
-                </div>
-                <button onclick="event.stopPropagation();_sgpDeleteSaved(${displayIdx});"
-                        class="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full"
-                        style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.15);-webkit-tap-highlight-color:transparent;">
-                    <i class="fa-solid fa-trash text-[9px] text-red-500/70 pointer-events-none"></i>
+                </button>
+                <button type="button" aria-label="Remove ${safeName}" onclick="event.stopPropagation();_sgpDeleteSaved(${displayIdx});"
+                        class="sgp-saved-del">
+                    <i class="fa-solid fa-trash pointer-events-none" aria-hidden="true"></i>   <!-- UX-D-14 (batch 20): 44×44, 13 px icon (was 28×28, 9 px) -->
                 </button>
             </div>`;
         }).join('');
@@ -5413,7 +5901,7 @@ async function _resolveCityCountry(cityName) {
     try {
         const resp = await fetch(
             `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(cityName)}&format=json&limit=1&addressdetails=1`,
-            { headers: { 'User-Agent': 'Save2Go/5.0 (raj.aryan@miniclip.com)' } }
+            { headers: { 'User-Agent': 'Save2Go/5.0 (outsidekashyap@gmail.com)' } }
         );
         if (resp.ok) {
             const hits = await resp.json();
@@ -6488,6 +6976,94 @@ function _wdFormatTime(unixSec) {
     return `${h12}:${mm}${ampm}`;
 }
 
+// ── UX-D-12 (batch 19, 21 Dec 2026): times in the place's local time ─────────────
+// Weather, Tonight's sky and the planner ask Open-Meteo for timezone=auto, so their clock values are the
+// place's own wall clock. The sky overlay works in UTC internally and used to print it bare ("18:00–20:00"
+// for a 7–9 PM Paris window). These helpers format a real moment in the place's IANA zone and add the zone
+// tag only when the place's clock differs from this phone's ("7 – 9 PM CET"); same zone → no tag.
+var _s2gPlaceTz = null;   // { tz, abbr, offset, lat, lon } of the last weather place (set by the weather fetch)
+function _s2gRememberTz(lat, lon, json) {
+    if (!json || !json.timezone || json.timezone === 'GMT' && json.utc_offset_seconds === 0 && !json.timezone_abbreviation) return null;
+    _s2gPlaceTz = { tz: json.timezone, abbr: json.timezone_abbreviation || '', offset: json.utc_offset_seconds || 0, lat: +lat, lon: +lon };
+    return _s2gPlaceTz;
+}
+function _s2gTzOffsetMin(tz, when) {
+    try {
+        const d = when || new Date();
+        const p = {};
+        new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+            .formatToParts(d).forEach(x => { p[x.type] = +x.value; });
+        return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute) - Math.floor(d.getTime() / 60000) * 60000) / 60000);
+    } catch (_) { return null; }
+}
+/** True when the place's clock differs from the phone's right now. */
+function _s2gTzDiffers(tz) {
+    if (!tz) return false;
+    const off = _s2gTzOffsetMin(tz);
+    return off !== null && off !== -new Date().getTimezoneOffset();
+}
+/** Short zone name: Open-Meteo's abbreviation when it is letters (CET, JST), else "GMT+5:30". */
+function _s2gTzAbbr(tz, abbr) {
+    if (abbr && /^[A-Z]{2,5}$/.test(abbr)) return abbr;
+    const off = _s2gTzOffsetMin(tz);
+    if (off === null) return 'local time';
+    const s = off < 0 ? '-' : '+', a = Math.abs(off);
+    return `GMT${s}${Math.floor(a / 60)}${a % 60 ? ':' + String(a % 60).padStart(2, '0') : ''}`;
+}
+/** "7 PM" / "7:30 PM" for a Date in the given zone (same 12-hour style as the weather sheet). */
+function _s2gFmtHourIn(date, tz) {
+    try {
+        const p = {};
+        new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hour: 'numeric', minute: '2-digit', hour12: true })
+            .formatToParts(date).forEach(x => { p[x.type] = x.value; });
+        return `${p.hour}${p.minute && p.minute !== '00' ? ':' + p.minute : ''} ${String(p.dayPeriod || '').toUpperCase()}`.trim();
+    } catch (_) { return _wdFormatTime(Math.round(date.getTime() / 1000)); }
+}
+/** One-line note for sheets whose clock values are the place's wall clock. '' when zones match. */
+function _s2gTzNote(tzInfo, placeName) {
+    if (!tzInfo || !_s2gTzDiffers(tzInfo.tz)) return '';
+    const off = _s2gTzOffsetMin(tzInfo.tz), mine = -new Date().getTimezoneOffset();
+    const diffH = Math.abs(off - mine) / 60;
+    const diff = `${Number.isInteger(diffH) ? diffH : diffH.toFixed(1)} h ${off > mine ? 'ahead of' : 'behind'} you`;
+    return `Times are ${placeName ? placeName + ' time' : 'local time'} (${_s2gTzAbbr(tzInfo.tz, tzInfo.abbr)}), ${diff}.`;
+}
+
+// ── UX-D-26 (batch 19, 21 Dec 2026): one list of data sources, credited where the data is shown ─────
+// Before: the only credits were a hover-only "7Timer ✓" chip, a 7.5 px "Weather: Open-Meteo" in the planner,
+// and the map's 8 px tile line hidden under the tab bar; the sky overlay credited "Falchi LP 2022" although
+// the tiles are David J. Lorenz's 2022 light-pollution atlas. Now every sheet ends with a 12.5 px source line
+// built from this table, the map has a "©" credit button, and Privacy and data lists them all.
+// Keep in step with the hosts listed in Privacy and data (batch 14) and NETWORK_ONLY_HOSTS in sw.js.
+const S2G_SOURCES = {
+    openMeteo: { name: 'Open-Meteo',     url: 'https://open-meteo.com/' },
+    sevenTimer:{ name: '7Timer',         url: 'https://www.7timer.info/' },
+    lorenz:    { name: 'David J. Lorenz light pollution atlas 2022', url: 'https://djlorenz.github.io/astronomy/lp2022/' },
+    osm:       { name: 'OpenStreetMap',  url: 'https://www.openstreetmap.org/copyright' },
+    nager:     { name: 'Nager.Date',     url: 'https://date.nager.at/' },
+    currency:  { name: 'currency-api',   url: 'https://github.com/fawazahmed0/exchange-api' },
+};
+const S2G_CREDITS = {
+    today:   'Weather and air quality by {openMeteo}. Place names by {osm}.',
+    sky:     'Weather by {openMeteo}, astronomy forecast by {sevenTimer}. Sky darkness here is estimated from the size of the place; the map overlay uses the {lorenz}.',
+    planner: 'Weather and place search by {openMeteo}. Place names for coordinates by {osm}. Moon times are calculated on this phone.',
+    overlay: 'Weather by {openMeteo}, astronomy forecast by {sevenTimer}, light pollution from the {lorenz}.',
+    holiday: 'Holiday dates from {nager}.',
+    all:     'Weather, air quality and place search: {openMeteo}. Astronomy forecast: {sevenTimer}. Light pollution: {lorenz}. Place names and map data: {osm}. Public holidays: {nager}. Currency rates: {currency}. Map images: Stadia Maps, CARTO, Esri (credited on the map).',
+};
+function s2gCreditHtml(key) {
+    return String(S2G_CREDITS[key] || '').replace(/\{(\w+)\}/g, (m, k) => {
+        const s = S2G_SOURCES[k];
+        return s ? `<a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.name}</a>` : m;
+    });
+}
+function s2gFillCredits(root) {
+    (root || document).querySelectorAll('[data-s2g-credit]').forEach(el => {
+        if (!el.dataset.s2gFilled) { el.innerHTML = s2gCreditHtml(el.dataset.s2gCredit); el.dataset.s2gFilled = '1'; }
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => s2gFillCredits());
+else setTimeout(() => s2gFillCredits(), 0);
+
 // ── Label helpers ─────────────────────────────────────────────────────────────
 
 /**
@@ -6824,7 +7400,7 @@ function getFilteredDatasetRows() {
         if (hasLatLon && gpsStatusCachedBool) {
             const dist = calculateDistance(userLat, userLon, parseFloat(spot.latitude), parseFloat(spot.longitude));
             rawDistanceValue = dist; 
-            distanceOutputLabel = dist < 1 ? `${Math.round(dist * 1000)}m` : `${dist.toFixed(1)}km`;
+            distanceOutputLabel = s2gFmtDistance(dist * 1000);   // UX-B-37 (batch 16): was `${dist.toFixed(1)}km` (no space)
             
             if (dist <= 0.5) stableDistanceZoneBucket = 1;       
             else if (dist <= 2.0) stableDistanceZoneBucket = 2;  
@@ -7210,7 +7786,7 @@ function renderList() {
                         <div class="flex gap-2">
                             <a href="${spot.instagram_url || '#'}" target="_blank" class="flex-1 text-center text-xs font-bold py-3 rounded-xl flex items-center justify-center ${isDone ? 'bg-slate-800/40 border border-slate-700/30 text-slate-600 opacity-40 pointer-events-none' : 'bg-gradient-to-r from-pink-600 to-purple-600 text-white shadow-lg'}">Open Reference</a>
                             <button data-row-id="${spot.rowid}" onclick="handleAdaptiveDirectionClick(this, event)" class="px-4 flex items-center justify-center rounded-xl text-xs font-bold whitespace-nowrap h-12 ${isDone ? 'bg-slate-800/30 border border-slate-700/20 text-slate-600 flex-1 opacity-40 pointer-events-none' : (!hasValidMapDestination ? 'bg-slate-950 border border-slate-800 text-amber-400 text-sm font-black w-14 shrink-0' : 'bg-slate-950 border border-slate-800 text-slate-300 flex-1')}">
-                                ${isDone ? '<i class="fa-solid fa-map mr-1.5 text-sm"></i> Directions' : (!hasValidMapDestination ? '<i class="fa-solid fa-triangle-exclamation"></i>' : '<i class="fa-solid fa-map mr-1.5 text-sm"></i> Directions')}
+                                ${isDone ? '<i class="fa-solid fa-map mr-1.5 text-sm"></i> Open in Maps' : (!hasValidMapDestination ? '<i class="fa-solid fa-triangle-exclamation"></i>' : '<i class="fa-solid fa-map mr-1.5 text-sm"></i> Open in Maps')}
                             </button>
                         </div>
                         ${ticketLink.trim() !== "" && !isDone ? `<a href="${ticketLink}" target="_blank" class="w-full mt-1 bg-emerald-600 text-center text-xs font-bold py-2.5 rounded-xl text-white block">View Ticket Details</a>` : ''}
@@ -7346,6 +7922,19 @@ function rteOnInputChange() {
         hasInput = s > 2 && e > 2;
     }
 
+    // UX-B-31 (batch 16, 21 Dec 2026): routes need the network. Before: offline, Show route stayed enabled and
+    // failed after the tap with a raw error. Now: disabled with the reason under it; re-checked on online/offline.
+    const offline = navigator.onLine === false;
+    let note = document.getElementById('rteNetNote');
+    if (!note) {
+        note = document.createElement('p'); note.id = 'rteNetNote'; note.className = 'v6-rte-netnote hidden';
+        note.innerHTML = '<i class="fa-solid fa-cloud" aria-hidden="true"></i><span>Routes need a connection. Saved routes still show on the map.</span>';
+        showBtn.insertAdjacentElement('afterend', note);
+    }
+    note.classList.toggle('hidden', !offline);
+    if (offline) showBtn.setAttribute('aria-describedby', 'rteNetNote'); else showBtn.removeAttribute('aria-describedby');
+    hasInput = hasInput && !offline;
+
     showBtn.disabled = !hasInput;
     // Enabled = bright blue; disabled = dim blue/grey
     showBtn.classList.toggle('bg-blue-600/80',   hasInput);
@@ -7367,6 +7956,91 @@ function rteClearInputs() {
     if (endEl)    endEl.value   = '';
     if (statusEl) { statusEl.textContent = ''; statusEl.classList.add('hidden'); }
     rteOnInputChange();  // disables Show Route button since inputs are now empty
+    const pick = document.getElementById('rteSpotSelect'); if (pick) pick.value = '';
+}
+
+// ── UX-B-05 (batch 15, 21 Dec 2026): "From my location" / "To a saved spot" pickers ──────────────
+// Before: a route needed a pasted Google Maps link or two typed coordinates. Now the common case
+// (here → a saved spot) is two picks. Both fill the Coordinates fields, so rteShowRoute is unchanged.
+function _rteStatus(msg, tone) {
+    const el = document.getElementById('rteStatus'); if (!el) return;
+    const icon = tone === 'is-error' ? 'fa-triangle-exclamation' : tone === 'is-busy' ? 'fa-circle-notch fa-spin' : tone === 'is-ok' ? 'fa-check' : 'fa-circle-info';
+    el.className = `v6-rte-status ${tone || ''}`;
+    el.innerHTML = msg ? `<i class="fa-solid ${icon}" aria-hidden="true"></i><span></span>` : '';
+    if (msg) el.querySelector('span').textContent = msg;
+    el.classList.toggle('hidden', !msg);
+}
+// UX-B-29 (batch 16, 21 Dec 2026): remember what each picker filled in, so the route HUD can say
+// "My location → Louvre" (kept only while the field still holds the value the picker wrote).
+const _rteNames = { start: null, end: null };
+function _rteFillCoords(which, lat, lon, label) {
+    if (_rteInputTab !== 'coords') rteSetInputTab('coords');
+    const el = document.getElementById(which === 'start' ? 'rteStartInput' : 'rteEndInput');
+    if (el) el.value = `${(+lat).toFixed(6)}, ${(+lon).toFixed(6)}`;
+    _rteNames[which] = label && el ? { label: String(label).slice(0, 60), value: el.value } : null;
+    rteOnInputChange();
+}
+function _rteNameFor(which) {
+    const n = _rteNames[which];
+    const el = document.getElementById(which === 'start' ? 'rteStartInput' : 'rteEndInput');
+    return n && el && el.value.trim() === n.value ? n.label : null;
+}
+/** Place name from one /maps/dir/ segment of a Google Maps link, or null if it is only coordinates. */
+function _rteLinkNames(raw) {
+    try {
+        const m = new URL(raw.trim()).pathname.match(/\/maps\/dir\/([^/]+)\/([^/]+)/);
+        if (!m) return { start: null, end: null };
+        const nm = seg => {
+            const t = decodeURIComponent(seg.replace(/\+/g, ' ')).trim();
+            if (!t || _rteParseLatLon(t)) return null;
+            return t.split(',')[0].trim().slice(0, 60) || null;
+        };
+        return { start: nm(m[1]), end: nm(m[2]) };
+    } catch (_) { return { start: null, end: null }; }
+}
+/** Fill the start with the phone's position. GPS is asked for only when this is tapped (IOS-76). */
+function rteUseMyLocation() {
+    if (typeof _s2gHasRealFix !== 'undefined' && _s2gHasRealFix && userLat && userLon) {
+        _rteFillCoords('start', userLat, userLon, 'My location');
+        _rteStatus('Start set to your location.', 'is-ok');
+        return;
+    }
+    if (!navigator.geolocation) { _rteStatus("This phone can't share its location. Type the start as coordinates, e.g. 48.8584, 2.2945.", 'is-error'); return; }
+    _rteStatus('Finding your location…', 'is-busy');
+    navigator.geolocation.getCurrentPosition(pos => {
+        _rteFillCoords('start', pos.coords.latitude, pos.coords.longitude, 'My location');
+        _rteStatus('Start set to your location.', 'is-ok');
+    }, () => {
+        if (_rteInputTab !== 'coords') rteSetInputTab('coords');
+        _rteStatus('Location is off or not allowed. Type the start as coordinates, e.g. 48.8584, 2.2945.', 'is-error');
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+}
+/** List saved spots that have their own coordinates, cities you're viewing first. */
+function rteFillSpotPicker() {
+    const sel = document.getElementById('rteSpotSelect'); if (!sel) return;
+    const rows = (Array.isArray(travelSpots) ? travelSpots : []).filter(s =>
+        (typeof _s2gHasRealCoords === 'function' ? _s2gHasRealCoords(s) : (parseFloat(s.latitude) && parseFloat(s.longitude))));
+    const key = rows.length + ':' + (rows[0] && rows[0].rowid);
+    if (sel.dataset.key === key) return;            // already filled for this library
+    sel.dataset.key = key;
+    const active = (typeof checkedCitiesStateArray !== 'undefined' && Array.isArray(checkedCitiesStateArray)) ? checkedCitiesStateArray : [];
+    const byCity = new Map();
+    rows.forEach(s => { const c = String(s.city || '').trim() || 'Other'; if (!byCity.has(c)) byCity.set(c, []); byCity.get(c).push(s); });
+    const cities = [...byCity.keys()].sort((a, b) => (active.includes(b) - active.includes(a)) || a.localeCompare(b));
+    const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    sel.innerHTML = `<option value="">${rows.length ? 'To a saved spot…' : 'No saved spots with a map location'}</option>` +
+        cities.map(c => `<optgroup label="${esc(c)}">` + byCity.get(c)
+            .sort((a, b) => String(a.spot_name || '').localeCompare(String(b.spot_name || '')))
+            .map(s => `<option value="${esc(s.rowid)}">${esc(s.spot_name || 'Unnamed spot')}${String(s.status || '').toLowerCase().trim() === 'done' ? ' (done)' : ''}</option>`).join('') + '</optgroup>').join('');
+}
+function rteUseSavedSpot(sel) {
+    const s = (travelSpots || []).find(r => String(r.rowid) === String(sel.value));
+    if (!s) return;
+    const c = (typeof _resolveSpotCoords === 'function') ? _resolveSpotCoords(s) : { lat: parseFloat(s.latitude), lon: parseFloat(s.longitude) };
+    if (!c) return;
+    _rteFillCoords('end', c.lat, c.lon, s.spot_name || null);
+    const startEmpty = !(document.getElementById('rteStartInput')?.value || '').trim();
+    _rteStatus(startEmpty ? `End set to ${s.spot_name || 'this spot'}. Now pick a start.` : `End set to ${s.spot_name || 'this spot'}.`, 'is-ok');
 }
 
 /**
@@ -7392,7 +8066,7 @@ async function rteShowRoute() {
     };
     const friendly = (m) => {
         const t = String(m || '');
-        if (/OSRM|HTTP \d|status \d|failed to fetch|network/i.test(t)) { console.warn('[Route] ', t); return navigator.onLine === false ? "You're offline. Routes need a connection." : "We couldn't plan that route. Check both places are on a road and try again."; }
+        if (/OSRM|HTTP \d|status \d|failed to fetch|network/i.test(t)) { console.warn('[Route] ', t); return navigator.onLine === false ? "Can't plan a route offline. Try again when you're connected." : "We couldn't plan that route. Check your connection and that both places are on a road, then try again."; }   // UX-B-31 (batch 16)
         return t;
     };
 
@@ -7401,6 +8075,7 @@ async function rteShowRoute() {
 
     let start = null;
     let end   = null;
+    let names = { start: null, end: null };
 
     try {
         if (_rteInputTab === 'link') {
@@ -7419,6 +8094,7 @@ async function rteShowRoute() {
             }
             start = parsed.start;
             end   = parsed.end;
+            names = _rteLinkNames(raw);   // UX-B-29 (batch 16)
 
         } else {
             const sv = document.getElementById('rteStartInput')?.value?.trim() || '';
@@ -7427,10 +8103,11 @@ async function rteShowRoute() {
             end   = _rteParseLatLon(ev);
             if (!start) throw new Error('Check the start: use "48.8584, 2.2945" or 48°51\'30"N 2°17\'40"E.');
             if (!end)   throw new Error('Check the end: use "48.8584, 2.2945" or 48°51\'30"N 2°17\'40"E.');
+            names = { start: _rteNameFor('start'), end: _rteNameFor('end') };   // UX-B-29 (batch 16)
         }
 
         setStatus('Fetching routes…', 'text-blue-400');
-        const result = await sgActivateRoute({ start, end, mode: _rteMode });
+        const result = await sgActivateRoute({ start, end, mode: _rteMode, fromName: names.start, toName: names.end });
 
         if (result.ok) {
             // Batch 6: say what was planned — mode, distance, time — and flag an estimated time.
@@ -7445,7 +8122,7 @@ async function rteShowRoute() {
         } else if (result.reason === 'foot_unavailable') {
             const km = (typeof _rteFormatDistance === 'function') ? _rteFormatDistance(result.straight) : '';
             throw new Error(navigator.onLine === false
-                ? "You're offline. Routes need a connection."
+                ? "Can't plan a route offline. Try again when you're connected."
                 : `Walking route unavailable right now. Straight-line distance: ${km}. Try again in a minute.`);
         } else {
             throw new Error(result.reason || 'No route found');
@@ -7485,6 +8162,9 @@ function setupNetworkListeners() {
     window.addEventListener('online', updateNetworkStatusHUD); 
     window.addEventListener('offline', updateNetworkStatusHUD); 
 }
+// UX-B-31 (batch 16): the route sheet's Show route button follows the connection without a reload
+window.addEventListener('online',  () => { if (typeof rteOnInputChange === 'function') rteOnInputChange(); });
+window.addEventListener('offline', () => { if (typeof rteOnInputChange === 'function') rteOnInputChange(); });
 
 function updateNetworkStatusHUD() {
     const indicator = document.getElementById('networkIndicator');
@@ -8026,7 +8706,13 @@ function switchUserSessionViaSettings() {
         faIcon: 'fa-user-gear', iconBg: 'bg-violet-500/10', iconColor: 'text-violet-400',
         topBar: 'h-0.5 w-full bg-gradient-to-r from-violet-500 to-pink-500',
         title: `Switch to ${selectedUser}?`,
-        body:  `You'll see ${selectedUser}'s itineraries. Saved spots stay the same.`,
+        // UX-A-28 (batch 14): say whose changes are still waiting, so nobody switches believing they were sent.
+        body:  `You'll see ${selectedUser}'s itineraries. Saved spots stay the same.` + (() => {
+            const mine = _s2gUnsyncedTripChanges().mine;
+            if (!mine) return '';
+            const off = navigator.onLine === false;
+            return ` ${currentUser} has ${mine === 1 ? '1 trip change' : mine + ' trip changes'} saved on this phone that ${off ? 'will sync when online' : 'haven\u2019t synced yet'}. ${mine === 1 ? 'It stays here and syncs' : 'They stay here and sync'} when you pick ${currentUser} again.`;
+        })(),
         btnLabel: 'Switch profile',
         btnClass: 'bg-gradient-to-r from-violet-600 to-pink-600',
         cancelCallback: () => toggleProfileDrawer(true),
@@ -8235,6 +8921,31 @@ function _s2gUnsyncedTripChanges() {
     return { mine, others, total: mine + others };
 }
 
+// UX-A-28 (batch 14, 21 Dec 2026): queued trip changes per profile on this phone, with the profile's
+// display name (queue keys are v6_itin_pending_<lower_snake_name>). Derived each time, never stored.
+// Returns [{ name, n, mine }] for profiles with at least one waiting change, current profile first.
+function _s2gPendingByProfile() {
+    const norm = n => String(n || '').trim().toLowerCase().replace(/\s+/g, '_');
+    const meKey = norm(currentUser);
+    let names = []; try { names = (registeredUsersList || []).slice(); } catch (_) {}
+    try { names = names.concat(JSON.parse(localStorage.getItem('compass_registered_users') || '[]')); } catch (_) {}
+    const out = [];
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || k.indexOf('v6_itin_pending_') !== 0) continue;
+            let n = 0; try { n = Object.keys(JSON.parse(localStorage.getItem(k) || '{}')).length; } catch (_) {}
+            if (!n) continue;
+            const key = k.slice('v6_itin_pending_'.length);
+            const mine = key === meKey;
+            const hit = mine ? String(currentUser) : names.find(x => typeof x === 'string' && norm(x) === key);
+            out.push({ name: hit || key.replace(/_/g, ' ').replace(/(^|\s)\S/g, c => c.toUpperCase()), n, mine });
+        }
+    } catch (_) {}
+    return out.sort((a, b) => (b.mine - a.mine) || b.n - a.n);
+}
+window._s2gPendingByProfile = _s2gPendingByProfile;
+
 function _s2gLogoutNow() {
     // Preserve the registered-users list across logout so the login
     // dropdown can be painted from cache instantly on the next load,
@@ -8300,7 +9011,9 @@ function removeDataFromThisDevice() {
 
     const n = c.total;
     const what = n === 1 ? '1 trip change hasn\u2019t' : n + ' trip changes haven\u2019t';
-    const othersNote = c.others ? (c.mine ? ` (${c.others} from another profile on this phone)` : ' (from another profile on this phone)') : '';
+    // UX-A-28 (batch 14): name whose changes they are ("2 from Maya") instead of "another profile"
+    const whose = _s2gPendingByProfile().filter(x => !x.mine).map(x => `${x.n} from ${x.name}`).join(', ');
+    const othersNote = c.others ? (c.mine ? ` (${c.mine} yours, ${whose})` : ` (${whose})`) : '';
     const canSync = navigator.onLine !== false && c.mine > 0 && typeof window.v6FlushItinSync === 'function';
     const base = {
         faIcon: 'fa-cloud-arrow-up', iconBg: 'bg-amber-500/10', iconColor: 'text-amber-400',
@@ -8377,7 +9090,16 @@ window.onload = function() {
     document.getElementById('meta-hardware').innerText = `Model: ${cachedHardwareString}`;
     document.getElementById('meta-version').innerText = `Version: ${APP_VERSION}`;
     
-    if (typeof initLeafletMapEngineCanvas === 'function') initLeafletMapEngineCanvas();
+    // UX-A-03 / UX-A-35 (batch 13, 21 Dec 2026): a map that fails to start shows the loader's error
+    // state (Try again / Continue anyway) instead of stopping the rest of start-up.
+    if (typeof initLeafletMapEngineCanvas === 'function') {
+        try { initLeafletMapEngineCanvas(); }
+        catch (e) {
+            console.error('[launch] map failed to start', e);
+            if (typeof window.s2gReportError === 'function') window.s2gReportError(e, 'map start');
+            if (typeof window.s2gLaunchFail === 'function') window.s2gLaunchFail();
+        }
+    }
 
     // Always attempt GPS on load — shows "GPS Syncing…" immediately and resolves to
     // GPS Active or GPS Off once the browser responds. On first visit this triggers
@@ -8393,6 +9115,7 @@ window.onload = function() {
     // Safety net: if the tile-load event never fires (offline / map init error),
     // force-dismiss the calibration screen after 10 s so the app is never locked.
     setTimeout(() => {
+        if (typeof window.s2gLaunchHide === 'function') { window.s2gLaunchHide('timeout'); return; }   // UX-A-03 (batch 13): never hides the error state
         const loader = document.getElementById('mapCanvasWarmupLoader');
         if (loader && loader.style.display !== 'none') {
             loader.style.pointerEvents = 'none';
@@ -8412,7 +9135,8 @@ window.onload = function() {
 
         // Dismiss loader immediately if it somehow survived into the background
         const loader = document.getElementById('mapCanvasWarmupLoader');
-        if (loader && loader.style.display !== 'none') {
+        if (loader && loader.style.display !== 'none' && !loader.classList.contains('is-failed')) {   // UX-A-03 (batch 13): keep the error state
+            if (typeof window.s2gLaunchHide === 'function') window.s2gLaunchHide('resume');
             loader.style.display       = 'none';
             loader.style.pointerEvents = 'none';
         }
@@ -8524,6 +9248,7 @@ window.onload = function() {
                  && !event.target.closest('#settingsConfirmModal')
                  && !event.target.closest('#settingsPurgeModal')
                  && !event.target.closest('#settingsResultModal')
+                 && !event.target.closest('#v6PrivacySheet') && !event.target.closest('#v6PrivacyOverlay')   // UX-A-37 (batch 14): Privacy sheet sits on Settings
                  && !event.target.closest('button[onclick="toggleSettingsMenu(true)"]')) {
                  toggleSettingsMenu(false);
              }
@@ -8871,7 +9596,7 @@ function handleHolidayNotifierTap(event) {
     // London." for 6 s; textContent because the name comes from an API.
     const h = _holidayNow;
     textNode.textContent = h
-        ? `Today is ${h.name} in ${h.city}${h.more ? ` (and ${h.more} more holiday${h.more > 1 ? 's' : ''})` : ''}.`
+        ? `Today is ${h.name} in ${h.city}${h.more ? ` (and ${h.more} more holiday${h.more > 1 ? 's' : ''})` : ''}. Source: Nager.Date.`   // UX-D-26 (batch 19)
         : 'Today is a public holiday here.';
     const _hb = document.getElementById('holidayNotifierBtn');
     if (_hb) _hb.classList.remove('holiday-notifier-shake');   // tapped: stop any remaining pulse
@@ -9446,7 +10171,7 @@ function tasksOpenTray(rowid) {
             _distLabel = "<i class='fa-solid fa-location-dot'></i>";
         } else {
             const _d = calculateDistance(userLat, userLon, parseFloat(_dLat), parseFloat(_dLng));
-            _distLabel = _d < 1 ? `${Math.round(_d * 1000)}m` : `${_d.toFixed(1)}km`;
+            _distLabel = s2gFmtDistance(_d * 1000);   // UX-B-37 (batch 16): one formatter
         }
         distBadge.innerHTML   = _distLabel;
         distBadge.className   = _distWarn
@@ -9526,11 +10251,16 @@ function tasksOpenTray(rowid) {
     const hasValidMapDest = (directMapsUrl !== '' && directMapsUrl !== 'N/A') ||
                             (rawLat !== '' && rawLat !== '0' && rawLng !== '' && rawLng !== '0');
     if (actionBtn) {
+        // UX-B-26 (batch 15, 21 Dec 2026): the button says what it does. Before: HTML said "Directions" (it only opens
+        // the map card) and a spot with no location still jumped to an empty map. Now: "Show on map" with a pin icon;
+        // no location → disabled "No location saved" (DET-43).
         if (!hasValidMapDest) {
-            actionBtn.innerHTML = "<i class='fa-solid fa-location-pin-lock'></i> No location";
+            actionBtn.innerHTML = "<i class='fa-solid fa-location-pin-lock' aria-hidden='true'></i> No location saved";
+            actionBtn.disabled = true;
             actionBtn.className = "px-6 bg-slate-950 border border-slate-800 text-amber-400 flex items-center justify-center rounded-xl text-sm font-black h-12 whitespace-nowrap";
         } else {
-            actionBtn.innerHTML = "<i class='fa-solid fa-map'></i> Show on map";
+            actionBtn.disabled = false;
+            actionBtn.innerHTML = "<i class='fa-solid fa-location-dot' aria-hidden='true'></i> Show on map";
             actionBtn.className = "px-4 bg-slate-950 border border-slate-800 text-slate-300 flex items-center justify-center rounded-xl text-xs font-bold h-12 whitespace-nowrap";
         }
     }
@@ -9675,7 +10405,9 @@ function tasksCloseSpotPanel() {
         flipContainer.classList.add('tray-spring-out');
         flipContainer.addEventListener('animationend', () => {
             flipContainer.classList.remove('tray-spring-out');
-            if (panel) panel.classList.add('hidden');
+            // UX-B-26 (batch 15, 21 Dec 2026): if the panel was closed while hidden (no animation ran), this listener
+            // fired on the next open's spring-in and hid the reopened panel ("Back to tasks"). Only hide if still closed.
+            if (panel && !_tspCurrentRow) panel.classList.add('hidden');
         }, { once: true });
     } else {
         if (panel) panel.classList.add('hidden');
@@ -9717,6 +10449,8 @@ function tasksSpotPanelToggleStar() {
 function tasksSpotPanelViewOnMap() {
     if (!_tspCurrentRow) return;
     const spotRef = _tspCurrentRow;
+    // UX-B-26 (batch 15, 21 Dec 2026): remember where the user was so "Back to tasks" can return to the same row.
+    const back = { rowid: spotRef.rowid, tab: _tasksTab, filter: _tasksFilter };
     tasksCloseSpotPanel();
     toggleTasksDrawer(false);
     if (typeof switchMasterMenuDashboardTab === 'function') {
@@ -9729,8 +10463,28 @@ function tasksSpotPanelViewOnMap() {
                 (spotRef.priority || '').toLowerCase() === 'starred'
             );
             revealMapItemDetailTrayHUD(spotRef, starred);
+            // Focus the card title so a screen reader lands on the spot, not at the top of the page.
+            const t = document.getElementById('traySpotTitle');
+            if (t) { t.setAttribute('tabindex', '-1'); try { t.focus({ preventScroll: true }); } catch (_) {} }
         }
+        // UX-B-26: a way back. Before: no route back to the Tasks list after the jump.
+        if (typeof window.v6Snack === 'function') window.v6Snack('Showing on map', 'Back to tasks', () => tasksReturnFromMap(back), 8000, { top: true });
     }, 300);
+}
+/** UX-B-26 (batch 15): reopen the Tasks list on the tab and row the user left from. */
+function tasksReturnFromMap(back) {
+    if (typeof dismissMapDetailTrayHUDCard === 'function') { try { dismissMapDetailTrayHUDCard(); } catch (_) {} }
+    // Open after the tap has finished bubbling: the document "tap outside closes Tasks" handler would close it at once.
+    setTimeout(() => _tasksReopenAt(back), 0);
+}
+function _tasksReopenAt(back) {
+    toggleTasksDrawer(true);                       // resets to Saved/All, so restore what the user had
+    if (back) {
+        _tasksTab = back.tab || 'saved'; _tasksFilter = back.filter || 'all';
+        _syncTasksTabUI(); _syncTasksFilterUI(); _renderTasksList();
+        if (typeof _tasksPaintCaption === 'function') _tasksPaintCaption();
+        if (back.rowid != null) setTimeout(() => tasksOpenTray(back.rowid), 60);
+    }
 }
 
 
@@ -9773,13 +10527,12 @@ function sgToggleHeatmap() {
         const pill = document.getElementById('sgHeatLegendPill');
         if (pill) pill.classList.remove('hidden');
 
-        // Auto-enable score labels (% values) by default on every activation
-        _sgLabelsOn = true;
-        const labBtn   = document.getElementById('sgLabelsBtn');
-        const labThumb = document.getElementById('sgLabelsThumb');
-        if (labBtn)   { labBtn.classList.add('bg-emerald-600');   labBtn.classList.remove('bg-slate-700'); }
-        if (labThumb) { labThumb.style.transform = 'translateX(1.25rem)'; }
-        if (typeof sgSetShowLabels === 'function') sgSetShowLabels(true);
+        // UX-D-09 (batch 19, 21 Dec 2026): score labels are the non-colour channel, so they stay on by default,
+        // but the user's choice now persists (s2g_sky_labels). Before: forced back on at every activation.
+        _sgLabelsOn = localStorage.getItem('s2g_sky_labels') !== '0';
+        _sgSyncLabelsToggle();
+        if (typeof sgSetShowLabels === 'function') sgSetShowLabels(_sgLabelsOn);
+        _sgRenderLegends();
 
         // Hide status indicator after a moment (fetch is async in map.js)
         setTimeout(() => { if (status) status.classList.add('hidden'); }, 4000);
@@ -9796,12 +10549,7 @@ function sgToggleHeatmap() {
         if (pill) pill.classList.add('hidden');
         sgCloseHeatmapControls();
 
-        // Reset labels toggle back to OFF so it defaults ON again next activation
-        _sgLabelsOn = false;
-        const labBtn2   = document.getElementById('sgLabelsBtn');
-        const labThumb2 = document.getElementById('sgLabelsThumb');
-        if (labBtn2)   { labBtn2.classList.remove('bg-emerald-600');  labBtn2.classList.add('bg-slate-700'); }
-        if (labThumb2) { labThumb2.style.transform = 'translateX(0.125rem)'; }
+        // UX-D-09 (batch 19): the labels choice is kept (read again from storage on the next activation)
 
         if (typeof sgDeactivateOverlay === 'function') {
             sgDeactivateOverlay();
@@ -9827,6 +10575,7 @@ function sgOpenHeatmapControls() {
     if (!drawer) return;
     backdrop?.classList.remove('hidden');
     drawer.classList.remove('hidden');
+    _sgRenderLegends();   // UX-D-09 (batch 19)
     // Animate slide-in
     drawer.style.transition = 'transform 0.22s cubic-bezier(0.4,0,0.2,1)';
     drawer.style.transform  = 'translateX(-100%)';
@@ -9877,17 +10626,21 @@ function sgToggleHeatmapLayerVisibility() {
 
 let _sgLabelsOn = false;
 
-function sgToggleHeatmapScoreLabels() {
-    _sgLabelsOn = !_sgLabelsOn;
+function _sgSyncLabelsToggle() {
     const btn   = document.getElementById('sgLabelsBtn');
     const thumb = document.getElementById('sgLabelsThumb');
-    if (_sgLabelsOn) {
-        if (btn)   { btn.classList.add('bg-emerald-600'); btn.classList.remove('bg-slate-700'); }
-        if (thumb) { thumb.style.transform = 'translateX(1.25rem)'; }
-    } else {
-        if (btn)   { btn.classList.remove('bg-emerald-600'); btn.classList.add('bg-slate-700'); }
-        if (thumb) { thumb.style.transform = 'translateX(0.125rem)'; }
+    if (btn) {
+        btn.classList.toggle('bg-emerald-600', _sgLabelsOn); btn.classList.toggle('bg-slate-700', !_sgLabelsOn);
+        btn.setAttribute('role', 'switch'); btn.setAttribute('aria-checked', _sgLabelsOn ? 'true' : 'false');
+        btn.setAttribute('aria-label', 'Score labels on the map');
     }
+    if (thumb) thumb.style.transform = _sgLabelsOn ? 'translateX(1.25rem)' : 'translateX(0.125rem)';
+}
+
+function sgToggleHeatmapScoreLabels() {
+    _sgLabelsOn = !_sgLabelsOn;
+    try { localStorage.setItem('s2g_sky_labels', _sgLabelsOn ? '1' : '0'); } catch (_) {}   // UX-D-09 (batch 19)
+    _sgSyncLabelsToggle();
     // Tell map.js to redraw with/without labels
     if (typeof sgSetShowLabels === 'function') sgSetShowLabels(_sgLabelsOn);
 }

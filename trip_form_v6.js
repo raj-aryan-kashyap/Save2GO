@@ -56,6 +56,8 @@
         const c = cities()[0];
         let city = c ? c[0] : '';
         try { if (checkedCitiesStateArray && checkedCitiesStateArray.length === 1) city = checkedCitiesStateArray[0]; } catch (_) {}
+        // UX-F-34 (batch 22, 21 Dec 2026): a preset city (from the map's "New trip in Paris") also drives categories and meals
+        if (over && over.city && cities().some(x => x[0] === over.city)) city = over.city;
         const fc = foodCount(city);
         return Object.assign({ mode: 'new', step: 1, title: '', city, dates: new Set(), anchor: null, open: false, cal: null, baseText: '',
             cats: new Set(catsFor(city).map(c => c.label.toLowerCase())), meals: { breakfast: false, lunch: fc > 0, dinner: fc > 0 },
@@ -241,7 +243,7 @@
         on('tfTitle', 'oninput', e => { st.title = e.target.value; if (st.errors.title) { delete st.errors.title; setTitleErr(''); } });
         // UX-F-10: check the name when the field loses focus (UXH-31), updating only the error so focus isn't lost
         on('tfTitle', 'onblur', () => { if (!st || st.step !== 1) return; const m = titleError(); if (m) st.errors.title = m; else delete st.errors.title; setTitleErr(m); });
-        on('tfCity', 'onchange', e => { st.city = e.target.value; st.cats = new Set(catsFor(st.city).map(c => c.label.toLowerCase())); const fc = foodCount(st.city); st.meals = { breakfast: false, lunch: fc > 0, dinner: fc > 0 }; paint(); });
+        on('tfCity', 'onchange', e => { if (st._autoTitle && st.title === st._autoTitle) { st.title = ''; st._autoTitle = null; } st.city = e.target.value; st.cats = new Set(catsFor(st.city).map(c => c.label.toLowerCase())); const fc = foodCount(st.city); st.meals = { breakfast: false, lunch: fc > 0, dinner: fc > 0 }; paint(); });
         on('tfBase', 'oninput', e => { st.baseText = e.target.value; });
         on('tfStart', 'onchange', e => { st.start = +e.target.value; delete st.errors.time; paint(); });
         on('tfEnd', 'onchange', e => { st.end = +e.target.value; delete st.errors.time; paint(); });
@@ -279,7 +281,9 @@
             const t = (st.title || '').trim() || ($('tfTitle') && $('tfTitle').placeholder) || '';
             const te = titleError(); if (te) e.title = te;
             if (!st.dates.size) e.dates = 'Pick at least one day';
-            if (!e.title) st.title = t;
+            // UX-F-34 (batch 22, 21 Dec 2026): remember an automatic name so changing the city later renames it.
+            // Before: going back and switching Spain → Paris still built "Spain in December".
+            if (!e.title) { if (!(st.title || '').trim()) st._autoTitle = t; st.title = t; }
         }
         if (step === 2) {
             if (!st.cats.size && !Object.values(st.meals).some(Boolean)) e.cats = 'Pick at least one type of place';
@@ -411,8 +415,12 @@
         it = { id: Date.now().toString(), title: st.title.trim(), city: cfg.city, user: (typeof currentUser !== 'undefined') ? currentUser : null, days: p.days, config, _planNotes: p.notes };
         savedItineraries.push(it);
         if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save');
+        const keep = st.keepSpot;
         close();
+        // UX-F-34 (batch 22): coming from the map, land on the new trip in the Itinerary tab
+        if (keep && has('switchMasterMenuDashboardTab')) { try { if (activeTabID !== 'itinerary') switchMasterMenuDashboardTab('itinerary'); } catch (_) {} }
         if (has('openItineraryDetailView')) openItineraryDetailView(it.id);
+        if (keep && has('v6ItinOfferSpot')) v6ItinOfferSpot(it.id, keep);   // UX-F-34 (batch 22)
         toast(`“${it.title}” is ready · ${p.days.length} day${p.days.length !== 1 ? 's' : ''}, ${p.days.reduce((a, d) => a + d.timeline.length, 0)} stops`, 3500);
     }
     function close() { $('v6TfSheet').classList.remove('is-open'); $('v6TfOverlay').classList.add('hidden'); st = null; }
@@ -488,14 +496,16 @@
     function hook() {
         // UX-F-30 (batch 12, 18 Dec 2026): never open an empty form. Before: with 0 saved spots the City select was
         // empty and step 2 said "No saved spots in this city yet". Now: explain and offer the Map instead.
-        window.openItineraryCreationDrawerForm = () => {
+        window.openItineraryCreationDrawerForm = (opts) => {
             if (!cities().length) {
                 if (has('v6Confirm')) v6Confirm({ title: 'Save a few places first', body: 'Trips are built from the places you save. Save some spots on the map, then come back to plan days.', action: 'Go to the map', cancel: 'Not now' })
                     .then(ok => { if (ok && has('v6GoSaveFirstSpots')) v6GoSaveFirstSpots(); });
                 else toast('Save a few places first');
                 return;
             }
-            openForm(freshState());
+            // UX-F-34 (batch 22): optional { city, keepSpot } from the map's "Add to trip" when there is no trip for that city
+            const o = opts && typeof opts === 'object' && !(opts instanceof Event) ? opts : null;
+            openForm(freshState(o && o.city ? { city: o.city, keepSpot: o.keepSpot || null } : null));
         };
         window.openEditItineraryModal = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'replan')); };
         window.v6TripPlanAgain = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'again')); };
