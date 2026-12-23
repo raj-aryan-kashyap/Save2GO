@@ -454,7 +454,7 @@ function _buildModalHTML() {
     height: 100%;
     background: var(--bg);
     color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+    font-family: var(--s2g-font, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif); /* UX-0-14 (batch 37, 23 Dec 2026): one stack; 'Inter' was named but never loaded */
     font-size: 13px;
   }
 

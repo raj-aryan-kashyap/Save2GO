@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // ================================================================
 //  itin_map_v6.js  —  Save2Go V6 · itinerary day on the map
 //
@@ -27,7 +29,10 @@
     const LS_SKIP = 'v6_itin_skipped';
     const LONG_LEG_KM = 50;
     const MAIN_GROUP_KM = 50;
-    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // UX-0-10 (batch 35, 23 Dec 2026): read Reduce Motion live (TD-36). Before: read once at load, so turning the
+    // setting on mid-session still animated the day fan-in and the stop fly-to. Now: one shared check from map.js.
+    const RM_MQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+    const isRM = () => (typeof window.s2gReduceMotion === 'function' ? window.s2gReduceMotion() : !!RM_MQ.matches);
 
     const G = {
         map:   () => { try { return leafletMapInstance || null; } catch (_) { return null; } },
@@ -58,8 +63,8 @@
         if (!y) return null;
         return new Date(y, mo - 1, d, 0, Number(minutes) || 0);
     }
-    const fmtTime = dt => dt ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-    const fmtDay  = day => { const dt = dayDate(day, 0); return dt ? dt.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : ''; };
+    const fmtTime = dt => dt ? dt.toLocaleTimeString(s2gUiLocale(), s2gTimeOpts()) : '';
+    const fmtDay  = day => { const dt = dayDate(day, 0); return dt ? dt.toLocaleDateString(s2gUiLocale(), { weekday: 'short', day: 'numeric', month: 'short' }) : ''; };
     function rel(min) {   // minutes from now → "in 25 min" / "in 3 h"
         if (min <= 0) return 'now';
         if (min < 60) return `in ${min} min`;
@@ -130,7 +135,7 @@
 
         const dayKey = `${c.itin.id}:${c.f.dayIndex}`;
         const sig = c.items.map(x => x.it.rowid).join(',');
-        if (dayKey !== lastDayKey) { enterAnim = !reduceMotion; fanKey = null; }
+        if (dayKey !== lastDayKey) { enterAnim = !isRM(); fanKey = null; }
         else if (lastOrderSig && sig !== lastOrderSig && has('v6Toast')) v6Toast('Order updated');
         lastDayKey = dayKey; lastOrderSig = sig;
 
@@ -574,8 +579,8 @@
                 const idx = Number(b.dataset.val); const c = ctx(); const s = c && c.items[idx];
                 closeDaySheet();
                 const map = G.map();
-                if (s && s.hasLoc && map) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 16), { animate: !reduceMotion });
-                setTimeout(() => openStop(idx), reduceMotion ? 0 : 380);
+                if (s && s.hasLoc && map) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 16), { animate: !isRM() });
+                setTimeout(() => openStop(idx), isRM() ? 0 : 380);
             }
         });
         $('v6OffChips').addEventListener('click', e => {

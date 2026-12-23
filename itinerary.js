@@ -1043,7 +1043,7 @@ function _buildDayFilterList(itin) {
         let dateLabel = '';
         if (day.date) {
             try {
-                dateLabel = new Date(day.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                dateLabel = new Date(day.date).toLocaleDateString(s2gUiLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
             } catch(_) { dateLabel = day.date; }
         }
 
@@ -1288,7 +1288,7 @@ function openItineraryCreationDrawerForm() {
     const _iconBtn  = document.getElementById('itinDrawerSubmitIcon');
     if (_titleEl)  _titleEl.textContent = 'Build Your Itinerary';
     if (_iconEl)   _iconEl.className    = 'fa-solid fa-route';
-    if (_labelEl)  _labelEl.textContent = 'Build Itinerary';
+    if (_labelEl)  _labelEl.textContent = 'Build itinerary';   // UX-0-12 (batch 35, 23 Dec 2026): sentence case
     if (_iconBtn)  _iconBtn.className   = 'fa-solid fa-wand-magic-sparkles mr-1.5';
 
     itinSelectedCategorySequence = [];
@@ -2060,10 +2060,8 @@ async function _populateItineraryWeatherStrip(itinId, city, days) {
     // Format itinerary start → end date labels
     const _fmtDate = (d) => {
         if (!d || isNaN(d.getTime())) return '';
-        const month   = d.toLocaleDateString('en-US', { month: 'short' });
-        const dayNum  = d.getDate();
-        const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
-        return `${month} ${dayNum} (${weekday})`;
+        // UX-0-20 (batch 37, 23 Dec 2026): phone's date order ("Wed 17 Dec" / "Wed, Dec 17"); was forced "Dec 17 (Wed)".
+        return s2gFmt.day(d);
     };
 
     const itinDays    = days || [];
@@ -2085,10 +2083,10 @@ async function _populateItineraryWeatherStrip(itinId, city, days) {
         <span class="inline-flex items-center text-[9px] font-bold whitespace-nowrap">
             ${dateRange}
             <i class="fa-solid ${maxDay.iconClass} text-[9px] mr-0.5"></i>
-            <span class="text-slate-300 opacity-90 mr-1">${Math.round(maxDay.temp)}°</span>
+            <span class="text-slate-300 opacity-90 mr-1">${s2gTempVal(maxDay.temp)}°</span>
             <span class="text-slate-700 mr-1">→</span>
             <i class="fa-solid ${minDay.iconClass} text-[9px] mr-0.5"></i>
-            <span class="text-slate-300 opacity-90">${Math.round(minDay.temp)}°</span>
+            <span class="text-slate-300 opacity-90">${s2gTempVal(minDay.temp)}°</span>
         </span>`;
 }
 
@@ -2189,7 +2187,7 @@ async function _fetchAndRenderDetailDayWeather(city, dateStr, dayIndex, days) {
         return;
     }
 
-    const temp = match.temp !== undefined ? `${Math.round(match.temp)}°C` : '';
+    const temp = match.temp !== undefined ? s2gFmtTemp(match.temp) : '';   // UX-0-20 (batch 37)
     badge.innerHTML = `
         <i class="fa-solid ${match.iconClass} text-[11px]"></i>
         ${temp ? `<span class="text-slate-300 opacity-90 font-bold text-[9px]">${temp}</span>` : ''}`;
@@ -2254,7 +2252,7 @@ async function _populateItinActivityWeatherBadge(badgeId, city, dateStr, dayInde
         if (lat && lng && lat !== 0 && lng !== 0) {
             const w = await fetchWeatherForCoords(lat, lng);
             if (w) {
-                el.innerHTML = `<i class="fa-solid ${w.iconClass} text-[8px]"></i>${w.temp ? `<span>${w.temp}°</span>` : ''}`;
+                el.innerHTML = `<i class="fa-solid ${w.iconClass} text-[8px]"></i>${w.temp ? `<span>${s2gTempVal(w.temp)}°</span>` : ''}`;
                 return;
             }
         }
@@ -2285,7 +2283,7 @@ async function _populateItinActivityWeatherBadge(badgeId, city, dateStr, dayInde
                 const diff = Math.abs(daySlots[i].hour - actHour);
                 if (diff < bestDiff) { best = daySlots[i]; bestDiff = diff; }
             }
-            const temp3h = best.temp !== undefined ? `${Math.round(best.temp)}°` : '';
+            const temp3h = best.temp !== undefined ? `${s2gTempVal(best.temp)}°` : '';
             el.innerHTML = `<i class="fa-solid ${best.iconClass} text-[8px]"></i>${temp3h ? `<span>${temp3h}</span>` : ''}`;
             return;
         }
@@ -2315,7 +2313,7 @@ async function _populateItinActivityWeatherBadge(badgeId, city, dateStr, dayInde
         return;
     }
 
-    const temp = match.temp !== undefined ? `${Math.round(match.temp)}°` : '';
+    const temp = match.temp !== undefined ? `${s2gTempVal(match.temp)}°` : '';
     el.innerHTML = `<i class="fa-solid ${match.iconClass} text-[8px]"></i>${temp ? `<span>${temp}</span>` : ''}`;
 }
 
@@ -2836,7 +2834,7 @@ function renderDetailViewTimeline() {
 
     const activeDay = itin.days[activeItineraryDayTracker];
     document.getElementById('detailDateLabel').innerText = new Date(activeDay.date)
-        .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        .toLocaleDateString(s2gUiLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
     _fetchAndRenderDetailDayWeather(itin.city, activeDay.date, activeItineraryDayTracker, itin.days);
 
     container.innerHTML = '';
@@ -2902,9 +2900,11 @@ function renderDetailViewTimeline() {
 
     // ── Helper: format a minutes value into a label object ───────────────────
     // Returns { main, ampm, isMid } — e.g. 570 → { main:"9:30", ampm:"AM", isMid:false }
+    // UX-0-20 (batch 37, 23 Dec 2026): 24-hour phones get "14:30" with no AM/PM tag (was always 12 h).
     const _fmtLabel = (mins) => {
         const h    = Math.floor(mins / 60) % 24;
         const m    = mins % 60;
+        if (typeof s2gFmt !== 'undefined' && !s2gFmt.is12()) return { main: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`, ampm: '', isMid: mins === 0 || mins === 720 };
         const h12  = h === 0 ? 12 : h <= 12 ? h : h - 12;
         const ampm = h < 12 ? 'AM' : 'PM';
         const main = m === 0 ? String(h12) : `${h12}:${String(m).padStart(2, '0')}`;
@@ -4258,6 +4258,8 @@ function parseTimeToMinutes(timeStr) {
 }
 
 function formatMinutesToTime(mins) {
+    // UX-0-20 (batch 37, 23 Dec 2026): one formatter, phone's 12/24 h ("09:30 AM" → "9:30 AM" / "09:30").
+    if (typeof s2gFmt !== 'undefined') return s2gFmt.hm(Math.floor(mins / 60) % 24, mins % 60);
     let h = Math.floor(mins / 60); let m = mins % 60;
     const period = h >= 12 && h < 24 ? 'PM' : 'AM';
     if (h > 12) h -= 12; if (h === 0) h = 12;

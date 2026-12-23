@@ -67,7 +67,107 @@ function s2gPaintDistanceUnits() {
     if (rl && rs) rl.textContent = s2gFmtDistance(parseInt(rs.value || '150', 10) * 1000);
     if (typeof _sgSyncRadiusUI === 'function') _sgSyncRadiusUI();   // UX-D-08 (batch 31): sky sheet radius label too
 }
-document.addEventListener('DOMContentLoaded', () => { try { s2gPaintDistanceUnits(); } catch (_) {} });
+document.addEventListener('DOMContentLoaded', () => { try { s2gPaintDistanceUnits(); s2gPaintTempUnits(); } catch (_) {} });
+
+// UX-0-20 (batch 37, 23 Dec 2026): ONE date/time formatter that follows the phone's locale.
+// Before: ~12 hard-coded 'en-US' / 'en-GB' calls and hand-built "3 PM" strings, so a 24-hour or UK phone saw
+// "9:30 PM" in the weather sheet next to "21:30" in the itinerary, and "Dec 17" dates.
+// Now: s2gFmt.* uses Intl.DateTimeFormat. Words stay English (the app is English-only) but order and clock follow
+// the device: the locale is the phone's own when it is English, else "en-<region>" (e.g. en-DE) when the browser
+// knows it, else en-GB; the hour cycle (12 / 24 h) is read from the phone's full locale (ja-JP, de-DE → 24 h).
+// Read on every call, so a language change (or a test stub of navigator.language) applies without a reload.
+function s2gDeviceLocale() {
+    try { return navigator.language || (navigator.languages && navigator.languages[0]) || 'en-GB'; } catch (_) { return 'en-GB'; }
+}
+function s2gUiLocale() {
+    const dev = s2gDeviceLocale();
+    if (/^en\b/i.test(dev)) return dev;
+    const reg = s2gRegionOf(dev);
+    try { if (reg && Intl.DateTimeFormat.supportedLocalesOf(['en-' + reg]).length) return 'en-' + reg; } catch (_) {}
+    return 'en-GB';
+}
+function s2gHourCycle() {
+    try { const hc = new Intl.DateTimeFormat(s2gDeviceLocale(), { hour: 'numeric' }).resolvedOptions().hourCycle; return (hc === 'h11' || hc === 'h12') ? 'h12' : 'h23'; } catch (_) { return 'h12'; }
+}
+const s2gFmt = (function () {
+    const cache = {};
+    const fmt = opts => {
+        const loc = s2gUiLocale(), key = loc + JSON.stringify(opts);
+        if (!cache[key]) { try { cache[key] = new Intl.DateTimeFormat(loc, opts); } catch (_) { const o = Object.assign({}, opts); delete o.timeZone; cache[key] = new Intl.DateTimeFormat(loc, o); } }
+        return cache[key];
+    };
+    const asDate = d => d instanceof Date ? d : (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T12:00') : new Date(d));
+    const is12 = () => s2gHourCycle() === 'h12';
+    const api = {
+        is12,
+        /** "3:05 PM" / "15:05". compact: "3 PM" on the hour in 12 h (24 h keeps "15:00"). tz = IANA zone or undefined. */
+        time(d, o) {
+            o = o || {}; d = asDate(d); if (isNaN(d)) return '—';
+            const h12 = is12(), tz = o.tz || undefined;
+            const onHour = (() => { try { return fmt({ minute: '2-digit', timeZone: tz }).format(d).replace(/\D/g, '') === '00'; } catch (_) { return d.getMinutes() === 0; } })();
+            const opts = { hour: h12 ? 'numeric' : '2-digit', hourCycle: h12 ? 'h12' : 'h23', timeZone: tz };
+            if (!(o.compact && h12 && onHour)) opts.minute = '2-digit';
+            return fmt(opts).format(d);
+        },
+        /** Wall-clock numbers (place-local strings already): hm(15, 0) → "3:00 PM" / "15:00". */
+        hm(h, m, compact) { return api.time(new Date(2000, 0, 1, +h || 0, +m || 0), { compact }); },
+        /** Compact hour label: "3 PM" / "15:00". */
+        hour(h24) { return api.hm(h24, 0, true); },
+        /** "9 PM – 11 PM" / "21:00 – 23:00" (end exclusive, like before). */
+        hourRange(a, b) { return `${api.hour(a)} – ${api.hour(b % 24)}`; },
+        /** "Wed 17 Dec" (en-GB, de, ja) / "Wed, Dec 17" (en-US). long: full weekday. */
+        day(d, long) { d = asDate(d); if (isNaN(d)) return ''; return fmt({ weekday: long ? 'long' : 'short', day: 'numeric', month: 'short' }).format(d); },
+        /** Any Intl options, in the app's locale (keeps weekday/month order consistent). */
+        date(d, opts) { d = asDate(d); if (isNaN(d)) return ''; return fmt(opts || { day: 'numeric', month: 'short', year: 'numeric' }).format(d); },
+        weekday(d, style) { d = asDate(d); return isNaN(d) ? '' : fmt({ weekday: style || 'short' }).format(d); },
+        month(d, style) { d = asDate(d); return isNaN(d) ? '' : fmt({ month: style || 'short' }).format(d); },
+        monthYear(d) { d = asDate(d); return isNaN(d) ? '' : fmt({ month: 'long', year: 'numeric' }).format(d); }
+    };
+    return api;
+})();
+window.s2gFmt = s2gFmt;
+/** Options for toLocaleTimeString(s2gUiLocale(), s2gTimeOpts()): "9:30 AM" / "09:30" by the phone's 12/24 h. */
+function s2gTimeOpts() { const h12 = s2gHourCycle() === 'h12'; return { hour: h12 ? 'numeric' : '2-digit', minute: '2-digit', hourCycle: h12 ? 'h12' : 'h23' }; }
+
+// UX-0-20 (batch 37, 23 Dec 2026): Settings › "Temperature": Automatic / °C / °F, next to Distance units.
+// Stored in 's2g_temp_units' ('auto' | 'c' | 'f'; default auto = °F when the phone's region uses Fahrenheit).
+// Data stays in °C everywhere (scores, clothing advice); only what is shown is converted. Wind follows
+// Distance units (miles → mph), so a US phone reads °F, mph and miles with no setting touched.
+const S2G_TEMP_KEY = 's2g_temp_units';
+const S2G_F_REGIONS = ['US', 'LR', 'MM', 'BS', 'BZ', 'KY', 'PW', 'FM', 'MH', 'PR', 'GU', 'VI', 'AS', 'MP'];
+function s2gTempPref() { let p = 'auto'; try { p = localStorage.getItem(S2G_TEMP_KEY) || 'auto'; } catch (_) {} return (p === 'c' || p === 'f') ? p : 'auto'; }
+function s2gAutoTempUnit() { return S2G_F_REGIONS.includes(s2gRegionOf(s2gDeviceLocale())) ? 'f' : 'c'; }
+function s2gTempUnit() { const p = s2gTempPref(); return p === 'auto' ? s2gAutoTempUnit() : p; }
+/** °C number → rounded number in the person's unit (null/undefined/'' pass through). */
+function s2gTempVal(c) {
+    if (c === null || c === undefined || c === '' || !isFinite(+c)) return c;
+    return Math.round(s2gTempUnit() === 'f' ? (+c) * 9 / 5 + 32 : +c);
+}
+/** "21°C" / "70°F" ('—' when unknown). */
+function s2gFmtTemp(c) { const v = s2gTempVal(c); return (v === null || v === undefined || v === '' || !isFinite(+v)) ? '—' : `${v}°${s2gTempUnit() === 'f' ? 'F' : 'C'}`; }
+/** km/h number → "12 km/h" / "7 mph" (follows Distance units). */
+function s2gFmtWind(kmh) {
+    if (kmh === null || kmh === undefined || !isFinite(+kmh)) return '—';
+    return s2gDistanceUnit() === 'mi' ? `${Math.round(+kmh / 1.609344)}\u00a0mph` : `${Math.round(+kmh)}\u00a0km/h`;
+}
+function s2gSetTempUnits(v) {
+    if (v !== 'c' && v !== 'f') v = 'auto';
+    try { if (v === 'auto') localStorage.removeItem(S2G_TEMP_KEY); else localStorage.setItem(S2G_TEMP_KEY, v); } catch (_) {}
+    s2gPaintTempUnits();
+    try { window.dispatchEvent(new CustomEvent('s2g-units', { detail: { temp: s2gTempUnit() } })); } catch (_) {}
+    try { if (typeof refreshMapWeatherWidget === 'function') { _mapWeatherLastFetchTime = 0; refreshMapWeatherWidget(); } } catch (_) {}
+}
+function s2gPaintTempUnits() {
+    const p = s2gTempPref();
+    ['auto', 'c', 'f'].forEach(k => {
+        const b = document.getElementById('tempUnitBtn-' + k);
+        if (b) { b.classList.toggle('is-on', k === p); b.setAttribute('aria-pressed', k === p ? 'true' : 'false'); }
+    });
+    const hint = document.getElementById('tempUnitHint');
+    if (hint) hint.textContent = p === 'auto'
+        ? `Automatic follows your phone’s region: ${s2gAutoTempUnit() === 'f' ? 'Fahrenheit' : 'Celsius'} here.`
+        : `Always ${p === 'f' ? 'Fahrenheit' : 'Celsius'}.`;
+}
 
 // ── Weather (Open-Meteo) ─────────────────────────────────────────────────────
 // All live weather data now comes from Open-Meteo (free, no API key, CORS-safe).
@@ -443,7 +543,7 @@ function setupNativePullToRefreshGestures() {
 // ----------------- AUTH & SYNC -----------------
 /** Shared helper — renders a users array into both dropdowns at once */
 function _fillUserDropdowns(users) {
-    const optionsHTML = '<option value="">Select User</option>'
+    const optionsHTML = '<option value="">Choose your profile</option>'   /* UX-0-12 (batch 35): was "Select User" */
         + users.map(u => `<option value="${u}">${u}</option>`).join('');
     const loginDrop   = document.getElementById('user-dropdown-select');
     const settingsDrop = document.getElementById('settingsSwitchUserDropdown');
@@ -486,7 +586,7 @@ async function populateUserDropdown() {
         // If we had nothing from cache either, show the error state
         if (cachedUsers.length === 0) {
             const select = document.getElementById('user-dropdown-select');
-            if (select) select.innerHTML = '<option value="">Server Error</option>';
+            if (select) select.innerHTML = '<option value="">Couldn\'t load profiles. Check your connection, then reopen.</option>';   // UX-0-12 (batch 35): was "Server Error" (what happened + what to do)
         }
         // Settings dropdown keeps whatever cache populated — still usable
     }
@@ -925,9 +1025,11 @@ async function updateCloudAction(rowId, action, value) {
     const resolvedSpotName = target ? (target.spot_name || '') : '';
 
     if (target) {
+        // Decision B (batch 34, 23 Dec 2026): remember the last confirmed value so "Undo change" can put it back.
+        const _confirmed = action === 'update_status' ? target.status : (action === 'toggle_priority' ? target.priority : undefined);
         if (action === 'update_status') target.status = value;
         if (action === 'toggle_priority') target.priority = value;
-        _s2gSpotQueuePut({ rowId, action, value, spot: resolvedSpotName });   // UX-E-01 (batch 33): queued before the row repaints, so it shows "Syncing"
+        _s2gSpotQueuePut({ rowId, action, value, spot: resolvedSpotName, prev: _confirmed });   // UX-E-01 (batch 33): queued before the row repaints, so it shows "Syncing"
 
         // Use the animated renderer so cards glide to their new sorted positions
         // instead of snapping instantly.  Falls back to a plain renderList() when
@@ -960,10 +1062,53 @@ const _s2gSpotInFlight = new Map();   // key → value being sent
 function _s2gSpotQueue() { try { return JSON.parse(localStorage.getItem(_S2G_SPOT_Q) || '{}') || {}; } catch (_) { return {}; } }
 function _s2gSpotQueueSave(q) { try { if (Object.keys(q).length) localStorage.setItem(_S2G_SPOT_Q, JSON.stringify(q)); else localStorage.removeItem(_S2G_SPOT_Q); } catch (_) {} }
 function _s2gSpotQueuePut(e) {
-    const q = _s2gSpotQueue();
-    q[_s2gSpotKey(e.rowId, e.action)] = Object.assign({}, e, { ts: Date.now(), state: navigator.onLine === false ? 'offline' : 'sending' });
+    const q = _s2gSpotQueue(); const k = _s2gSpotKey(e.rowId, e.action);
+    // Decision B (batch 34): still one entry per spot + action (last value wins), but `prev` keeps the value the
+    // server last confirmed (from the first unsent change), not the previous unsent one.
+    const prev = (q[k] && 'prev' in q[k]) ? q[k].prev : e.prev;
+    q[k] = Object.assign({}, e, { prev, ts: Date.now(), state: navigator.onLine === false ? 'offline' : 'sending' });
     _s2gSpotQueueSave(q);
 }
+// Decision B (batch 34, 23 Dec 2026; relates to UX-E-01): "Undo change" next to Retry.
+// Before: a failed star / visited change could only be retried (it stays, marked "Not saved", and retries on
+// online / foreground / launch / before sync). Now also: Undo change puts that spot back to the last confirmed
+// value, removes its queue entry(ies) and says "Change undone". Nothing is sent to the server.
+window.s2gUndoSpotWrite = function (rowId, action) {
+    const q = _s2gSpotQueue(); const keys = Object.keys(q).filter(k => k.split('|')[0] === String(rowId) && (!action || q[k].action === action) && q[k].state !== 'sending');
+    if (!keys.length) return false;
+    const s = (typeof travelSpots !== 'undefined' ? travelSpots : []).find(x => String(x.rowid) === String(rowId));
+    let name = '';
+    keys.forEach(k => {
+        const e = q[k]; name = name || e.spot || '';
+        if (s && e.prev !== undefined && e.prev !== null) {
+            if (e.action === 'update_status') s.status = e.prev;
+            if (e.action === 'toggle_priority') s.priority = e.prev;
+        }
+        delete q[k];
+    });
+    _s2gSpotQueueSave(q);
+    try { localStorage.setItem('compass_cache', JSON.stringify(travelSpots)); } catch (_) {}
+    try { if (typeof renderList === 'function') renderList(); } catch (_) {}
+    try { if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap(); } catch (_) {}
+    try { if (typeof renderItineraryMasterDashboardWorkspace === 'function') renderItineraryMasterDashboardWorkspace(); } catch (_) {}
+    _s2gSpotNotify({ rowId, action: action || null, state: 'undone' });
+    if (typeof window.v6Toast === 'function') window.v6Toast(name ? `Change undone · ${name}` : 'Change undone', 3000, 'ok');
+    return true;
+};
+// Undo every failed change (from the warning toast)
+window.s2gUndoFailedSpotWrites = function () {
+    const q = _s2gSpotQueue(); const rows = [...new Set(Object.keys(q).filter(k => q[k].state === 'failed').map(k => q[k].rowId))];
+    rows.forEach(r => { const qq = _s2gSpotQueue(); Object.keys(qq).filter(k => String(qq[k].rowId) === String(r) && qq[k].state === 'failed').forEach(k => {
+        const e = qq[k]; const s = travelSpots.find(x => String(x.rowid) === String(r));
+        if (s && e.prev != null) { if (e.action === 'update_status') s.status = e.prev; if (e.action === 'toggle_priority') s.priority = e.prev; }
+        delete qq[k]; }); _s2gSpotQueueSave(qq); });
+    if (!rows.length) return 0;
+    try { localStorage.setItem('compass_cache', JSON.stringify(travelSpots)); } catch (_) {}
+    try { if (typeof renderList === 'function') renderList(); if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap(); } catch (_) {}
+    _s2gSpotNotify({ state: 'undone' });
+    if (typeof window.v6Toast === 'function') window.v6Toast(rows.length === 1 ? 'Change undone' : `${rows.length} changes undone`, 3000, 'ok');
+    return rows.length;
+};
 function _s2gSpotNotify(detail) { try { window.dispatchEvent(new CustomEvent('s2g-spot-write', { detail })); } catch (_) {} }
 // Per-row state for the list: 'sending' | 'offline' | 'failed' | null
 window.s2gSpotWriteState = function (rowId) {
@@ -1970,7 +2115,7 @@ function updateCityHUDTriggerButtonLabelText() {
     const btn = document.getElementById('cityFilterHUDTriggerBtn');
     const count = checkedCitiesStateArray.length;
     if (count === 0) {
-        if (textNode) textNode.innerText = "All Cities";
+        if (textNode) textNode.innerText = "All cities";   // UX-0-12 (batch 35, 23 Dec 2026): sentence case
         if (btn) btn.className = "w-full bg-slate-950 border border-slate-800/80 rounded-xl h-[38px] px-2 text-center text-[11px] font-black text-slate-300 flex items-center justify-center gap-1 truncate shadow-inner";
     } else {
         if (textNode) textNode.innerText = count === 1 ? checkedCitiesStateArray[0] : `Cities (${count})`;
@@ -2001,7 +2146,7 @@ function buildDynamicShoppingCheckboxList() {
 
     const hideCompletedLabel = document.createElement('label');
     hideCompletedLabel.className = "flex items-center justify-between p-2 rounded-lg bg-pink-500/5 hover:bg-pink-500/10 text-pink-400 cursor-pointer text-xs font-bold w-full";
-    hideCompletedLabel.innerHTML = `<span class="truncate pr-2 font-black">Hide Completed</span><input type="checkbox" id="hideCompletedFilterSystemCheckbox" ${hideCompletedSpotsStateBool ? 'checked' : ''} onchange="handleHideCompletedStateToggleCheckboxEvent(this)" class="w-3.5 h-3.5 accent-pink-500 rounded bg-slate-950">`;
+    hideCompletedLabel.innerHTML = `<span class="truncate pr-2 font-black">Hide completed</span><input type="checkbox" id="hideCompletedFilterSystemCheckbox" ${hideCompletedSpotsStateBool ? 'checked' : ''} onchange="handleHideCompletedStateToggleCheckboxEvent(this)" class="w-3.5 h-3.5 accent-pink-500 rounded bg-slate-950">`;
     stickyPanel.appendChild(hideCompletedLabel);
     updateHeaderBadgeHUDCounters();
 }
@@ -2586,7 +2731,7 @@ function _buildFilterSheetDayList(itin) {
         try {
             if (day.date) {
                 const d = new Date(day.date);
-                dateLabel = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+                dateLabel = d.toLocaleDateString(s2gUiLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
             }
         } catch(e) {}
 
@@ -3011,6 +3156,8 @@ function startHiddenPinsBubbleAttentionLoop() {
 
     const fireWiggle = () => {
         if (!hiddenPinsMiniBubbleVisible) return;
+        // UX-0-10 (batch 35, 23 Dec 2026): no looping attention wiggle under Reduce Motion (RUI-66). Before: re-fired every 6 s.
+        if (typeof window.s2gReduceMotion === 'function' && window.s2gReduceMotion()) return;
         const icon = document.getElementById('hiddenPinsMiniBubbleIcon');
         if (!icon) return;
         icon.classList.remove('hidden-pins-bubble-attention');
@@ -3100,9 +3247,12 @@ function _wmoDescription(code) {
         71:'Light Snow', 73:'Snow', 75:'Heavy Snow', 77:'Snow Grains',
         80:'Light Showers', 81:'Showers', 82:'Heavy Showers',
         85:'Light Snow Showers', 86:'Snow Showers',
-        95:'Thunderstorm', 96:'Thunderstorm w/ Hail', 99:'Thunderstorm',
+        95:'Thunderstorm', 96:'Thunderstorm with hail', 99:'Thunderstorm',
     };
-    return map[c] || 'Cloudy';
+    // UX-0-12 (batch 35, 23 Dec 2026): sentence case for weather words. Before: "Partly Cloudy", "Thunderstorm w/ Hail".
+    // Now: "Partly cloudy", "Thunderstorm with hail".
+    const t = map[c] || 'Cloudy';
+    return t.charAt(0) + t.slice(1).toLowerCase();
 }
 
 // Legacy OWM icon mapper — preserved for future reference but no longer called.
@@ -3218,7 +3368,7 @@ async function refreshAllWeatherBadges() {
         if (!el) continue;
         const w = await fetchWeatherForCoords(parseFloat(latStr), parseFloat(lngStr), { place: false });
         if (w) {
-            el.innerHTML = `<i class="fa-solid ${w.iconClass} text-[10px]"></i><span>${w.temp}°</span>`;
+            el.innerHTML = `<i class="fa-solid ${w.iconClass} text-[10px]"></i><span>${s2gTempVal(w.temp)}°</span>`;
         }
     }
 }
@@ -3287,7 +3437,7 @@ function s2gAgo(ts) {
     if (h < 48) return `${h} h ago`;
     const days = Math.round(h / 24);
     if (days <= 7) return `${days} days ago`;
-    try { return 'on ' + new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch (_) { return `${days} days ago`; }
+    try { return 'on ' + new Date(ts).toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' }); } catch (_) { return `${days} days ago`; }
 }
 /**
  * The shared as-of line. opts: { offline, failed, kind: 'updated' | 'rate', date: 'YYYY-MM-DD' (rate day) }
@@ -3300,7 +3450,7 @@ function s2gAsOf(ts, opts) {
     opts = opts || {};
     if (opts.kind === 'rate') {
         let when = '';
-        try { const d = opts.date ? new Date(opts.date + 'T12:00:00') : (ts ? new Date(ts) : null); when = d && !isNaN(d) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''; } catch (_) {}
+        try { const d = opts.date ? new Date(opts.date + 'T12:00:00') : (ts ? new Date(ts) : null); when = d && !isNaN(d) ? d.toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' }) : ''; } catch (_) {}
         return opts.offline ? `Offline rate from ${when || 'an earlier day'}` : (when ? `Rate of ${when}` : 'Daily rate');
     }
     const ago = s2gAgo(ts);
@@ -3662,7 +3812,7 @@ async function _fetchWeatherDrawerData(lat, lon) {
             aqi:           aqiValue,
             uvi:           cur.uv_index ?? 0,
             hourly,
-            tz:            tzInfo ? { tz: tzInfo.tz, abbr: tzInfo.abbr } : null,   // UX-D-12 (batch 19)
+            tz:            tzInfo ? { tz: tzInfo.tz, abbr: tzInfo.abbr, offset: tzInfo.offset } : null,   // UX-D-12 (batch 19); offset: batch 34 (moon per hour)
             lat:           parseFloat(lat), lon: parseFloat(lon),                   // UX-D-37 (batch 32): for moonrise/moonset
         };
 
@@ -3707,10 +3857,10 @@ function _renderWeatherDrawer(data) {
             `<span>${_wdCapitalize(data.description || '')}</span>`;
     }
     if (tempHero && data.temp !== undefined) {
-        tempHero.textContent = data.temp == null ? '—°' : `${Math.round(data.temp)}°`;
+        tempHero.textContent = data.temp == null ? '—°' : `${s2gTempVal(data.temp)}°`;   // UX-0-20 (batch 37): °C or °F by Settings › Temperature
     }
     if (feelsLine && feelsVal && data.feelsLike !== undefined) {
-        feelsVal.textContent = data.feelsLike == null ? '—°' : `${Math.round(data.feelsLike)}°`;
+        feelsVal.textContent = data.feelsLike == null ? '—°' : `${s2gTempVal(data.feelsLike)}°`;
         feelsLine.classList.remove('hidden');
     }
 
@@ -3800,10 +3950,10 @@ function _renderWeatherDrawer(data) {
                 const pTxt = p == null ? '—' : `${Math.round(p)}%`;
                 const pLbl = p == null ? 'rain chance unknown' : `${Math.round(p)}% chance of ${_wdIsSnow(slot.code) ? 'snow' : 'rain'}`;
                 return (
-                    `<div class="v6-hr${wet ? ' is-wet' : ''}" role="listitem" aria-label="${timePart}, ${slot.temp}°, ${pLbl}">` +
+                    `<div class="v6-hr${wet ? ' is-wet' : ''}" role="listitem" aria-label="${timePart}, ${s2gTempVal(slot.temp)}°, ${pLbl}">` +
                         `<span class="v6-hr-time" aria-hidden="true">${timePart}</span>` +
                         `<i class="fa-solid ${ic} text-[14px]" aria-hidden="true"></i>` +
-                        `<span class="v6-hr-temp" aria-hidden="true">${slot.temp}°</span>` +
+                        `<span class="v6-hr-temp" aria-hidden="true">${s2gTempVal(slot.temp)}°</span>` +
                         `<span class="v6-hr-rain" aria-hidden="true">${wet ? '<i class="fa-solid fa-droplet"></i>' : ''}${pTxt}</span>` +
                     `</div>`
                 );
@@ -3821,7 +3971,7 @@ function _renderWeatherDrawer(data) {
 function _wdHourLabel(t) {
     const h = parseInt(String(t || '').slice(11, 13), 10);
     if (!isFinite(h)) return '—';
-    return `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+    return s2gFmt.hour(h);   // UX-0-20 (batch 37): "2 PM" / "14:00" by the phone's clock (was always 12 h)
 }
 function _wdIsSnow(code) { return (code >= 71 && code <= 77) || code === 85 || code === 86; }
 /**
@@ -3893,6 +4043,8 @@ function _sgMoonPhase(date) {
     else if (phase < 0.76)               { phaseName = 'Third Quarter';    phaseEmoji = '🌗'; }
     else                                 { phaseName = 'Waning Crescent';  phaseEmoji = '🌘'; }
 
+    // UX-0-12 (batch 35, 23 Dec 2026): sentence case ("Waxing Gibbous" → "Waxing gibbous")
+    phaseName = phaseName.charAt(0) + phaseName.slice(1).toLowerCase();
     return { illumination, phase, phaseName, phaseEmoji };
 }
 
@@ -3969,6 +4121,35 @@ function s2gMoonTimes(from, lat, lon) {
     }
     return { rise, set, alwaysUp: allUp && !rise && !set, alwaysDown: !anyUp };
 }
+// Decision C (batch 34, 23 Dec 2026; relates to UX-D-37, UX-D-30): the moon counts only while it is in the sky.
+// Before: every hour lost moonIllum × 28 (moon "down") or × 72 ("up") on a 12 % weight, and rise/set were never
+// known, so a full moon cost ~3 points all night (a clear full-moon night read "Excellent") and a moon that set at
+// 1 AM changed nothing. Now: per hour, the Moon's altitude for the place (s2gMoonAltRel) decides; an hour with
+// the moon up loses illumination × SG_MOON_MAX of its score, an hour with it down loses nothing. One helper is
+// used by Tonight's sky (gauge, sentence, best window, hourly strip), the planner nights / saved places and the
+// map overlay. Cloud caps (batch 23) still apply on top.
+const SG_MOON_MAX = 0.5;   // full moon up: a clear ~100 hour reads 50 ("Fair"), below the 55 best-window line
+/** Moon glare for one instant: { up, alt (deg), glare 0–1 } or null when the place is unknown. */
+function s2gMoonGlare(date, lat, lon, illum) {
+    if (!date || !isFinite(date.getTime()) || !isFinite(lat) || !isFinite(lon) || lat == null || lon == null) return null;
+    const alt = s2gMoonAltRel(date, +lat, +lon) * 180 / Math.PI;
+    const up = alt > 0;
+    return { up, alt, glare: up ? Math.max(0, Math.min(1, Number(illum) || 0)) : 0 };
+}
+/** Real instant of a place-clock hour "2026-12-23T22:00". ctx: { utc } | { offset (s) } | { tz } — else phone clock. */
+function _sgSlotDate(iso, ctx) {
+    if (!iso) return null;
+    const base = Date.parse(String(iso).slice(0, 16) + ':00Z');
+    if (!isFinite(base)) return null;
+    if (ctx && ctx.utc) return new Date(base);
+    if (ctx && isFinite(ctx.offset) && ctx.offset != null) return new Date(base - ctx.offset * 1000);
+    if (ctx && ctx.tz && typeof _s2gTzOffsetMin === 'function') {
+        let off = _s2gTzOffsetMin(ctx.tz, new Date(base));
+        if (off != null) { off = _s2gTzOffsetMin(ctx.tz, new Date(base - off * 60000)) ?? off; return new Date(base - off * 60000); }
+    }
+    return new Date(iso);
+}
+
 // UX-D-09 follow-up (batch 23, 22 Dec 2026): one cloud ceiling for every sky score (Tonight's sky hours and
 // average, planner nights, saved places, map overlay points in map.js). cloudPct = effective cloud cover 0–100.
 function _sgCloudCap(cloudPct) {
@@ -3983,7 +4164,7 @@ function _sgNightScore(scored) {
     return Math.min(avg, _sgCloudCap(cloud));
 }
 
-function _sgHourScore(slot, moonIllum, moonriseUnix, moonsetUnix, stHour) {
+function _sgHourScore(slot, moonIllum, moonriseUnix, moonsetUnix, stHour, moonCtx) {
 
     // ══════════════════════════════════════════════════════════════
     //  TRANSPARENCY — how clear / dry the sky is
@@ -4114,13 +4295,28 @@ function _sgHourScore(slot, moonIllum, moonriseUnix, moonsetUnix, stHour) {
             moonAbove = slotUnix >= moonriseUnix || slotUnix <= moonsetUnix;
         }
     }
-    const moonPenalty = moonAbove ? moonIllum * 72 : moonIllum * 28;
-    const moonScore   = Math.max(0, 100 - moonPenalty);
+    // Decision C (batch 34): with a place (moonCtx {lat, lon, tz|offset|utc}) the moon's real altitude at the
+    // middle of the hour decides. Without one, the old formula is kept unchanged.
+    let moonGlare = null, moonAlt = null;
+    if (moonCtx && slot.time) {
+        const at = _sgSlotDate(slot.time, moonCtx);
+        const g = at ? s2gMoonGlare(new Date(at.getTime() + 30 * 60000), moonCtx.lat, moonCtx.lon, moonIllum) : null;
+        if (g) { moonAbove = g.up; moonGlare = g.glare; moonAlt = Math.round(g.alt); }
+    }
+    let moonScore, rawScore;
+    if (moonGlare != null) {
+        moonScore = Math.round(100 - moonGlare * 100);
+        rawScore  = Math.round((combined * 0.88 + 12) * (1 - SG_MOON_MAX * moonGlare));   // moon down: same as a new moon
+    } else {
+        const moonPenalty = moonAbove ? moonIllum * 72 : moonIllum * 28;
+        moonScore = Math.max(0, 100 - moonPenalty);
+        rawScore  = Math.round(combined * 0.88 + moonScore * 0.12);
+    }
 
     // UX-D-09 follow-up (batch 23, 22 Dec 2026): clouds are a ceiling, not a weight. Before: cloud was ~27% of
     // the score, so a fully overcast hour could still score ~50 ("Fair") while the sentence said "Stars hidden".
     // Now: effective cloud ≥ 95% → at most 10 ("Hidden"), ≥ 80% → 20, ≥ 60% → 40; below 60% unchanged.
-    const score = Math.min(_sgCloudCap(effectiveCloud), Math.round(combined * 0.88 + moonScore * 0.12));
+    const score = Math.min(_sgCloudCap(effectiveCloud), rawScore);
 
     return {
         score:             Math.max(0, Math.min(100, score)),
@@ -4128,6 +4324,8 @@ function _sgHourScore(slot, moonIllum, moonriseUnix, moonsetUnix, stHour) {
         transparencyScore: Math.max(0, Math.min(100, Math.round(transparencyScore))),
         seeingScore:       Math.max(0, Math.min(100, Math.round(seeingScore))),
         moonAbove,
+        moonGlare,                 // Decision C (batch 34): 0–1 while the moon is up, 0 when down, null if unknown
+        moonAlt,
         cloudScore:    Math.round(cloudScore),
         humScore:      Math.round(humScore),
         precipScore:   Math.round(precipScore),
@@ -4232,11 +4430,14 @@ function _sgFormatHour(unixSec) {
 // treated as one run. Now: runs must be hour-contiguous, the end is the end of the last hour, a single hour
 // reads "Best around 3 AM", and the caller passes tonight's hours only (_sgTonightHours).
 function _sgIsoHour(iso) { const h = parseInt(String(iso || '').slice(11, 13), 10); return isNaN(h) ? null : h; }
-function _sgHourLbl(h24) { return `${h24 % 12 || 12} ${h24 < 12 ? 'AM' : 'PM'}`; }
+function _sgHourLbl(h24) { return s2gFmt.hour(h24); }   // UX-0-20 (batch 37): follows 12/24 h
 /** "9 – 11 PM", "11 PM – 2 AM" (end hour is exclusive, so a 9 PM and a 10 PM slot read "9 – 11 PM"). */
 function _sgHourRange(a, b) {
-    const ap = h => h < 12 ? 'AM' : 'PM';
-    return ap(a) === ap(b) && a < b ? `${a % 12 || 12} – ${b % 12 || 12} ${ap(b)}` : `${_sgHourLbl(a)} – ${_sgHourLbl(b)}`;
+    // UX-0-20 (batch 37): 12 h keeps the short "9 – 11 PM"; 24 h reads "21:00 – 23:00"
+    if (!s2gFmt.is12()) return s2gFmt.hourRange(a, b);
+    const ap = h => h % 24 < 12 ? 'am' : 'pm';
+    if (ap(a) === ap(b) && a < b) return `${a % 12 || 12} – ${_sgHourLbl(b % 24)}`;
+    return `${_sgHourLbl(a)} – ${_sgHourLbl(b % 24)}`;
 }
 /** First unbroken run of night hours in the 24 h list = tonight (or the rest of it after midnight). */
 function _sgTonightHours(hourly) {
@@ -4291,11 +4492,15 @@ function _sgSkyVerdict(o) {
     const score = o.score || 0;
     const avg = k => sc.length ? Math.round(sc.reduce((a, h) => a + (h[k] ?? 100), 0) / sc.length) : 100;
     const illum = Math.round((o.moonIllum || 0) * 100);
+    // Decision C (batch 34): when per-hour moon data is known, the moon's weight is its glare over tonight's hours
+    // (0 when it is down all night), not its phase alone.
+    const knownMoon = sc.length && sc.every(h => h.moonGlare != null);
+    const moonV = knownMoon ? Math.round(100 - 100 * sc.reduce((a, h) => a + h.moonGlare, 0) / sc.length) : 100 - illum;
     const cands = [
         { v: avg('precipScore'),   t: 'rain is likely' },
         { v: avg('cloudScore'),    t: `about ${100 - avg('cloudScore')}% cloud cover` },
         { v: avg('humScore'),      t: 'damp, hazy air' },
-        { v: 100 - illum,          t: `a bright moon (${illum}% lit)` },
+        { v: moonV,                t: `a bright moon (${illum}% lit)`, moon: true },
         { v: avg('surfWindScore'), t: 'strong wind' },
         { v: avg('seeingScore'),   t: 'unsteady air (twinkly stars)' },
     ];
@@ -4317,6 +4522,33 @@ function _sgSkyVerdict(o) {
         return `${band} night for stars: ${cloudPct >= 70 ? 'mostly cloudy' : 'a lot of cloud'} (about ${cloudPct}% cloud).${gap}`;
     }
     if (avg('precipScore') < 30) return `${band} night for stars: rain is likely most of the night.`;
+    // Decision C (batch 34, 23 Dec 2026): name the moon when it is the main limit, with when it sets / rises.
+    // "Bright moon until 1:10 AM — best after it sets (1 – 5 AM)." / "Moon rises at 1:10 AM — best before then (…)."
+    if (worst.moon && reason && knownMoon) {
+        const up = sc.map(h => h.moonGlare > 0);
+        const first = up.indexOf(false), lastDown = up.lastIndexOf(false);
+        const hr = i => _sgIsoHour(sc[i].time);
+        const endH = (hr(sc.length - 1) + 1) % 24;
+        const at = (idx, dir) => {   // exact moonset / moonrise (s2gMoonTimes) in the place's clock
+            try {
+                const ctx = o.moonCtx; if (!ctx) return _sgHourLbl(hr(idx));
+                const from = _sgSlotDate(sc[Math.max(0, idx - 1)].time, ctx);
+                const mt = s2gMoonTimes(from, ctx.lat, ctx.lon), d = dir === 'set' ? mt.set : mt.rise;
+                return d ? _s2gFmtHourIn(d, ctx.tz) : _sgHourLbl(hr(idx));
+            } catch (_) { return _sgHourLbl(hr(idx)); }
+        };
+        const lead = `${band} night for stars.`;
+        if (up[0] && first > 0 && up.slice(first).every(x => !x)) {
+            // the best window already starts while the moon is up (a thin moon): keep the window, add the set time
+            if (o.info && !o.info.none && o.info.startIdx < first) return `${lead} ${_sgWindowPhrase(o.info)}; moon sets at ${at(first, 'set')}, darkest after.`;
+            return `${lead} Bright moon until ${at(first, 'set')} — best after it sets (${_sgHourRange(hr(first), endH)}).`;
+        }
+        if (!up[0] && up[sc.length - 1] && up.slice(0, up.indexOf(true)).every(x => !x) && up.slice(up.indexOf(true)).every(x => x)) {
+            const ri = up.indexOf(true);
+            return `${lead} Moon rises at ${at(ri, 'rise')} — best before then (${_sgHourRange(hr(0), hr(ri))}).`;
+        }
+        if (up.every(x => x)) return `${lead} A bright moon (${illum}% lit) is up all night; best for the moon and planets.`;
+    }
     const win = _sgWindowPhrase(o.info);
     if (score >= 40) {
         return `${band} night for stars. ${win}${reason ? `; held back by ${reason}` : ', clear and calm'}.`;
@@ -4567,6 +4799,13 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     // UX-D-23 (batch 20): tonight only. Before: every night hour of the next 24 h, so tomorrow evening's
     // hours were averaged into "tonight" and joined into the best window.
     const nightHours = _sgTonightHours(data.hourly);
+    // Decision C (batch 34): where the moon is, per hour, for this place (its clock = data.tz)
+    const _mPt = (typeof getPlaceTarget === 'function') ? getPlaceTarget() : null;
+    const sgMoonCtx = (() => {
+        const la = data.lat != null ? data.lat : (_mPt ? _mPt.lat : userLat), lo = data.lon != null ? data.lon : (_mPt ? _mPt.lon : userLon);
+        if (!isFinite(la) || !isFinite(lo) || (!la && !lo)) return null;
+        return { lat: +la, lon: +lo, tz: data.tz && data.tz.tz, offset: data.tz && data.tz.offset != null ? data.tz.offset : undefined };
+    })();
     // Fallback: if no night hours (e.g. Arctic summer), use all hours for the score (the text says "No dark hours")
     const targetHours = nightHours.length > 0 ? nightHours : data.hourly || [];
 
@@ -4575,7 +4814,7 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
         const stHour = stData ? _sg7TimerHourFor(slot.time, stData) : null;
         return {
             ...slot,
-            ..._sgHourScore(slot, moon.illumination, moonriseUnix, moonsetUnix, stHour),
+            ..._sgHourScore(slot, moon.illumination, moonriseUnix, moonsetUnix, stHour, sgMoonCtx),
         };
     });
 
@@ -4594,7 +4833,10 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
 
     // ── Best viewing window ───────────────────────────────────────────────────
     const bestInfo   = nightHours.length ? _sgBestWindowInfo(scored) : { none: 'dark' };
-    const bestWindow = bestInfo.none ? _sgWindowPhrase(bestInfo) : _sgBestWindow(scored);
+    let bestWindow = bestInfo.none ? _sgWindowPhrase(bestInfo) : _sgBestWindow(scored);
+    // Decision C (batch 34): a clear night held below the window line only by the moon says so (not "No clear spell")
+    if (bestInfo.none === 'clear' && scored.length && scored.every(h => h.moonGlare > 0) &&
+        scored.reduce((a, h) => a + (h.cloudScore ?? 0), 0) / scored.length >= 60) bestWindow = 'Moon up all night';
 
     // ── Conditions: UX-D-30 (batch 20) the first hour of the best window, so the numbers describe the hour
     // the sentence recommends (before: always the first night hour, often a different hour) ──────
@@ -4646,7 +4888,7 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     // (150 ms fade, none under reduced motion); the gauge animation is not replayed.
     const verdictEl = document.getElementById('sgVerdict');
     if (verdictEl) {
-        const v = _sgSkyVerdict({ score: overallScore, scored, info: bestInfo, moonIllum: moon.illumination, noDark: bestInfo.none === 'dark' });
+        const v = _sgSkyVerdict({ score: overallScore, scored, info: bestInfo, moonIllum: moon.illumination, noDark: bestInfo.none === 'dark', moonCtx: sgMoonCtx });
         if (verdictEl.textContent !== v) {
             if (verdictEl.textContent) {
                 verdictEl.setAttribute('aria-live', 'polite');
@@ -4771,7 +5013,7 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     const wnd      = curSlot.windSpeed != null ? Math.round(curSlot.windSpeed) : (data.windSpeed != null ? Math.round(data.windSpeed) : null);
     const windValEl  = document.getElementById('sgWindVal');
     const windLblEl  = document.getElementById('sgWindLabel');
-    if (windValEl) windValEl.textContent  = wnd != null ? `${wnd} km/h` : '—';
+    if (windValEl) windValEl.textContent  = wnd != null ? s2gFmtWind(wnd) : '—';   // UX-0-20 (batch 37): mph when Distance units = miles
     if (windLblEl) {
         windLblEl.textContent = wnd == null ? '—'
             : wnd < 5  ? 'Calm — excellent'
@@ -4787,7 +5029,7 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
     const spread   = (curTemp != null && dp != null) ? Math.round(curTemp - dp) : null;
     const dewValEl  = document.getElementById('sgDewVal');
     const dewLblEl  = document.getElementById('sgDewLabel');
-    if (dewValEl)  dewValEl.textContent  = dp != null ? `${dp}°` : '—';
+    if (dewValEl)  dewValEl.textContent  = dp != null ? `${s2gTempVal(dp)}°` : '—';
     if (dewLblEl) {
         dewLblEl.textContent = spread == null ? '—'
             : spread < 1  ? 'Fog forming — stay in'
@@ -4802,9 +5044,7 @@ function _renderStargazingPanel(data, silentRefresh = false, stData = null) {
         if (scored.length > 0) {
             strip.innerHTML = scored.map(slot => {
                 const h24   = parseInt((slot.time || '').slice(11, 13), 10);
-                const ampm  = h24 < 12 ? 'AM' : 'PM';
-                const h12   = h24 % 12 || 12;
-                const timeLbl = `${h12}${ampm}`;
+                const timeLbl = isNaN(h24) ? '—' : s2gFmt.hour(h24);   // UX-0-20 (batch 37): was a hand-built "3PM"
                 const q = _sgSeeingLabel(slot.score);
                 const starOpacity = slot.score >= 60 ? '1' : slot.score >= 40 ? '0.55' : '0.25';
                 return (
@@ -5107,12 +5347,12 @@ function _sgpNightOf(hourly, daily, i) {
 /** UX-D-18 (batch 31, 23 Dec 2026): one short date format for the planner, trigger and calendar: "Wed 28 Dec". */
 function _sgpDayShort(dateOrStr) {
     const d = typeof dateOrStr === 'string' ? new Date(dateOrStr + 'T12:00') : dateOrStr;
-    return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+    return s2gFmt.day(d).replace(',', '');   // UX-0-20 (batch 37): phone's date order (was forced en-GB)
 }
 /** "Night of Wed 28 Dec" (long: "Night of Wednesday 28 Dec"). */
 function _sgpNightName(dateStr, long) {
     const d = new Date(dateStr + 'T12:00');
-    return 'Night of ' + d.toLocaleDateString('en-GB', { weekday: long ? 'long' : 'short', day: 'numeric', month: 'short' }).replace(',', '');
+    return 'Night of ' + s2gFmt.day(d, long).replace(',', '');   // UX-0-20 (batch 37)
 }
 /** Today's date on the place's clock (D-P11); falls back to the phone's date. */
 function _sgpPlaceToday(tz) {
@@ -5124,10 +5364,11 @@ function _sgpPlaceToday(tz) {
  * Compute average seeing score for a set of night hours on a given date.
  * Returns an object { score, transparencyScore, seeingScore }.
  */
-function _sgpDayScore(nightHours, moonIllumination) {
+function _sgpDayScore(nightHours, moonIllumination, moonCtx) {
     if (!nightHours || nightHours.length === 0)
         return { score: 0, transparencyScore: 0, seeingScore: 0 };
-    const scored = nightHours.map(h => _sgHourScore(h, moonIllumination, null, null, null));
+    // Decision C (batch 34): moonCtx { lat, lon, tz } — the moon counts only for the hours it is up
+    const scored = nightHours.map(h => _sgHourScore(h, moonIllumination, null, null, null, moonCtx));
     const avg = key => Math.round(scored.reduce((a, s) => a + (s[key] ?? 0), 0) / scored.length);
     return {
         score:             _sgNightScore(scored),   // UX-D-09 follow-up (batch 23): capped by the night's cloud
@@ -5421,14 +5662,14 @@ function _sgpRenderResults(result, targetDateStr = null) {
         const night      = _sgpNightOf(hourly, daily, i);              // UX-D-31 (batch 20): sunset → next sunrise
         const nightHours = night.hours;
         const moon       = _sgMoonPhase(new Date(day.date + 'T23:00'));
-        const dayResult  = _sgpDayScore(nightHours, moon.illumination);
+        const dayResult  = _sgpDayScore(nightHours, moon.illumination, { lat, lon, tz: weatherData.tz && weatherData.tz.tz });   // batch 34
         const score      = dayResult.score;
         const conf       = _sgpConfidence(i);
         const qual       = _sgSeeingLabel(score);
         const _dd        = new Date(day.date + 'T12:00');
-        const dayLabel   = `${_dd.toLocaleDateString('en-US', { weekday: 'short' })} ${_dd.getDate()}`;   // "Mon 21" (Chrome printed "21 Mon")
+        const dayLabel   = s2gFmt.date(_dd, { weekday: 'short', day: 'numeric' }).replace(',', '');   // UX-0-20 (batch 37): was forced en-US   // "Mon 21" (Chrome printed "21 Mon")
         const nextD      = new Date(day.date + 'T12:00'); nextD.setDate(nextD.getDate() + 1);
-        const toLabel    = 'to ' + nextD.toLocaleDateString('en-US', { weekday: 'short' });
+        const toLabel    = 'to ' + s2gFmt.weekday(nextD);
         // UX-D-09 follow-up (batch 23, 22 Dec 2026): border from the one ramp (was violet/green/amber by its own cut-offs)
         const _fr = typeof _sgScoreToRgb === 'function' ? _sgScoreToRgb(score) : { r: 139, g: 92, b: 246 };
         const border     = isTarget ? 'rgba(139,92,246,0.70)' : `rgba(${_fr.r},${_fr.g},${_fr.b},0.45)`;
@@ -5692,10 +5933,10 @@ function _sgpRenderResults(result, targetDateStr = null) {
                     repSlot.humidity != null ? `${Math.round(repSlot.humidity)}%` : '—',
                     repSlot.humidity == null ? '—' : repSlot.humidity < 50 ? 'Dry — great for optics' : repSlot.humidity < 75 ? 'Moderate' : 'High — dew risk')}
                 ${_sgpCondCard('fa-wind', 'Wind',
-                    repSlot.windSpeed != null ? `${Math.round(repSlot.windSpeed)} km/h` : '—',
+                    repSlot.windSpeed != null ? s2gFmtWind(repSlot.windSpeed) : '—',
                     repSlot.windSpeed == null ? '—' : repSlot.windSpeed < 10 ? 'Calm' : repSlot.windSpeed < 25 ? 'Light breeze' : 'Windy')}
                 ${_sgpCondCard('fa-temperature-half', 'Night low',
-                    repSlot.low != null ? `${Math.round(repSlot.low)}°C` : '—',
+                    repSlot.low != null ? s2gFmtTemp(repSlot.low) : '—',
                     repSlot.low == null ? '—' : repSlot.low < 5 ? 'Cold — dress warm' : repSlot.low < 15 ? 'Cool' : 'Mild')}
             </div>
         </div>
@@ -5715,7 +5956,7 @@ function _sgpRenderResults(result, targetDateStr = null) {
             <div class="text-[9px] font-black uppercase tracking-widest text-slate-500 mb-2.5">What to wear</div>
             <div class="rounded-xl px-3.5 py-3 space-y-2"
                  style="background:rgba(13,10,26,0.6);border:1px solid rgba(51,65,85,0.35);">
-                <div class="text-[8px] text-slate-600 mb-1">Based on forecast low: ${weekLow != null ? Math.round(weekLow) + '°C' : '—'}</div>
+                <div class="text-[8px] text-slate-600 mb-1">Based on forecast low: ${weekLow != null ? s2gFmtTemp(weekLow) : '—'}</div>
                 ${clothesHtml}
             </div>
         </div>` : ''}
@@ -5803,9 +6044,9 @@ function _sgpOpenCalendar() {
         }
         grid.innerHTML = `<div class="v6-cal-head">
               <button class="v6-x" data-cal-nav="-1" aria-label="Previous month" ${mi === 0 ? 'disabled' : ''}><i class="fa-solid fa-chevron-left"></i></button>
-              <b>${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b>
+              <b>${s2gFmt.monthYear(first)}</b>
               <button class="v6-x" data-cal-nav="1" aria-label="Next month" ${mi === months.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-chevron-right"></i></button></div>
-            <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + i).toLocaleDateString('en-GB', { weekday: 'narrow' })}</span>`).join('')}</div>
+            <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${s2gFmt.weekday(new Date(2023, 0, 1 + i), 'narrow')}</span>`).join('')}</div>
             <div class="v6-cal-grid">${cells}</div>
             <div class="v6-cal-key" aria-hidden="true"><span><i class="k-dot"></i>Less reliable</span><span><i class="k-dash"></i>No forecast yet</span><span><i class="k-past">9</i>Past</span></div>
             <div class="v6-cal-foot"><span>${_sgpTargetDate && _sgpTargetDate !== todayStr ? 'Selected: ' + _sgpNightName(selected) : 'Showing the next 7 nights'}</span></div>`;
@@ -6138,7 +6379,7 @@ function _sgpRenderSaved() {
             const dots = _d.slice(0, 7).map((day, di) => {
                 const nightHrs = _sgpNightOf(_h, _d, di).hours;
                 const moon  = _sgMoonPhase(new Date(day.date + 'T23:00'));
-                const score = _sgpDayScore(nightHrs, moon.illumination).score;
+                const score = _sgpDayScore(nightHrs, moon.illumination, { lat: loc.lat, lon: loc.lon, tz: loc.weatherData?.tz?.tz }).score;   // batch 34
                 const c     = _sgSeeingLabel(score).fill;   // UX-D-09 follow-up (batch 23): ramp colour (was violet/green/amber/grey)
                 return `<span title="${score}" style="width:6px;height:6px;border-radius:50%;background:${c};display:inline-block;flex-shrink:0;"></span>`;
             }).join('');
@@ -6146,7 +6387,7 @@ function _sgpRenderSaved() {
             const allScores = _d.map((day, di) => {
                 const nightHrs = _sgpNightOf(_h, _d, di).hours;
                 const moon = _sgMoonPhase(new Date(day.date + 'T23:00'));
-                return _sgpDayScore(nightHrs, moon.illumination).score;
+                return _sgpDayScore(nightHrs, moon.illumination, { lat: loc.lat, lon: loc.lon, tz: loc.weatherData?.tz?.tz }).score;   // batch 34
             });
             const best    = allScores.length > 0 ? Math.max(...allScores) : 0;
             const bestQ   = _sgSeeingLabel(best);
@@ -7055,7 +7296,7 @@ function _cdRateWhen(hit) {
     if (!hit) return '';
     try {
         const d = hit.date ? new Date(hit.date + 'T12:00:00') : new Date(hit.fetchedAt);
-        return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+        return d.toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' });
     } catch (_) { return hit.date || ''; }
 }
 function _cdRenderRateSource(fromCur, toCur) {
@@ -7499,15 +7740,9 @@ function _calcBlueHour(sunsetUnix) {
     };
 }
 
-// Format a UNIX timestamp (seconds) to 12-hour h:MMam/pm using the device's local time zone.
+// Format a UNIX timestamp (seconds) as a clock time in the device's zone and 12/24 h setting.
 function _wdFormatTime(unixSec) {
-    const d    = new Date(unixSec * 1000);
-    const h24  = d.getHours();
-    const min  = d.getMinutes();
-    const ampm = h24 < 12 ? 'AM' : 'PM';
-    const h12  = h24 % 12 || 12;
-    const mm   = String(min).padStart(2, '0');
-    return `${h12}:${mm}${ampm}`;
+    return s2gFmt.time(new Date(unixSec * 1000));   // UX-0-20 (batch 37): "9:30 PM" / "21:30" by the phone (was always "9:30PM")
 }
 
 // ── UX-D-12 (batch 19, 21 Dec 2026): times in the place's local time ─────────────
@@ -7546,12 +7781,9 @@ function _s2gTzAbbr(tz, abbr) {
 }
 /** "7 PM" / "7:30 PM" for a Date in the given zone (same 12-hour style as the weather sheet). */
 function _s2gFmtHourIn(date, tz) {
-    try {
-        const p = {};
-        new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hour: 'numeric', minute: '2-digit', hour12: true })
-            .formatToParts(date).forEach(x => { p[x.type] = x.value; });
-        return `${p.hour}${p.minute && p.minute !== '00' ? ':' + p.minute : ''} ${String(p.dayPeriod || '').toUpperCase()}`.trim();
-    } catch (_) { return _wdFormatTime(Math.round(date.getTime() / 1000)); }
+    // UX-0-20 (batch 37, 23 Dec 2026): follows the phone's 12/24 h ("7 PM" / "19:00"). Before: forced en-US 12 h.
+    try { return s2gFmt.time(date, { tz: tz || undefined, compact: true }); }
+    catch (_) { return _wdFormatTime(Math.round(date.getTime() / 1000)); }
 }
 /** One-line note for sheets whose clock values are the place's wall clock. '' when zones match. */
 function _s2gTzNote(tzInfo, placeName) {
@@ -9244,6 +9476,13 @@ function _s2gSwitchProfileNow(user, restore) {
     };
     let waiting = 0;
     try { waiting = _s2gUnsyncedTripChanges().mine || 0; } catch (_) {}
+    // Decision A (batch 34, 23 Dec 2026): per-profile filters. Save the outgoing profile's filters under
+    // s2g_filters_<user> (and keep them in prev so Undo puts back exactly these).
+    const _fSlug = u => String(u || '').trim().toLowerCase().replace(/\s+/g, '_');
+    try { if (prev.user && typeof window.v6FilterStateGet === 'function') {
+        prev.filters = window.v6FilterStateGet();
+        localStorage.setItem('s2g_filters_' + _fSlug(prev.user), JSON.stringify(prev.filters));
+    } } catch (_) {}
 
     localStorage.setItem('compass_user', user);
     currentUser = user;
@@ -9255,6 +9494,13 @@ function _s2gSwitchProfileNow(user, restore) {
         if (typeof activeItineraryId !== 'undefined') activeItineraryId = restore ? restore.itinId : null;
         if (typeof activeItineraryDayTracker !== 'undefined') activeItineraryDayTracker = restore ? restore.day : 0;
     }
+    // Decision A (batch 34): load the incoming profile's filters (Undo: the exact state saved a moment ago;
+    // first visit: defaults — all cities, no categories, Starred off, done hidden, no searches on, AI mode).
+    try { if (typeof window.v6FilterStateApply === 'function') {
+        let st = restore && restore.filters ? restore.filters : null;
+        if (!st) { try { st = JSON.parse(localStorage.getItem('s2g_filters_' + _fSlug(user)) || 'null'); } catch (_) { st = null; } }
+        window.v6FilterStateApply(st);
+    } } catch (_) {}
     // The open trip belongs to the previous profile: go back to the trips list (Undo reopens it on the same day).
     if (prev.inTrip && typeof closeItineraryDetailView === 'function') closeItineraryDetailView();
     else if (typeof renderItineraryMasterDashboardWorkspace === 'function') renderItineraryMasterDashboardWorkspace();
@@ -10817,7 +11063,7 @@ function tasksOpenTray(rowid) {
                 fetchWeatherForCoords(parseFloat(wLat), parseFloat(wLng)).then(w => {
                     const badge = document.getElementById('tspWeatherBadge');
                     if (w && badge) {
-                        badge.innerHTML = `<i class="fa-solid ${w.iconClass} text-[10px]"></i><span>${w.temp}°</span>`;
+                        badge.innerHTML = `<i class="fa-solid ${w.iconClass} text-[10px]"></i><span>${s2gTempVal(w.temp)}°</span>`;
                     }
                 });
             }
@@ -11227,7 +11473,7 @@ function sgPaintOverlayStatus(g) {
     const sh  = document.getElementById('sgOverlayStatusSheet');
     const ws  = document.getElementById('sgHeatmapStatus'), wsT = document.getElementById('sgHeatmapStatusText');
     let text = '', action = '', alert = false, sheetText = '';
-    const time = g.at ? g.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    const time = g.at ? g.at.toLocaleTimeString(s2gUiLocale(), s2gTimeOpts()) : '';
     if (g.phase === 'loading') {
         text = `Loading sky data · ${Math.min(g.done, g.total)} of ${g.total}`;
     } else if (g.phase === 'partial') {

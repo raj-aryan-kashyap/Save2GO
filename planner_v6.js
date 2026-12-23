@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // ================================================================
 //  planner_v6.js  —  Save2Go V6 · itinerary planner (build + recalculate)
 //
@@ -914,7 +916,7 @@
         if (!plan.timeline.length) { if (has('v6Alert')) v6Alert('Day trip doesn\'t fit', `The places around ${trip.label} can't be reached and visited within your daily time window.`, 'warn'); return; }
         const back = travel(plan.res.route[plan.res.route.length - 1].e, base);
         const ok = has('v6Confirm') ? await v6Confirm({ title: `Add a day trip to ${trip.label}?`,
-            body: `${plan.timeline.length} stop${plan.timeline.length !== 1 ? 's' : ''} on ${new Date(date + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${trip.km} km from your base · back around ${hhmm(plan.timeline[plan.timeline.length - 1].sch_end + back.min)}`,
+            body: `${plan.timeline.length} stop${plan.timeline.length !== 1 ? 's' : ''} on ${new Date(date + 'T12:00:00').toLocaleDateString(s2gUiLocale(), { weekday: 'short', day: 'numeric', month: 'short' })} · ${trip.km} km from your base · back around ${hhmm(plan.timeline[plan.timeline.length - 1].sch_end + back.min)}`,
             action: 'Add day' }) : true;
         if (!ok) return;
         itin.days.push({ date, timeline: plan.timeline, isDayTrip: true });

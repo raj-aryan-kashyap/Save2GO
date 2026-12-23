@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // ================================================================
 //  trip_form_v6.js  —  Save2Go V6 · create / re-plan / edit trips
 //
@@ -28,8 +30,8 @@
     const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const dObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
     const todayY = () => ymd(new Date());
-    const fmtD = (s, o) => dObj(s).toLocaleDateString([], o || { weekday: 'short', day: 'numeric', month: 'short' });
-    const fmtT = m => { const n = ((Math.round(m) % 1440) + 1440) % 1440; return new Date(2000, 0, 1, 0, n).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+    const fmtD = (s, o) => dObj(s).toLocaleDateString(s2gUiLocale(), o || { weekday: 'short', day: 'numeric', month: 'short' });
+    const fmtT = m => { const n = ((Math.round(m) % 1440) + 1440) % 1440; return new Date(2000, 0, 1, 0, n).toLocaleTimeString(s2gUiLocale(), s2gTimeOpts()); };
     const FOOD = /food|restaurant|caf[eé]|bakery|breakfast|brunch|dining|bistro|eat/i;
     const HOTEL = /hotel|hostel|stay|accommodation/i;
     const USER_FIELDS = ['_note', '_ticketCode', '_ticketUrl', '_price', '_priceCur', 'priority'];
@@ -137,7 +139,7 @@
     function step1() {
         const e = st.errors;
         return `
-          <label class="v6-tf-field"><span>Trip name</span><input id="tfTitle" class="v6-input" maxlength="60"${errAttr('title')} value="${esc(st.title)}" placeholder="${esc(st.city ? st.city + ' in ' + new Date().toLocaleDateString([], { month: 'long' }) : 'My trip')}" autocomplete="off">
+          <label class="v6-tf-field"><span>Trip name</span><input id="tfTitle" class="v6-input" maxlength="60"${errAttr('title')} value="${esc(st.title)}" placeholder="${esc(st.city ? st.city + ' in ' + new Date().toLocaleDateString(s2gUiLocale(), { month: 'long' }) : 'My trip')}" autocomplete="off">
             ${errHtml('title', e.title)}</label>
           ${st.mode === 'new' && st.city && (cities().find(c => c[0] === st.city) || [0, 0])[1] < 3 ? '<div class="v6-fhint">Trips work best with at least 3 saved places in a city.</div>' : ''}
           <label class="v6-tf-field"><span>City</span><select id="tfCity" class="v6-input">${cities().map(([c, n]) => `<option value="${esc(c)}"${c === st.city ? ' selected' : ''}>${esc(c)} · ${n} spot${n !== 1 ? 's' : ''}</option>`).join('')}</select>
@@ -167,9 +169,9 @@
         const prevOk = new Date(y, m, 1) > new Date(new Date().getFullYear(), new Date().getMonth(), 1);
         return `<div class="v6-cal">
             <div class="v6-cal-head"><button data-calnav="-1" class="v6-x" aria-label="Previous month" ${prevOk ? '' : 'disabled'}><i class="fa-solid fa-chevron-left"></i></button>
-              <b>${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b>
+              <b>${first.toLocaleDateString(s2gUiLocale(), { month: 'long', year: 'numeric' })}</b>
               <button data-calnav="1" class="v6-x" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button></div>
-            <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + i).toLocaleDateString([], { weekday: 'narrow' })}</span>`).join('')}</div>
+            <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + i).toLocaleDateString(s2gUiLocale(), { weekday: 'narrow' })}</span>`).join('')}</div>
             <div class="v6-cal-grid">${cells}</div>
             <div class="v6-cal-foot"><span>${esc(label)}</span>${sel.length ? '<button data-calclear>Clear</button>' : ''}</div>
             <em class="v6-tf-hint">Tap a selected day to remove it (for trips with a gap).</em></div>`;

@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // ================================================================
 //  spots_v6.js  —  Save2Go V6 · Saved Spots tab
 //
@@ -28,7 +30,7 @@
     const isDone = s => String((s && s.status) || '').toLowerCase().trim() === 'done';
     const today = () => (has('_getLocalYMD') ? _getLocalYMD(0) : new Date().toISOString().slice(0, 10));
     const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-    const fmtT = m => new Date(2000, 0, 1, 0, Math.round(m % 1440)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const fmtT = m => new Date(2000, 0, 1, 0, Math.round(m % 1440)).toLocaleTimeString(s2gUiLocale(), s2gTimeOpts());
     const kmTxt = d => s2gFmtDistance(d * 1000);   // UX-B-37 (batch 16): one formatter (aap.js)
     function coords(s) { const la = parseFloat(String(s.latitude ?? '').trim()), lo = parseFloat(String(s.longitude ?? '').trim()); return (!isNaN(la) && !isNaN(lo) && !(la === 0 && lo === 0)) ? { lat: la, lon: lo } : null; }
     function km(a, b) { if (!a || !b) return null; const R = 6371, r = x => x * Math.PI / 180; const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
@@ -329,7 +331,7 @@
             const T = dc.day.timeline || [];
             const di = dayInfo || { total: T.length, missing: 0, hidden: 0 };
             const why = [di.hidDone ? `${di.hidDone} visited` : '', di.hidStar ? `${di.hidStar} not starred` : ''].filter(Boolean).join(', ');
-            html += `<div class="v6-sl-day"><div><div class="v6-row-title">Day ${dc.idx + 1} · ${new Date(dc.day.date + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</div><div class="v6-row-sub">${esc(dc.it.title)} · ${di.total} stop${di.total !== 1 ? 's' : ''} · plan order</div></div>
+            html += `<div class="v6-sl-day"><div><div class="v6-row-title">Day ${dc.idx + 1} · ${new Date(dc.day.date + 'T12:00:00').toLocaleDateString(s2gUiLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}</div><div class="v6-row-sub">${esc(dc.it.title)} · ${di.total} stop${di.total !== 1 ? 's' : ''} · plan order</div></div>
                 <button class="v6-btn v6-btn-ghost" data-act="dayoff">Show all spots</button></div>`;
             if (di.hidden) html += `<div class="v6-sl-daynote" role="note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>Every stop in this day is shown, including ${di.hidden} your filters would hide${why ? ` (${why})` : ''}.</div>`;
             if (di.missing) html += `<div class="v6-sl-daynote is-warn" role="note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>${di.missing} ${di.missing === 1 ? 'stop is' : 'stops are'} no longer in your saved spots.</div>`;
@@ -411,6 +413,7 @@
             </button>
             <button type="button" class="v6-sl-done${done ? ' is-on' : ''}" data-act="visited" aria-pressed="${done}" aria-label="Mark visited: ${esc(s.spot_name)}"><i class="fa-${done ? 'solid' : 'regular'} fa-circle-check" aria-hidden="true"></i></button>
             <button class="v6-sl-star${star ? ' is-on' : ''}" data-act="star" aria-pressed="${star}" aria-label="${star ? 'Unstar' : 'Star'} ${esc(s.spot_name)}"><i class="fa-${star ? 'solid' : 'regular'} fa-star"></i></button>
+            ${ws === 'failed' ? `<div class="v6-sl-failline" role="group" aria-label="Change not saved: ${esc(s.spot_name)}"><span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not saved</span><button type="button" class="v6-linkbtn" data-act="rowretry">Retry</button><button type="button" class="v6-linkbtn" data-act="rowundo">Undo change</button></div>` : ''}
           </div>`;
     }
     function paintHead(rows, shown, ctx) {
@@ -453,13 +456,14 @@
             const at = parseInt(localStorage.getItem('s2g_last_sync_at') || '', 10);
             if (navigator.onLine === false) txt = 'Offline · showing spots saved on this phone';
             else if (!at) txt = 'Not synced yet';
-            else { const dt = new Date(at), same = dt.toDateString() === new Date().toDateString(); txt = 'Updated ' + (Date.now() - at < 60000 ? 'just now' : same ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleDateString([], { day: 'numeric', month: 'short' })); }
+            else { const dt = new Date(at), same = dt.toDateString() === new Date().toDateString(); txt = 'Updated ' + (Date.now() - at < 60000 ? 'just now' : same ? dt.toLocaleTimeString(s2gUiLocale(), s2gTimeOpts()) : dt.toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' })); }
         }
         const sig = txt + retry + tone;
         if (el.dataset.sig !== sig) {
             el.dataset.sig = sig;
             el.className = 'v6-sl-sync ' + tone;
-            el.innerHTML = esc(txt) + (retry ? ' · <button type="button" class="v6-linkbtn" data-act="retrywrites">Retry</button>' : '');
+            // Decision B (batch 34): "Undo change" next to Retry (undoes every unsaved change listed here)
+            el.innerHTML = esc(txt) + (retry ? ' · <button type="button" class="v6-linkbtn" data-act="retrywrites">Retry</button> · <button type="button" class="v6-linkbtn" data-act="undowrites">Undo change' + (failed > 1 ? 's' : '') + '</button>' : '');
         }
         const rb = $('v6SlRefresh');
         if (rb) { rb.classList.toggle('is-busy', busy); rb.setAttribute('aria-busy', String(busy)); }
@@ -481,6 +485,9 @@
             const id = b.closest('.v6-sl-row') && b.closest('.v6-sl-row').dataset.id;
             const s = spotsAll().find(x => String(x.rowid) === String(id)); if (!s) return;
             if (a === 'open') return openSpot(s);
+            // Decision B (batch 34, 23 Dec 2026): the failed row's own line — Retry sends again, Undo change reverts this spot.
+            if (a === 'rowretry') { if (has('s2gFlushSpotWrites')) s2gFlushSpotWrites(); return; }
+            if (a === 'rowundo') { if (has('s2gUndoSpotWrite')) s2gUndoSpotWrite(s.rowid); return; }
             // UX-E-31 (batch 21, 21 Dec 2026): one tap marks visited from the list (Undo snack from hookUndo).
             // Before: only the spot card or the planner could set Visited. Now: a 44 px check next to the star.
             if (a === 'visited') {
@@ -607,10 +614,15 @@
             _failSaid.add(d.key);
             const what = d.action === 'update_status' ? (String(d.value).toLowerCase() === 'done' ? 'visited mark' : 'visited change') : (isStar({ priority: d.value }) ? 'star' : 'unstar');
             const msg = `Couldn't save the ${what} for ${d.spot || 'this spot'}. It's kept on this phone. Try again.`;
-            if (has('v6ToastAction')) v6ToastAction(msg, 0, 'warn', 'Retry', () => { _failSaid.clear(); if (has('s2gFlushSpotWrites')) s2gFlushSpotWrites(); });
+            // Decision B (batch 34, 23 Dec 2026): "Undo change" next to Retry puts this spot back to its last confirmed value.
+            if (has('v6ToastAction')) v6ToastAction(msg, 0, 'warn', 'Retry', () => { _failSaid.clear(); if (has('s2gFlushSpotWrites')) s2gFlushSpotWrites(); },
+                'Undo change', () => { _failSaid.delete(d.key); if (has('s2gUndoSpotWrite')) s2gUndoSpotWrite(d.rowId, d.action); });
             else if (has('v6Toast')) v6Toast(msg, 0, 'warn');
         }
-        if (d.state === 'sent') {
+        if (d.state === 'undone') {
+            if (d.rowId == null) _failSaid.clear(); else [..._failSaid].forEach(k => { if (k.split('|')[0] === String(d.rowId)) _failSaid.delete(k); });
+        }
+        if (d.state === 'sent' || d.state === 'undone') {
             _failSaid.delete(d.key);
             // the warning is no longer true once nothing has failed
             let anyFailed = false; try { anyFailed = Object.values(JSON.parse(localStorage.getItem('s2g_spot_writes') || '{}')).some(x => x.state === 'failed'); } catch (_) {}
@@ -652,6 +664,7 @@
             // UX-E-18 (batch 33): Refresh button (non-touch route) and UX-E-01 Retry for unsaved changes
             if (e.target.closest('#v6SlRefresh')) { if (has('s2gRunSync')) s2gRunSync({ source: 'manual' }); else if (has('syncData')) syncData(true); }
             if (e.target.closest('[data-act="retrywrites"]') && has('s2gFlushSpotWrites')) s2gFlushSpotWrites();
+            if (e.target.closest('[data-act="undowrites"]') && has('s2gUndoFailedSpotWrites')) s2gUndoFailedSpotWrites();   // Decision B (batch 34)
         });
         paintSync(); setInterval(paintSync, 30000);   // "Updated just now" → "Updated 14:05"
         const sel = $('v6SlSort');

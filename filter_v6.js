@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // ================================================================
 //  filter_v6.js  —  Save2Go V6 filter sheet
 //
@@ -149,7 +151,17 @@
         const base = parseFloat(getComputedStyle(el).bottom) || 0;
         if (need > base) el.style.bottom = Math.round(need) + 'px';
     }
+    // UX-0-07 / UX-E-15 / UX-F-03 (batch 37, 23 Dec 2026): every v6Snack(msg, 'Undo', fn) now goes through ONE undo
+    // service, window.s2gUndo (below), so no caller had to change what its Undo does. Before: an Undo snack was only
+    // a snackbar; a third quick action dropped the first Undo for good. Now: each Undo is kept in a session history
+    // (last 5, this profile), the snackbar shows the newest with "N changes · Undo last", and the rest stay
+    // reachable from the account menu › "Recent changes".
+    let _snackSeq = 0;
     function snack(msg, actionLabel, onAction, ms, opts) {
+        if (actionLabel && onAction && /^undo$/i.test(String(actionLabel).trim()) && !(opts && opts._undo) && window.s2gUndo) {
+            return window.s2gUndo.push({ label: msg, undo: onAction, ttl: ms, opts });
+        }
+        _snackSeq++;
         if (ms == null) ms = actionLabel ? 8000 : 5000;
         // UX-A-34 (batch 25, 23 Dec 2026): a snackbar raised under an open dialog waits until it closes (one layer at a time)
         if (typeof window.s2gAnyDialogOpen === 'function' && window.s2gAnyDialogOpen() && typeof window.s2gDeferUntilNoDialog === 'function') {
@@ -165,7 +177,9 @@
         const old = $('v6SnackPrev'); if (old) { clearTimeout(old._t); old.remove(); }
         const left = el._paused ? Math.max(el._left || 0, 2000) : (el._until || 0) - Date.now();
         el._paused = false; el.classList.remove('is-held');
-        if (el.classList.contains('is-on') && el._act && left > 600 && el.querySelector('.v6-snack-msg').textContent !== msg) {
+        // UX-0-07 (batch 37): two Undo snacks don't stack any more; the newer one counts both ("2 changes · Undo last").
+        const bothUndo = !!(opts && opts._undo && el._undo);
+        if (!bothUndo && el.classList.contains('is-on') && el._act && left > 600 && el.querySelector('.v6-snack-msg').textContent !== msg) {
             const prev = el.cloneNode(true), act = el._act;
             prev.id = 'v6SnackPrev'; prev.classList.add('is-stacked'); prev.classList.remove('is-held'); prev.removeAttribute('role'); prev.removeAttribute('aria-live');
             prev.querySelector('.v6-snack-btn').onclick = () => { clearTimeout(prev._t); prev.remove(); act(); };
@@ -180,7 +194,10 @@
         }
         el.classList.toggle('is-top', !!(opts && opts.top));
         placeSnack(el);
-        el.querySelector('.v6-snack-msg').textContent = msg;
+        const msgEl = el.querySelector('.v6-snack-msg');
+        msgEl.textContent = msg;
+        if (opts && opts.sub) { const sub = document.createElement('span'); sub.className = 'v6-snack-sub'; sub.textContent = opts.sub; msgEl.appendChild(sub); }
+        el._undo = (opts && opts._undo) || null;
         const b = el.querySelector('.v6-snack-btn');
         b.textContent = actionLabel || '';
         b.style.display = actionLabel ? '' : 'none';
@@ -192,6 +209,116 @@
     }
 
     window.v6Snack = snack;
+
+    // ── UX-0-07 / UX-E-15 / UX-F-03 (batch 37, 23 Dec 2026): one Undo model ─────────────────────────────────
+    // s2gUndo.push({ label, undo, ttl, actionLabel }) → shows the snackbar and keeps the entry.
+    // Rules: 8–10 s on screen (callers' 6–7 s raised to 8 s; 9 s kept), paused while pressed, hovered, focused
+    // (batch 24) or while the app is in the background; Undo button 44 px tall; the snackbar is role=status
+    // (polite). History: last 5 Undo-able changes of this session for the current profile, 15 min max, in
+    // memory only (closures can't be stored; a reload ends the session). Undo is last-in-first-out: only the
+    // newest change still waiting can be undone, so an older snapshot never overwrites a newer edit.
+    // Before: a third quick action silently dropped the first Undo; nothing listed what could still be undone.
+    // Now: the snackbar says "2 changes · Undo last"; after Undo, the change before it comes back for 8 s if it
+    // is under a minute old; "Recent changes" in the account menu lists all 5 with ages.
+    const UNDO_MAX = 5, UNDO_AGE = 15 * 60 * 1000;
+    const _undoHist = [];
+    let _undoSeq = 0;
+    const undoUser = () => { try { return String(currentUser || ''); } catch (_) { return ''; } };
+    const undoMine = () => { const u = undoUser(), now = Date.now(); return _undoHist.filter(e => e.user === u && now - e.at < UNDO_AGE); };
+    const undoLive = () => undoMine().filter(e => e.state === 'live');
+    function undoStat(k) {   // UX-0-07 Measure: local counters undo_shown vs undo_tapped (never sent anywhere)
+        try { const o = JSON.parse(localStorage.getItem('s2g_undo_stats') || '{}'); o[k] = (o[k] || 0) + 1; localStorage.setItem('s2g_undo_stats', JSON.stringify(o)); } catch (_) {}
+    }
+    function undoShow(e, ttl) {
+        const n = undoLive().length;
+        snack(e.label, n > 1 ? 'Undo last' : (e.actionLabel || 'Undo'), () => undoRun(e, true), ttl || e.ttl,
+            Object.assign({}, e.opts || {}, { _undo: e, sub: n > 1 ? `${n} changes · all in Account › Recent changes` : '' }));
+    }
+    function undoRun(e, fromSnack) {
+        const top = undoLive().pop();
+        if (!e || e.state !== 'live') return false;
+        if (top && top !== e) { if (typeof window.v6Toast === 'function') v6Toast('Undo the newer change first', 3000, 'warn'); return false; }
+        e.state = 'undone'; undoStat('tapped');
+        const seq = _snackSeq;
+        try { e.undo(); }
+        catch (err) { e.state = 'failed'; if (typeof window.v6Toast === 'function') v6Toast("Couldn't undo that. Change it back by hand.", 6000, 'error'); }
+        paintHubUndo(); paintUndoSheet();
+        // the change before it comes back on the snackbar (F-03: a second Undo reverts the first), unless the undo
+        // itself posted a message (e.g. "Louvre is back") or that change is over a minute old
+        const nx = undoLive().pop();
+        if (fromSnack && nx && Date.now() - nx.at < 60000 && _snackSeq === seq) setTimeout(() => { if (nx.state === 'live' && _snackSeq === seq) undoShow(nx, 8000); }, 250);
+        return true;
+    }
+    function undoPush(o) {
+        if (!o || typeof o.undo !== 'function') return null;
+        const ttl = Math.min(10000, Math.max(8000, +o.ttl || 8000));
+        const e = { id: ++_undoSeq, label: String(o.label || 'Change made'), actionLabel: o.actionLabel || 'Undo', undo: o.undo, at: Date.now(), user: undoUser(), state: 'live', ttl, opts: o.opts || null };
+        _undoHist.push(e);
+        while (_undoHist.length > UNDO_MAX) _undoHist.shift();
+        undoStat('shown');
+        undoShow(e);
+        paintHubUndo(); paintUndoSheet();
+        return e.id;
+    }
+    // pause the snackbar timers while the app is in the background (UX-0-07 edge case), resume with ≥ 2 s left
+    document.addEventListener('visibilitychange', () => {
+        ['v6Snack', 'v6SnackPrev'].forEach(id => {
+            const el = $(id); if (!el || !el._end || !el.classList.contains('is-on')) return;
+            if (document.hidden) { if (!el._paused) { clearTimeout(el._t); el._left = Math.max(0, (el._until || 0) - Date.now()); el._bg = true; } }
+            else if (el._bg) { el._bg = false; if (!el._paused) { const left = Math.max(el._left || 0, 2000); el._until = Date.now() + left; el._t = setTimeout(el._end, left); } }
+        });
+    });
+    const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : 'over an hour ago'; };
+    function paintHubUndo() {
+        const row = document.querySelector('#v6Hub .v6-hub-row[data-act="undo"]'); if (!row) return;
+        const mine = undoMine(), live = mine.filter(e => e.state === 'live');
+        row.hidden = !mine.length;
+        const sub = row.querySelector('.v6-hub-sub');
+        if (sub) sub.textContent = live.length ? `${live.length} you can undo · last: ${live[live.length - 1].label}` : 'Nothing left to undo';
+    }
+    function paintUndoSheet() {
+        const list = $('s2gUndoList'); if (!list) return;
+        const mine = undoMine().slice().reverse(), top = undoLive().pop();
+        list.innerHTML = mine.length ? '' : '<p class="v6-row-sub" style="padding:8px 0">Nothing to undo yet.</p>';
+        mine.forEach(e => {
+            const row = document.createElement('div'); row.className = 'v6-row v6-undo-row'; row.setAttribute('role', 'listitem');
+            const main = document.createElement('div'); main.className = 'v6-row-main';
+            const t = document.createElement('div'); t.className = 'v6-row-title'; t.textContent = e.label;
+            const st = document.createElement('div'); st.className = 'v6-row-sub v6-undo-age';
+            st.textContent = ago(e.at) + (e.state === 'undone' ? ' · Undone' : e.state === 'failed' ? " · Couldn't undo" : e === top ? '' : ' · undo the newer one first');
+            main.append(t, st); row.appendChild(main);
+            if (e === top) {
+                const b = document.createElement('button'); b.type = 'button'; b.className = 'v6-btn v6-btn-ghost v6-undo-go'; b.textContent = 'Undo';
+                b.setAttribute('aria-label', 'Undo: ' + e.label);
+                b.addEventListener('click', () => { undoRun(e, false); const nb = list.querySelector('.v6-undo-go'); try { (nb || $('s2gUndoClose')).focus(); } catch (_) {} });
+                row.appendChild(b);
+            }
+            list.appendChild(row);
+        });
+    }
+    function openUndoSheet() {
+        let sh = $('s2gUndoSheet'), ov = $('s2gUndoOv');
+        if (!sh) {
+            ov = document.createElement('div'); ov.id = 's2gUndoOv'; ov.className = 'v6-sheet-overlay';
+            sh = document.createElement('div'); sh.id = 's2gUndoSheet'; sh.className = 'v6-sheet';
+            sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 's2gUndoTitle');
+            sh.innerHTML = `<div class="v6-sheet-handle" aria-hidden="true"></div>
+                <div class="v6-sheet-head"><h2 id="s2gUndoTitle" class="v6-sheet-title">Recent changes</h2>
+                  <button type="button" id="s2gUndoClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+                <div style="padding:0 20px 24px">
+                  <p class="v6-row-sub" style="margin:0 0 8px">The last 5 changes you can undo, newest first. Undo works from the newest down. They stay until you close the app.</p>
+                  <div id="s2gUndoList" role="list" aria-live="polite"></div>
+                </div>`;
+            document.body.appendChild(ov); document.body.appendChild(sh);
+            const close = () => { sh.classList.remove('is-open'); ov.classList.remove('is-open'); };
+            ov.addEventListener('click', close); sh.querySelector('#s2gUndoClose').addEventListener('click', close);
+            if (typeof window.s2gDialogize === 'function') try { window.s2gDialogize(sh); } catch (_) {}
+        }
+        paintUndoSheet();
+        ov.classList.add('is-open'); sh.classList.add('is-open');
+        setTimeout(() => { const f = sh.querySelector('.v6-undo-go') || $('s2gUndoClose'); try { f.focus({ preventScroll: true }); } catch (_) {} }, 60);
+    }
+    window.s2gUndo = { push: undoPush, list: () => undoMine().map(e => ({ id: e.id, label: e.label, at: e.at, state: e.state })), undoLast: () => undoRun(undoLive().pop(), false), open: openUndoSheet, paintHub: paintHubUndo };
 
     // ════════════════════════════════════════════════════════════════════
     //  ACTIONS
@@ -212,7 +339,7 @@
     }
     // Local calendar date for a stored "YYYY-MM-DD" (new Date('2026-07-14') is UTC midnight → the day before west of UTC)
     const dayDateText = (d) => { try { if (!d || !d.date) return ''; const x = new Date(/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date + 'T00:00:00' : d.date);
-        return isNaN(x) ? '' : x.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); } catch (_) { return ''; } };
+        return isNaN(x) ? '' : x.toLocaleDateString(s2gUiLocale(), { weekday: 'short', day: 'numeric', month: 'short' }); } catch (_) { return ''; } };
     const stopsWord = n => n ? `${n} ${n === 1 ? 'stop' : 'stops'}` : 'No stops yet';
 
     // City: keep categories that exist in the new city; tell the user about the rest
@@ -377,6 +504,32 @@
         if (sn.itinQ && has('v6ItinSearch')) v6ItinSearch(sn.itinQ);
         refreshData(); render();
     }
+    // Decision A (batch 34, 23 Dec 2026; relates to UX-A-23): each profile keeps its own filters.
+    // Before: city, categories, Starred, Show done, day filter, active searches and search mode were global, so
+    // "Paris · Starred" set by Aryan stayed on after switching to another profile (and that profile's saved
+    // searches were not even reloaded). Now: aap.js _s2gSwitchProfileNow saves the outgoing profile's state under
+    // s2g_filters_<user> and applies the incoming one's (or defaults); Undo of the switch restores it exactly.
+    window.v6FilterStateGet = () => {
+        const sn = snapshot();
+        return { v: 1, cities: sn.cities, cats: sn.cats, itin: sn.itin, paused: sn.paused, active: sn.active,
+                 starred: sn.starred, itinStar: sn.itinStar, hideDone: sn.hideDone, mode: getMode() };
+    };
+    window.v6FilterStateApply = (st) => {
+        st = st || {};
+        const sn = { cities: Array.isArray(st.cities) ? st.cities : [], cats: Array.isArray(st.cats) ? st.cats : [],
+                     itin: st.itin || null, paused: st.paused || null, active: Array.isArray(st.active) ? st.active : [],
+                     starred: !!st.starred, itinStar: !!st.itinStar, hideDone: st.hideDone !== false, itinQ: '' };
+        // The incoming profile's saved/recent searches (compass_custom_filters_<user>) replace the outgoing ones;
+        // active ids are then taken from this profile's saved state (only ids that still exist).
+        try { if (typeof initSmartSearch === 'function') initSmartSearch(); } catch (_) {}
+        // A day filter must point at one of this profile's trips.
+        if (sn.itin && !G.itins().some(i => i && i.id === sn.itin.itineraryId)) { sn.itin = null; sn.paused = null; }
+        localStorage.setItem(LS_MODE, st.mode === 'keyword' ? 'keyword' : 'ai');
+        aiStatus = null; kwResult = null;
+        if (has('clearHiddenPinsSystemHUD') && !sn.itin) { try { clearHiddenPinsSystemHUD(); } catch (_) {} }
+        restore(sn);
+        if (has('updateFilterCapsuleBadge')) { try { updateFilterCapsuleBadge(); } catch (_) {} }
+    };
     function activeFilterCount() {
         let n = 0;
         if (G.city()) n++;

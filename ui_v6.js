@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // ================================================================
 //  ui_v6.js  —  Save2Go V6 map-screen UI layer
 //
@@ -293,8 +295,8 @@
         const t = parseInt(localStorage.getItem('s2g_last_sync_at') || '', 10);
         if (!t) return '';
         const d = new Date(t), now = new Date();
-        const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        return d.toDateString() === now.toDateString() ? hm : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + hm;
+        const hm = d.toLocaleTimeString(s2gUiLocale(), s2gTimeOpts());
+        return d.toDateString() === now.toDateString() ? hm : d.toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' }) + ' ' + hm;
     }
     // UX-A-28 (batch 14, 21 Dec 2026): queued trip changes are visible outside the Itinerary tab and say whose
     // they are. Before: the count was only painted into #v6TripsSync on the trips list. Now: hub sync row,
@@ -449,6 +451,7 @@
     const hubBtn = () => (hubOpener && hubOpener.isConnected && hubOpener.offsetParent) ? hubOpener : $('v6AvatarBtn');
     function openHub(from)  {
         hubOpener = (from && from.nodeType === 1) ? from : $('v6AvatarBtn');
+        if (window.s2gUndo) try { window.s2gUndo.paintHub(); } catch (_) {}   // UX-0-07 (batch 37): Recent changes row + ages
         refreshAvatar(); $('v6Hub').classList.remove('hidden'); $('v6HubBackdrop').classList.remove('hidden'); hubOpener.setAttribute('aria-expanded', 'true'); if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen();
         const first = document.querySelector('#v6Hub .v6-hub-row'); if (first) try { first.focus({ preventScroll: true }); } catch (_) {}
     }
@@ -475,6 +478,7 @@
         if (act === 'tasks'    && has('toggleTasksDrawer'))     toggleTasksDrawer(true);
         if (act === 'settings' && has('toggleSettingsMenu'))    toggleSettingsMenu(true);
         if (act === 'gps') locationAction('hub');   // UX-A-27 (batch 14): the state decides: recentre, ask, or steps
+        if (act === 'undo' && window.s2gUndo) window.s2gUndo.open();   // UX-0-07 (batch 37): Recent changes
     }
 
     // ── Sync with visible progress + result ─────────────────────────────────
@@ -583,6 +587,7 @@
             el.id = 'v6Toast'; el.className = 'v6-toast';
             el.innerHTML = '<i class="v6-toast-ico fa-solid" aria-hidden="true"></i><span class="v6-toast-msg"></span>' +
                            '<button type="button" class="v6-toast-act" hidden></button>' +
+                           '<button type="button" class="v6-toast-act v6-toast-act2" hidden></button>' +   // Decision B (batch 34): optional 2nd action
                            '<button type="button" class="v6-toast-x" aria-label="Dismiss" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
             document.body.appendChild(el);
             const pause = () => { if (!_toastTimer || _toastPaused) return; _toastPaused = true; clearTimeout(_toastTimer); _toastLeft -= Date.now() - _toastStart; };
@@ -591,6 +596,7 @@
             el.addEventListener('focusin', pause); el.addEventListener('focusout', resume);
             el.querySelector('.v6-toast-x').addEventListener('click', hideToast);
             el.querySelector('.v6-toast-act').addEventListener('click', () => { const f = el._act; hideToast(); if (typeof f === 'function') f(); });
+            el.querySelector('.v6-toast-act2').addEventListener('click', () => { const f = el._act2; hideToast(); if (typeof f === 'function') f(); });
         }
         return el;
     }
@@ -639,8 +645,12 @@
         ico.className = 'v6-toast-ico fa-solid ' + (TOAST_ICON[tone] || '');
         ico.hidden = !TOAST_ICON[tone];
         el.querySelector('.v6-toast-msg').textContent = msg;
-        const act = el.querySelector('.v6-toast-act');
+        const act = el.querySelector('.v6-toast-act:not(.v6-toast-act2)');
         act.hidden = !(action && action.label); act.textContent = action && action.label || ''; el._act = action && action.fn;
+        // Decision B (batch 34, 23 Dec 2026): a second action (e.g. "Retry" + "Undo change"); hidden unless given.
+        const act2 = el.querySelector('.v6-toast-act2');
+        const a2 = action && action.second;
+        act2.hidden = !(a2 && a2.label); act2.textContent = a2 && a2.label || ''; el._act2 = a2 && a2.fn;
         el.querySelector('.v6-toast-x').hidden = !closable;
         el.classList.toggle('is-interactive', closable || !act.hidden);
         placeToast(el);
@@ -825,7 +835,7 @@
                 // V6: "Day 1 · Tue 14 Jul" (itinerary name lives in the day bar / day sheet)
                 const dc = typeof window.v6ItinDayContext === 'function' ? window.v6ItinDayContext() : null;
                 const dd = dc && dc.day && dc.day.date ? new Date(dc.day.date + 'T00:00:00') : null;
-                const lbl = dc ? `Day ${dc.dayNo}${dd && !isNaN(dd) ? ' · ' + dd.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : (nm ? ' · ' + nm : '')}`   // UX-C-26 (batch 29): same locale argument as the sheet
+                const lbl = dc ? `Day ${dc.dayNo}${dd && !isNaN(dd) ? ' · ' + dd.toLocaleDateString(s2gUiLocale(), { weekday: 'short', day: 'numeric', month: 'short' }) : (nm ? ' · ' + nm : '')}`   // UX-C-26 (batch 29): same locale argument as the sheet
                                : `Day ${(itin.dayIndex || 0) + 1}${nm ? ' · ' + nm : ''}`;
                 html += chip({ act: 'itin-off', icon: 'fa-solid fa-route', label: lbl, on: true, x: true, title: `${spoken(lbl)}, remove filter` });
             }
@@ -918,7 +928,7 @@
         // hint that it can't refresh. Now: no reading → "Offline"; a last reading keeps its number and says
         // "offline" in its name (same wording as the weather sheet's "Offline · updated …", batch 7).
         const wxOff = navigator.onLine === false;
-        $('v6InfoWeatherText').textContent = temp !== null ? temp + '°' : (wxOff ? 'Offline' : 'Weather');
+        $('v6InfoWeatherText').textContent = temp !== null ? (typeof s2gTempVal === 'function' ? s2gTempVal(temp) : temp) + '°' : (wxOff ? 'Offline' : 'Weather');   // UX-0-20 (batch 37): data-temp is °C; shown in the chosen unit
         wb.classList.toggle('is-offline', wxOff);
         if (temp !== null) {
             const n = Number(temp);
@@ -1410,7 +1420,7 @@
         openDialog({ title, body, action, cancel, danger, tone: danger ? 'danger' : 'warn' });
     window.v6Toast = (msg, ms, tone) => toast(msg, ms, tone);
     // UX-E-01 (batch 33, 23 Dec 2026): a toast with one action (e.g. a failed star write → Retry)
-    window.v6ToastAction = (msg, ms, tone, label, fn) => toast(msg, ms, tone, label && fn ? { label, fn } : undefined);
+    window.v6ToastAction = (msg, ms, tone, label, fn, label2, fn2) => toast(msg, ms, tone, label && fn ? { label, fn, second: label2 && fn2 ? { label: label2, fn: fn2 } : null } : undefined);
     window.v6HideToastIf = re => { const m = document.querySelector('#v6Toast .v6-toast-msg'); if (m && re.test(m.textContent || '')) hideToast(); };   // UX-E-01 (batch 33)
     // UX-A-08 (batch 14): the settings confirm and the GPS "blocked" dialog join the same queue, and a red
     // (destructive) settings confirm opens with focus on Cancel.
@@ -1947,7 +1957,7 @@
 
         const retryWeather = () => {
             const ww = $('mapWeatherWidget');
-            if (!ww || /\d\s*°\s*C/i.test(ww.textContent)) return;
+            if (!ww || /\d\s*°\s*[CF]/i.test(ww.textContent)) return;   // UX-0-20 (batch 37): °F counts as a reading too
             try { _mapWeatherLastFetchTime = 0; } catch (_) {}
             if (has('refreshMapWeatherWidget')) refreshMapWeatherWidget();
         };

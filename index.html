@@ -189,7 +189,7 @@
                 <span class="text-[10px] uppercase font-black tracking-widest text-pink-500">Expanded View</span>
                 <button onclick="manuallyCloseNoteOverlayHUD()" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <div id="noteExpandedOverlayScrollBox" class="max-h-[50vh] overflow-y-auto subtle-scrollbar pr-1">
+            <div id="noteExpandedOverlayScrollBox" class="max-h-[50dvh] overflow-y-auto subtle-scrollbar pr-1">
                 <p id="noteExpandedOverlayText" class="text-xs text-slate-200 leading-relaxed font-medium whitespace-pre-wrap select-text"></p>
             </div>
         </div>
@@ -262,7 +262,7 @@
                                 <span id="gpsIconFrame" class="text-[9px] flex items-center justify-center">
                                     <i class="fa-solid fa-location-crosshairs"></i>
                                 </span>
-                                <span id="gpsBadgeText" class="text-[9px] font-mono font-black uppercase whitespace-nowrap">GPS Off</span>
+                                <span id="gpsBadgeText" class="text-[9px] font-mono font-black uppercase whitespace-nowrap">GPS off</span>
                             </button>
                         </div>
                     </div>
@@ -355,7 +355,7 @@
             <div id="cityHUDDropdownPopupBox" class="absolute left-4 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl p-2 hidden pointer-events-auto flex flex-col max-h-80 overflow-hidden">
                 <div id="cityHUDChecklistContainer" class="space-y-1 text-xs text-slate-300 font-semibold overflow-y-auto subtle-scrollbar flex-1 max-h-64 pb-1 pr-1"></div>
                 <div class="pt-2 pb-1 mt-1.5 border-t border-slate-850 bg-slate-900 text-center shrink-0">
-                    <button onclick="clearAllSelectedCityCheckboxes()" class="w-11/12 mx-auto py-2 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg text-[10px] font-black uppercase tracking-wider active:bg-rose-500/20 transition-all">Clear Filter</button>
+                    <button onclick="clearAllSelectedCityCheckboxes()" class="w-11/12 mx-auto py-2 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg text-[10px] font-black uppercase tracking-wider active:bg-rose-500/20 transition-all">Clear filter</button>
                 </div>
             </div>
 
@@ -372,7 +372,7 @@
                 <div class="overflow-y-auto subtle-scrollbar flex-1 max-h-64 pb-1 pr-1 space-y-1 text-xs text-slate-300 font-semibold" id="checkboxScrollRegionContainer"></div>
                 <div class="sticky bottom-0 bg-slate-900 pt-2 border-t border-slate-850 shrink-0 space-y-2 text-center pb-1" id="stickyDropdownFreezePanel">
                     <div id="hideCompletedTargetRowContainer"></div>
-                    <button onclick="clearAllFilterCheckboxes()" class="w-11/12 mx-auto py-2 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg text-[10px] font-black uppercase tracking-wider active:bg-rose-500/20 transition-all block">Clear Filter</button>
+                    <button onclick="clearAllFilterCheckboxes()" class="w-11/12 mx-auto py-2 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg text-[10px] font-black uppercase tracking-wider active:bg-rose-500/20 transition-all block">Clear filter</button>
                 </div>
             </div>
         </div>
@@ -389,7 +389,7 @@
 
     <div id="unifiedFilterSheet"
          class="fixed bottom-0 left-0 right-0 z-[901] bg-slate-900 rounded-t-2xl shadow-2xl overflow-hidden max-w-md mx-auto"
-         style="max-height:85vh; transform:translateY(100%);">
+         style="max-height:85vh;max-height:85dvh; transform:translateY(100%);">
 
         <!-- Drag handle -->
         <div class="flex justify-center pt-3 pb-1">
@@ -426,7 +426,7 @@
                 <div style="flex:0 0 25%; width:25%; position:relative;">
                     <div id="filterSheetPage1Scroll"
                          class="overflow-y-auto subtle-scrollbar px-4 py-3"
-                         style="max-height:calc(85vh - 160px);"
+                         style="max-height:calc(85vh - 160px);max-height:calc(85dvh - 160px);"
                          onscroll="_filterSheetSyncFades(this)">
 
                         <!-- UX-C-25 (batch 29, 23 Dec 2026): legacy panel, never shown (#unifiedFilterSheet is replaced by the V6 sheet).
@@ -448,7 +448,7 @@
                                         class="flex items-center justify-center w-8 h-8 rounded-xl border shrink-0 transition-all"
                                         style="background:rgba(139,92,246,0.18);border-color:rgba(139,92,246,0.32);-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;"
                                         onclick="submitSmartSearch()"
-                                        aria-label="Run Search">
+                                        aria-label="Run search">
                                     <i id="ssSmartSearchSendIcon" class="fa-solid fa-paper-plane text-violet-400 text-[12px]"></i>
                                 </button>
                             </div>
@@ -544,7 +544,7 @@
                 <div style="flex:0 0 25%; width:25%; position:relative;">
                     <div id="filterSheetPage2Scroll"
                          class="overflow-y-auto subtle-scrollbar px-4 py-3"
-                         style="max-height:calc(85vh - 160px);"
+                         style="max-height:calc(85vh - 160px);max-height:calc(85dvh - 160px);"
                          onscroll="_filterSheetSyncFades(this)">
 
                         <!-- Itinerary special row (always at top of page 2) -->
@@ -589,10 +589,10 @@
                 <div style="flex:0 0 25%; width:25%; position:relative;">
                     <div id="filterSheetPage3Scroll"
                          class="overflow-y-auto subtle-scrollbar px-4 py-3"
-                         style="max-height:calc(85vh - 160px);"
+                         style="max-height:calc(85vh - 160px);max-height:calc(85dvh - 160px);"
                          onscroll="_filterSheetSyncFades(this)">
                         <div class="flex items-center justify-between mb-2.5">
-                            <span class="text-[11px] font-black text-slate-500 uppercase tracking-widest">Select Itinerary</span>
+                            <span class="text-[11px] font-black text-slate-500 uppercase tracking-widest">Select trip</span>
                             <span id="filterSheetItinListBadge"
                                   class="hidden bg-pink-600 text-white px-1.5 py-0.5 rounded-full text-[9px] font-black">1</span>
                         </div>
@@ -606,7 +606,7 @@
                 <div style="flex:0 0 25%; width:25%; position:relative;">
                     <div id="filterSheetPage4Scroll"
                          class="overflow-y-auto subtle-scrollbar px-4 py-3"
-                         style="max-height:calc(85vh - 160px);"
+                         style="max-height:calc(85vh - 160px);max-height:calc(85dvh - 160px);"
                          onscroll="_filterSheetSyncFades(this)">
                         <div class="flex items-center justify-between mb-2.5">
                             <span id="filterSheetDayListItinName"
@@ -1364,6 +1364,12 @@
             <span class="v6-hub-main"><span class="v6-hub-title">Tasks</span><span id="v6HubTasksSub" class="v6-hub-sub">Booking reminders from your spots</span></span>
             <span id="v6HubTasksCount" class="v6-hub-count hidden" aria-hidden="true">0</span>
         </button>
+        <!-- UX-0-07 / UX-F-03 (batch 37, 23 Dec 2026): "Recent changes" lists the last 5 Undo-able changes of this session; shown only once there is one. -->
+        <button class="v6-hub-row" data-act="undo" hidden>
+            <i class="fa-solid fa-rotate-left v6-hub-ico" aria-hidden="true"></i>
+            <span class="v6-hub-main"><span class="v6-hub-title">Recent changes</span><span class="v6-hub-sub">Nothing left to undo</span></span>
+            <i class="fa-solid fa-chevron-right v6-hub-chev" aria-hidden="true"></i>
+        </button>
         <button class="v6-hub-row" data-act="gps">
             <i class="fa-solid fa-location-crosshairs v6-hub-ico" aria-hidden="true"></i>
             <span class="v6-hub-main"><span class="v6-hub-title">Location</span><span id="v6HubGpsText" class="v6-hub-sub">—</span></span>
@@ -1422,7 +1428,7 @@
     </button>
 
     <div id="quickAddModal" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-end hidden transition-all duration-300">
-        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto no-scrollbar shadow-2xl relative">
+        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[90dvh] overflow-y-auto no-scrollbar shadow-2xl relative">
             <div class="flex justify-between items-center pb-2 border-b border-slate-800">
                 <h3 class="text-base font-black flex items-center gap-2">
                     <i class="fa-solid fa-map-pin text-xl bg-clip-text text-transparent bg-gradient-to-tr from-pink-500 to-violet-500 filter drop-shadow-[0_2px_8px_rgba(236,72,153,0.3)] rotate-12 transform origin-bottom-left"></i>
@@ -1495,7 +1501,7 @@
          class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-end hidden"
          onclick="closeAIAssistNotepad()">
         <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl shadow-2xl"
-             style="max-height:88vh;display:flex;flex-direction:column;"
+             style="max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;"
              onclick="event.stopPropagation()">
 
             <!-- ── Shared Header ──────────────────────────────────────────── -->
@@ -1687,7 +1693,7 @@
             <!-- Legacy controls kept for JS (_fillUserDropdowns / switchUserSessionViaSettings) -->
             <div id="settingsSwitchUserSection" class="hidden" aria-hidden="true">
                 <select id="settingsSwitchUserDropdown"></select>
-                <button id="settingsSwitchUserBtn" onclick="switchUserSessionViaSettings()">Swap User</button>
+                <!-- UX-0-12 (batch 35, 23 Dec 2026): sentence-case copy pass (was "Swap User"; also Clear filter, Build itinerary, Confirm dates/time, Select trip/day) --><button id="settingsSwitchUserBtn" onclick="switchUserSessionViaSettings()">Switch user</button>
             </div>
 
             <div class="v6-grp" style="margin-top:16px">
@@ -1847,6 +1853,19 @@
                         <button id="distUnitBtn-mi" class="v6-seg-btn" aria-pressed="false" onclick="s2gSetDistanceUnits('mi')">mi</button>
                     </div>
                     <div id="distUnitHint" class="v6-row-sub" role="status" aria-live="polite">Automatic follows your phone’s region.</div>
+                </div>
+                <!-- UX-0-20 (batch 37, 23 Dec 2026): temperature unit. Automatic = °F in the US (and LR, MM, BS, BZ, KY, PW…); °C elsewhere. Wind follows Distance units. -->
+                <div class="v6-row v6-row-stack">
+                    <div class="v6-row-top">
+                        <i class="fa-solid fa-temperature-half v6-row-ico" aria-hidden="true"></i>
+                        <div class="v6-row-main"><div class="v6-row-title" id="tempUnitTitle">Temperature</div></div>
+                    </div>
+                    <div class="v6-seg" role="group" aria-labelledby="tempUnitTitle">
+                        <button id="tempUnitBtn-auto" class="v6-seg-btn is-on" aria-pressed="true" onclick="s2gSetTempUnits('auto')">Automatic</button>
+                        <button id="tempUnitBtn-c" class="v6-seg-btn" aria-pressed="false" onclick="s2gSetTempUnits('c')">°C</button>
+                        <button id="tempUnitBtn-f" class="v6-seg-btn" aria-pressed="false" onclick="s2gSetTempUnits('f')">°F</button>
+                    </div>
+                    <div id="tempUnitHint" class="v6-row-sub" role="status" aria-live="polite">Automatic follows your phone’s region.</div>
                 </div>
             </div>
 
@@ -2088,7 +2107,7 @@
     </div>
 
     <div id="itineraryWizardModalTray" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 hidden">
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl flex flex-col max-h-[90dvh]">
             <div class="flex justify-between items-center pb-2 border-b border-slate-800">
                 <h3 class="text-xs font-black tracking-wide text-pink-400 flex items-center gap-1">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> Itinerary Setup Wizard
@@ -2099,12 +2118,12 @@
                 Select items from your synchronized repository to populate the daily execution matrix route.
             </p>
             <div id="wizardBlueprintSlotsContainer" class="space-y-2 overflow-y-auto subtle-scrollbar flex-1 pr-1 py-1"></div>
-            <button onclick="saveGeneratedWizardSequenceToActiveDay()" class="w-full py-3 bg-gradient-to-r from-pink-600 to-purple-600 font-bold text-xs uppercase tracking-wider rounded-xl text-white shadow-lg shadow-pink-600/20"><i class="fa-solid fa-floppy-disk mr-1.5"></i> Create List</button>
+            <button onclick="saveGeneratedWizardSequenceToActiveDay()" class="w-full py-3 bg-gradient-to-r from-pink-600 to-purple-600 font-bold text-xs uppercase tracking-wider rounded-xl text-white shadow-lg shadow-pink-600/20"><i class="fa-solid fa-floppy-disk mr-1.5"></i> Create list</button>
         </div>
     </div>
 
     <div id="itineraryCreationDrawerModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[999] flex items-end hidden transition-all duration-300">
-        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto no-scrollbar shadow-2xl relative">
+        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[90dvh] overflow-y-auto no-scrollbar shadow-2xl relative">
             <div class="flex justify-between items-center pb-2 border-b border-slate-800">
                 <h3 class="text-sm font-black flex items-center gap-2 text-pink-400">
                     <i id="itinDrawerTitleIcon" class="fa-solid fa-route"></i>
@@ -2192,7 +2211,7 @@
 
                 <button id="buildItinerarySubmitBtn" onclick="generateIntelligentItinerary()" disabled class="w-full mt-2 bg-gradient-to-r from-pink-600 to-purple-600 text-center font-black py-3.5 rounded-xl text-white shadow-lg shadow-pink-600/20 text-xs uppercase tracking-wider active:scale-95 transition-transform opacity-50 grayscale cursor-not-allowed">
                     <i id="itinDrawerSubmitIcon" class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>
-                    <span id="itinDrawerSubmitLabel">Build Itinerary</span>
+                    <span id="itinDrawerSubmitLabel">Build itinerary</span>
                 </button>
             </div>
         </div>
@@ -2208,7 +2227,7 @@
             <!-- Month navigation -->
             <div class="flex justify-between items-center mb-4">
                 <button onclick="changeMultiCalendarMonth(-1)" class="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-200 bg-slate-800 rounded-full"><i class="fa-solid fa-chevron-left"></i></button>
-                <h3 id="calendarMonthTitle" class="text-sm font-black text-slate-200 tracking-wide">Month Year</h3>
+                <h3 id="calendarMonthTitle" class="text-sm font-black text-slate-200 tracking-wide">Choose dates</h3>
                 <button onclick="changeMultiCalendarMonth(1)" class="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-200 bg-slate-800 rounded-full"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
             <div class="grid grid-cols-7 gap-1 text-center mb-2">
@@ -2222,7 +2241,7 @@
                     <i class="fa-solid fa-rotate-left mr-1"></i>Reset
                 </button>
                 <button id="calConfirmBtn" onclick="closeMultiDatePickerModal()" class="flex-1 py-3 bg-gradient-to-r from-pink-600 to-purple-600 text-white font-black text-xs rounded-xl uppercase tracking-wider shadow-lg shadow-pink-900/30 active:opacity-90 transition-opacity">
-                    <i class="fa-solid fa-check mr-1.5"></i>Confirm Dates
+                    <i class="fa-solid fa-check mr-1.5"></i>Confirm dates
                 </button>
             </div>
         </div>
@@ -2242,10 +2261,10 @@
     </div>
 
     <div id="inlineUnscheduledSpotsDrawer" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[999] flex items-end hidden transition-all duration-300">
-        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[85vh] overflow-y-auto subtle-scrollbar shadow-2xl relative flex flex-col">
+        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[85dvh] overflow-y-auto subtle-scrollbar shadow-2xl relative flex flex-col">
             <div class="flex justify-between items-start pb-2 border-b border-slate-800 shrink-0">
                 <div class="flex flex-col">
-                    <h3 class="text-sm font-black text-slate-200">Unscheduled Spots</h3>
+                    <h3 class="text-sm font-black text-slate-200">Unscheduled spots</h3>
                     <span class="text-[9px] font-bold text-slate-500 mt-0.5">Showing places according to selected city filter.</span>
                 </div>
                 <button onclick="closeInlineUnscheduledSpotDrawer()" class="w-7 h-7 bg-slate-800 rounded-full flex items-center justify-center text-slate-400 text-xs font-bold active:bg-slate-700 transition-colors shrink-0"><i class="fa-solid fa-xmark"></i></button>
@@ -2291,7 +2310,7 @@
             <div class="shrink-0 px-3 pt-2 pb-3 border-t border-slate-800">
                 <button onclick="unhideAllAndCloseDrawer()"
                         class="w-full bg-gradient-to-r from-pink-600 to-purple-600 text-white text-[12px] font-black tracking-wide rounded-xl py-3 active:opacity-80 transition-opacity shadow-lg shadow-pink-500/20">
-                    <i class="fa-solid fa-eye mr-2"></i>Unhide All
+                    <i class="fa-solid fa-eye mr-2"></i>Unhide all
                 </button>
             </div>
         </div>
@@ -2404,7 +2423,7 @@
             <div class="px-5 pb-10 pt-3">
                 <button onclick="confirmCustomTimePicker()"
                         class="w-full py-3.5 bg-gradient-to-r from-pink-600 to-purple-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-pink-600/20 active:scale-95 transition-transform">
-                    <i class="fa-solid fa-check mr-1.5"></i> Confirm Time
+                    <i class="fa-solid fa-check mr-1.5"></i> Confirm time
                 </button>
             </div>
         </div>
@@ -2533,14 +2552,14 @@
         <!-- Panel — slides down from top -->
         <div id="itinFilterSheetPanel"
              class="itin-filter-sheet-panel absolute top-0 left-0 right-0 bg-slate-950 border-b border-slate-800/80 rounded-b-3xl flex flex-col"
-             style="max-height:82vh;">
+             style="max-height:82vh;max-height:82dvh;">
             <!-- Header -->
             <div class="flex-shrink-0 flex items-center justify-between px-5 py-4 border-b border-slate-800/60">
                 <div class="flex items-center gap-2.5">
                     <div class="w-8 h-8 rounded-xl bg-pink-500/10 border border-pink-500/20 flex items-center justify-center">
                         <i class="fa-solid fa-route text-pink-400 text-[11px]"></i>
                     </div>
-                    <h2 class="text-[13px] font-black text-slate-200">Select Itinerary</h2>
+                    <h2 class="text-[13px] font-black text-slate-200">Select trip</h2>
                 </div>
                 <button onclick="closeItineraryFilterSheets()"
                         class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"
@@ -2571,7 +2590,7 @@
         <!-- Panel — slides down from top -->
         <div id="itinDayFilterSheetPanel"
              class="itin-filter-sheet-panel absolute top-0 left-0 right-0 bg-slate-950 border-b border-slate-800/80 rounded-b-3xl flex flex-col"
-             style="max-height:82vh;">
+             style="max-height:82vh;max-height:82dvh;">
             <!-- Header -->
             <div class="flex-shrink-0 flex items-center justify-between px-5 py-4 border-b border-slate-800/60">
                 <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -2580,7 +2599,7 @@
                             style="-webkit-tap-highlight-color:transparent;">
                         <i class="fa-solid fa-arrow-left text-[10px] pointer-events-none"></i>
                     </button>
-                    <h2 id="itinDayFilterSheetTitle" class="text-[13px] font-black text-slate-200 truncate">Select Day</h2>
+                    <h2 id="itinDayFilterSheetTitle" class="text-[13px] font-black text-slate-200 truncate">Select day</h2>
                 </div>
                 <button onclick="closeItineraryFilterSheets()"
                         class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold ml-2 shrink-0"

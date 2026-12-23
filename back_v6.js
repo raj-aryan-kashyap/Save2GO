@@ -158,6 +158,54 @@
     const openers = new Map();      // layer element → element focused before it opened
     function isRealLayer(el) { return el && el.id !== 'globalFloatingActionPlusButton' && el !== document.body; }
     function focusables(el) { return [...el.querySelectorAll(FOCUSABLE)].filter(x => x.offsetParent !== null && !x.closest('[inert]')); }
+    // ── UX-0-08 (batch 35, 23 Dec 2026): real dialog semantics for every modal ──────────────────────
+    // Before: 26 of 39 modal roots lacked role="dialog"/"alertdialog", aria-modal or an accessible name
+    // (VoiceOver said "group" or read the first button). Now every layer root in LAYERS, every .v6-sheet and
+    // every [role=dialog] gets: role (alertdialog for confirm/result/error dialogs, RUI-85), aria-modal="true"
+    // and aria-labelledby pointing at its visible title (or an aria-label when it has no title). A wrapper whose
+    // child already is the dialog completes the child instead, so dialogs never nest. Runs at start and again
+    // on every open (syncFocus), so dialogs built later by JS get the same treatment.
+    const DLG_ALERT = new Set(['settingsConfirmModal', 'settingsPurgeModal', 'settingsResultModal', 'thematicConfirmModal', 'gpsInstructionsOverlayModal', 'v6Dialog']);
+    const DLG_NAME = { buildingItineraryLoaderPopup: 'Building your trip', customTimePickerModal: 'Choose a time', itinCalendarModal: 'Choose dates',
+        noteExpandedOverlayHUD: 'Note', mapDetailTrayHUD: 'Spot details', v6SpotsSheet: 'Spots in view', userModal: 'Choose your profile' };
+    let dlgSeq = 0;
+    function hasName(el) {
+        if ((el.getAttribute('aria-label') || '').trim()) return true;
+        const lb = el.getAttribute('aria-labelledby');
+        return !!lb && lb.split(/\s+/).every(id => { const t = document.getElementById(id); return t && t.textContent.trim(); });
+    }
+    function dialogize(el) {
+        if (!el || el.nodeType !== 1 || el === document.body || el.id === 'globalFloatingActionPlusButton') return;
+        // UX-0-06 (batch 36): one grabber rule: decorative, hidden from screen readers (Close/Escape/Back are the routes)
+        el.querySelectorAll('.v6-sheet-handle').forEach(h => h.setAttribute('aria-hidden', 'true'));
+        if (el.classList.contains('v6-sheet-overlay')) return;   // a scrim, not the dialog (its .v6-sheet is handled itself)
+        const own = el.getAttribute('role') || '';
+        let inner = /dialog/.test(own) ? null : el.querySelector('[role="dialog"], [role="alertdialog"]');
+        // Profile / Settings / Tasks put role="dialog" on the scrolling body, which left their title and Close button
+        // outside the modal (hidden from VoiceOver by aria-modal). Move the semantics up to the whole sheet.
+        if (inner && [...el.querySelectorAll('button, [href], input, select, textarea')].some(b => !inner.contains(b))) {
+            ['role', 'aria-modal', 'aria-label', 'aria-labelledby'].forEach(a => {
+                if (inner.hasAttribute(a) && !el.hasAttribute(a)) el.setAttribute(a, inner.getAttribute(a));
+                inner.removeAttribute(a);
+            });
+            inner = null;
+        }
+        const t = inner || el;
+        if (!/dialog/.test(t.getAttribute('role') || '')) t.setAttribute('role', DLG_ALERT.has(el.id) ? 'alertdialog' : 'dialog');
+        t.setAttribute('aria-modal', 'true');
+        if (hasName(t)) return;
+        const h = [...t.querySelectorAll('h1, h2, h3, h4, .v6-sheet-title, [id$="Title"], [class*="-title"]')]
+            .find(x => x.closest('[role="dialog"], [role="alertdialog"]') === t && x.textContent.trim() && x.textContent.trim().length < 80);
+        const hEmpty = h ? null : [...t.querySelectorAll('[id$="Title"]')].find(x => x.closest('[role="dialog"], [role="alertdialog"]') === t);   // filled in on open
+        if (h || hEmpty) { const x = h || hEmpty; if (!x.id) x.id = 's2gDlgTitle' + (++dlgSeq); t.setAttribute('aria-labelledby', x.id); }
+        else if (DLG_NAME[el.id]) t.setAttribute('aria-label', DLG_NAME[el.id]);
+    }
+    function dialogizeAll() {
+        for (const [get] of LAYERS) { try { dialogize(get()); } catch (_) {} }
+        document.querySelectorAll('.v6-sheet, [role="dialog"], [role="alertdialog"]').forEach(dialogize);
+    }
+    window.s2gDialogize = dialogize;   // for dialogs created later by other files
+
     function syncFocus() {
         const layers = openLayers();
         const next = layers.length ? layers[0].el : null;
@@ -173,9 +221,10 @@
             const a = document.activeElement;
             openers.set(next, (a && a !== document.body && !next.contains(a)) ? a : null);
         }
-        const role = next.getAttribute('role');
-        if (!role) next.setAttribute('role', 'dialog');
-        if ((next.getAttribute('role') || '').indexOf('dialog') >= 0) next.setAttribute('aria-modal', 'true');
+        // UX-0-08 (batch 35, 23 Dec 2026): one shared helper gives the layer role + aria-modal + a name.
+        // Before: only role/aria-modal were added here (no name), and a wrapper whose child already was the
+        // dialog (Profile, Tasks, Settings bodies) became a dialog inside a dialog.
+        dialogize(next);
         if (!next.contains(document.activeElement)) {
             // Focus the dialog itself (screen readers read its name; no keyboard pops up)
             const target = next.querySelector('[role="dialog"], [role="alertdialog"]') || next;
@@ -201,10 +250,29 @@
         else if (!e.shiftKey && (a === last || !top.el.contains(a))) { e.preventDefault(); first.focus(); }
     }, true);
 
+    // ── UX-0-06 (batch 36, 23 Dec 2026): closed sheets are out of reach; the + button never sits over a sheet ──
+    // Before: 41 controls inside closed, off-screen sheets (filter sheets, route, privacy, day, spots…) were still in
+    // the Tab order and the accessibility tree, and the + button could be drawn over the currency sheet when another
+    // close path called _setFabsVisible(true). Now: .v6-sheet:not(.is-open) is visibility:hidden after its slide
+    // (style.css); the older parked containers below get inert + aria-hidden while parked (un-parked at once by the
+    // MutationObserver when they open); and body.s2g-layer-open hides the + button while any sheet or dialog is up.
+    const PARKED = ['unifiedFilterSheet', 'itinFilterSheet', 'itinDayFilterSheet'];
+    const NO_FAB_HIDE = new Set(['v6Hub', 'mapLayerStyleDropdownDeck']);
+    function syncParked() {
+        PARKED.forEach(id => {
+            const el = $(id); if (!el) return;
+            const parked = !visible(el);   // inert changes neither layout nor pointer-events, so this is stable
+            if (parked && !el.hasAttribute('data-s2g-parked')) { el.setAttribute('data-s2g-parked', ''); el.inert = true; el.setAttribute('aria-hidden', 'true'); }
+            else if (!parked && el.hasAttribute('data-s2g-parked')) { el.removeAttribute('data-s2g-parked'); el.inert = false; el.removeAttribute('aria-hidden'); }
+        });
+        const real = openLayers().filter(l => isRealLayer(l.el) && !NO_FAB_HIDE.has(l.el.id));
+        document.body.classList.toggle('s2g-layer-open', real.length > 0);
+    }
     function check() {
         checkTimer = null;
         if (consumable()) arm(); else disarm();
         try { syncFocus(); } catch (err) { console.warn('[back_v6] focus', err); }
+        try { syncParked(); } catch (err) { console.warn('[back_v6] park', err); }
     }
     function scheduleCheck(ms) {
         if (checkTimer) clearTimeout(checkTimer);
@@ -224,6 +292,9 @@
         for (const m of muts) {
             const t = m.target;
             if (t.nodeType === 1 && t.closest && t.closest('.leaflet-container')) continue;
+            // UX-0-06 (batch 36): a parked container that is opening is un-parked now (microtask), not 160 ms later,
+            // so a tap or a focus() right after open is never swallowed by inert.
+            PARKED.forEach(id => { const el = $(id); if (el && el.hasAttribute('data-s2g-parked') && visible(el)) { el.removeAttribute('data-s2g-parked'); el.inert = false; el.removeAttribute('aria-hidden'); } });
             scheduleCheck();
             return;
         }
@@ -231,8 +302,112 @@
     function start() {
         mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
         scheduleCheck(500);
+        try { dialogizeAll(); } catch (e) { console.warn('[back_v6] dialogs', e); }
+        setTimeout(() => { try { dialogizeAll(); } catch (_) {} }, 4000);   // after the V6 files build their sheets
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+
+    /* ── UX-0-06 · UX-B-02 · UX-C-08 · UX-F-08 (batch 36, 23 Dec 2026): ONE drag-to-dismiss for every sheet ──────
+       Before: every V6 sheet, the spot card and the Profile/Settings/Tasks sheets drew a 36×4 px grabber that did
+       nothing (no drag code anywhere outside the agenda reorder); the only ways out were ✕, scrim, Escape and Back.
+       Now: on the TOP open layer, a drag that starts on the grabber, the header, the top 32 px of the sheet, or on the
+       content while its scroll box is at the top and the move is downward, moves the sheet with the finger (CSS
+       `translate`, so it composes with each sheet's own transform and with the spot card's fill animation). Release
+       past 25 % of the sheet height (or a flick ≥ 0.5 px/ms after ≥ 30 px) closes the sheet through the SAME close
+       action Back and Escape use (LAYERS / ✕ button), so unsaved-changes prompts, focus return and the history guard
+       stay right. A shorter drag springs back. If the close is intercepted (e.g. the trip form asks "Discard this
+       trip?"), the sheet springs back under the dialog. Reduce Motion: no slide or spring, the sheet just closes or
+       returns. Inputs, sliders, the map, the agenda reorder grip and sideways drags never start a dismiss.
+       Grabber rule (one rule everywhere): the grabber is decorative (aria-hidden) with a 44 px tall touch strip; every
+       sheet keeps its visible Close button, Escape and Back for keyboard, switch and VoiceOver users (DET-11, MI-06). */
+    const GRAB_ZONE = '.v6-sheet-handle, .v6-sheet-head, .v6-spot-head, .v6-wx-head, [data-sheet-grab]';
+    const SURFACE = '.v6-sheet, .v6-sheet-body, .v6-sgcal, .weather-drawer-sheet, #mapDetailTrayHUD';
+    const NO_DRAG = 'input, textarea, select, [contenteditable="true"], [role="slider"], .leaflet-container, [data-act="grip"], [data-no-sheet-drag]';
+    const reduceMotion = () => (typeof window.s2gReduceMotion === 'function' ? window.s2gReduceMotion() : matchMedia('(prefers-reduced-motion: reduce)').matches);
+    let drag = null, suppressClickUntil = 0;
+    function scrollBox(t, surf) {
+        for (let p = t; p && p.nodeType === 1; p = p.parentElement) {
+            const oy = getComputedStyle(p).overflowY;
+            if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight + 1) return p;
+            if (p === surf) break;
+        }
+        return null;
+    }
+    function setT(el, px, ms) {
+        el.style.transition = ms ? `translate ${ms}ms cubic-bezier(0.2, 0.8, 0.2, 1)` : 'none';
+        el.style.translate = px ? `0 ${px}px` : '';
+    }
+    function endDrag(el, restoreTransition) {
+        el.style.translate = ''; el.style.transition = restoreTransition || '';
+        el.removeAttribute('data-s2g-dragging');
+    }
+    function onDown(e) {
+        if (drag || (e.button != null && e.button > 0) || e.isPrimary === false) return;
+        const layers = openLayers(); if (!layers.length) return;
+        const top = layers[0]; if (!isRealLayer(top.el)) return;
+        const t = e.target; if (!t || !t.closest || !top.el.contains(t)) return;
+        if (t.closest(NO_DRAG)) return;
+        let surf = t.closest(SURFACE);
+        if (!surf || !(top.el === surf || top.el.contains(surf) || surf.contains(top.el))) return;
+        if (surf.closest('.v6-sheet') && surf.closest('.v6-sheet') !== surf && top.el.contains(surf.closest('.v6-sheet'))) surf = surf.closest('.v6-sheet');
+        const r = surf.getBoundingClientRect();
+        const inGrab = !!t.closest(GRAB_ZONE) || (e.clientY - r.top) < 32;
+        const sc = inGrab ? null : scrollBox(t, surf);
+        if (sc && sc.scrollTop > 0) return;                      // the content scrolls first (IOS-44)
+        drag = { id: e.pointerId, top, surf, x0: e.clientX, y0: e.clientY, sc, on: false, dy: 0, h: r.height, last: [] };
+    }
+    function onMove(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+        if (!drag.on) {
+            if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+            if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || (drag.sc && drag.sc.scrollTop > 0)) { drag = null; return; }
+            drag.on = true;
+            drag.trans = drag.surf.style.transition;
+            drag.surf.setAttribute('data-s2g-dragging', '');
+            const a = document.activeElement;                    // keyboard down first (C-08 / F-08 edge case)
+            if (a && drag.surf.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur();
+            try { drag.surf.setPointerCapture && drag.surf.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        drag.dy = Math.max(0, dy);
+        drag.last.push([e.timeStamp || performance.now(), drag.dy]); if (drag.last.length > 5) drag.last.shift();
+        setT(drag.surf, drag.dy, 0);
+        if (e.cancelable) e.preventDefault();
+    }
+    function onUp(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        const g = drag; drag = null;
+        if (!g.on) return;
+        suppressClickUntil = Date.now() + 400;                   // the lift after a drag is not a tap
+        const L = g.last, v = L.length > 1 ? (L[L.length - 1][1] - L[0][1]) / Math.max(1, L[L.length - 1][0] - L[0][0]) : 0;
+        const dismiss = e.type !== 'pointercancel' && (g.dy > g.h * 0.25 || (v >= 0.5 && g.dy >= 30));
+        const rm = reduceMotion();
+        if (!dismiss) {
+            if (rm) endDrag(g.surf, g.trans);
+            else { setT(g.surf, 0, 200); setTimeout(() => { if (!drag || drag.surf !== g.surf) endDrag(g.surf, g.trans); }, 220); }
+            return;
+        }
+        if (!rm) setT(g.surf, Math.max(g.h, 200) + 40, 200); else endDrag(g.surf, g.trans);
+        suppressClickUntil = 0;                                  // the close action may itself click the ✕ button
+        try { g.top.close(g.top.el); } catch (err) { console.warn('[back_v6] drag close', err); }
+        suppressClickUntil = Date.now() + 400;
+        scheduleCheck(250);
+        // Did something stop the close (unsaved-changes prompt)? Then spring back under it.
+        setTimeout(() => {
+            const now = openLayers();
+            const intercepted = now.some(l => l.el === g.top.el) && now[0] && now[0].el !== g.top.el
+                && !(g.top.el.classList.contains('v6-sheet') && !g.top.el.classList.contains('is-open'));
+            if (intercepted) { if (rm) endDrag(g.surf, g.trans); else { setT(g.surf, 0, 200); setTimeout(() => endDrag(g.surf, g.trans), 220); } }
+            else setTimeout(() => endDrag(g.surf, g.trans), rm ? 0 : 380);   // the sheet's own close has hidden it by now
+        }, 140);
+    }
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('pointermove', onMove, true);
+    document.addEventListener('pointerup', onUp, true);
+    document.addEventListener('pointercancel', onUp, true);
+    // Touch: once a sheet drag has started, stop the browser from scrolling the content under it.
+    document.addEventListener('touchmove', e => { if (drag && drag.on && e.cancelable) e.preventDefault(); }, { capture: true, passive: false });
+    document.addEventListener('click', e => { if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); suppressClickUntil = 0; } }, true);
 
     // Exposed for QA and for future code that opens layers without DOM changes
     window.v6Back = { stepBack, check, openLayers: () => openLayers().map(o => o.el.id || o.el.className), state: () => ({ armed, suppressPop, consumable: consumable() }) };

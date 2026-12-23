@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // ================================================================
 // UX-B-37 (batch 16, 21 Dec 2026): walk totals and nearby-spot distances use the app's one formatter s2gFmtDistance (aap.js).
 // UX-B-37 (batch 23, 22 Dec 2026): the trip total "N km on foot" now uses it too, so it follows Distance units (was toFixed(1) + km).
@@ -41,15 +43,15 @@
     function fmtT(min) {
         if (min == null || isNaN(min)) return '';
         const d = new Date(2000, 0, 1, 0, Math.round(min));
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return d.toLocaleTimeString(s2gUiLocale(), s2gTimeOpts());
     }
     function dateObj(ds) { const [y, m, d] = String(ds).split('-').map(Number); return new Date(y, m - 1, d); }
-    const fmtD = (ds, o) => ds ? dateObj(ds).toLocaleDateString([], o || { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+    const fmtD = (ds, o) => ds ? dateObj(ds).toLocaleDateString(s2gUiLocale(), o || { weekday: 'short', day: 'numeric', month: 'short' }) : '';
     function fmtRange(a, b) {
         if (!a) return 'No dates';
         if (!b || a === b) return fmtD(a, { day: 'numeric', month: 'short' });
         const A = dateObj(a), B = dateObj(b);
-        if (A.getMonth() === B.getMonth()) return `${A.getDate()}–${B.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+        if (A.getMonth() === B.getMonth()) return `${A.getDate()}–${B.toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' })}`;
         return `${fmtD(a, { day: 'numeric', month: 'short' })} – ${fmtD(b, { day: 'numeric', month: 'short' })}`;
     }
     const daysBetween = (a, b) => Math.round((dateObj(b) - dateObj(a)) / 864e5);
@@ -124,7 +126,7 @@
     // offline "Will sync when online" (screen readers also hear "saved on this phone"). Changes are read out through a polite live region.
     const syncState = {};   // id → 'syncing' | 'saved' (= sent, unconfirmed) | 'offline'
     const sentAt = {};
-    const hm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const hm = t => new Date(t).toLocaleTimeString(s2gUiLocale(), s2gTimeOpts());
     function syncLive(id) {
         let el = $('v6TripSyncLive');
         if (!el) { el = document.createElement('div'); el.id = 'v6TripSyncLive'; el.className = 'sr-only'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
@@ -437,7 +439,7 @@
                 const hi = Math.max(...ds.map(d => d.tempMax ?? d.temp)), lo = Math.min(...ds.map(d => d.tempMin ?? d.temp));
                 const rain = ds.some(d => { const c = +d.wmoCode; return (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95; });
                 const el = document.querySelector(`[data-wx="${CSS.escape(it.id)}"]`);
-                if (el) el.innerHTML = `<i class="fa-solid ${rain ? 'fa-cloud-rain' : 'fa-cloud-sun'}"></i> ${lo}–${hi}°${rain ? ' · rain' : ''}`;
+                if (el) el.innerHTML = `<i class="fa-solid ${rain ? 'fa-cloud-rain' : 'fa-cloud-sun'}"></i> ${has('s2gTempVal') ? s2gTempVal(lo) : lo}–${has('s2gTempVal') ? s2gTempVal(hi) : hi}°${rain ? ' · rain' : ''}`;   // UX-0-20 (batch 37): °C/°F
             } catch (_) {}
         }
     }

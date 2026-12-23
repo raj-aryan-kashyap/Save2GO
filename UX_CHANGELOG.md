@@ -6,6 +6,187 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-23 · Batch 36: one sheet behaviour everywhere: drag to close, nothing behind closed sheets, dvh and 320 px / 200 % reflow
+
+**Release:** service worker `save2go-v5-r75` → `save2go-v5-r76`. Files: `back_v6.js`, `style.css`, `index.html`, `sw.js`. Screenshots: `ux-changes/batch-36/`.
+
+**Why these five:** four backlog items describe the same false promise: every sheet draws a grabber that does nothing (filter sheet, spot card, trip sheets). Batch 35 also left two problems: controls in closed sheets could still be reached with Tab, and the + button could be drawn over the currency sheet. UX-0-23 belongs here too, because sheet heights in `vh` and reflow at small sizes decide whether a sheet's header and button stay on screen. Everything is built as one helper in `back_v6.js`, and it uses the same close actions as Back and Escape.
+
+### 1 · One sheet behaviour: drag, Escape, Back, focus, closed sheets unreachable (UX-0-06)
+
+| | Before | After |
+|---|---|---|
+| Drag-to-dismiss | none (0 handlers; only the agenda reorder used pointer events) | one helper for the top open layer: grabber, header, top 32 px, or content scrolled to the top; the sheet follows the finger (CSS `translate`) |
+| Close rule | — | release past 25 % of height, or a flick ≥ 0.5 px/ms after ≥ 30 px → the layer's own close action (LAYERS / ✕), so prompts, focus return and the history guard stay the same; otherwise it springs back in 0.2 s |
+| Reduce Motion | — | no slide or spring: the sheet just closes or goes back |
+| Never starts a dismiss | — | inputs, sliders, the map, the agenda reorder grip, sideways drags, content that is scrolled (`scrollTop > 0`); an input that has focus is blurred first; the tap at the end of a drag doesn't count as a click |
+| Grabber rule | 36×4 decoration, read by nothing / sometimes unlabelled | one rule everywhere: decorative (`aria-hidden`, 13 of 13), 44 px tall × 132 px touch strip; ✕, Escape and Back stay the routes for keyboard and VoiceOver |
+| Controls in closed, off-screen sheets reachable by Tab | **41** (filter, route, privacy, day, spots, trip sheets, old filter panels) | **0**: `.v6-sheet:not(.is-open)` is `visibility:hidden` once it has slid away; the older parked panels get `inert` + `aria-hidden` (removed as soon as they open) |
+| + button while the currency sheet is open and some close path calls `_setFabsVisible(true)` | drawn on top of the sheet (batch 35 screenshot) | hidden: `body.s2g-layer-open` hides the + and its satellites while any sheet or dialog is open |
+
+![after](ux-changes/batch-36/after-filter-sheet-mid-drag-150px.png)
+
+### 2 · Spot card, filter sheet and trip sheets: the grabber works (UX-B-02, UX-C-08, UX-F-08)
+
+| Sheet (390×780 harness, dispatched PointerEvents) | Short drag | Long drag | Focus after |
+|---|---|---|---|
+| Filter sheet (702 px) | 60 px → springs back | 260 px → closes | back on the opener |
+| Filter sheet, content | scrolled list: 250 px drag → stays open | list at top: 250 px → closes | — |
+| Filter sheet, sideways 120 px | stays open | — | — |
+| Spot card | 40 px → follows to 35 px, springs back | 300 px from the head → closes via `dismissMapDetailTrayHUDCard` | back on the opener |
+| Spots in view | — | 70 px flick in 60 ms → closes | — |
+| Settings, Profile (sheet body), Weather, Currency (header), Route, Privacy, Sky overlay, Trip actions | — | 300 px → each closes | back on the opener (all 6 checked) |
+| Trip form with a name typed | — | 350 px → field blurred, **"Discard this trip?"**, sheet springs back under it | dialog's Cancel |
+| Touch | `touchmove` during a drag is `preventDefault`ed (content does not scroll under the finger) | | |
+
+![after](ux-changes/batch-36/after-trip-form-drag-asks-discard.png)
+
+### 3 · Dynamic viewport units and 320 px / 200 % reflow (UX-0-23, part)
+
+| | Before | After |
+|---|---|---|
+| Sheet heights in `vh` with no `dvh` | 16 declarations in `style.css`, 13 in `index.html` | each has a `dvh` line after the `vh` fallback (Tailwind `max-h-[90vh]` → `max-h-[90dvh]`); 0 vh-only sheet heights left |
+| Horizontal scroll at 320×568, root font 200 % (Map, Saved spots, Itinerary) | none | none |
+| Filter sheet, Settings, spot card, trip form at 320 / 200 % | header and primary button visible | same (checked) |
+| + button at 200 % | 96×96 (rem `w-12 h-12`), covered the list; its satellites opened in the old place | 48×48 at 16 px (px like its satellites) |
+| Saved spots count at 320 / 200 % | "310 spots in …" (title column squeezed to 91 px) | the row wraps; "310 spots in Paris" in full (288 px) |
+
+![before](ux-changes/batch-36/before-saved-320px-200pct-fab-96px.png) ![after](ux-changes/batch-36/after-saved-320px-200pct.png)
+
+Left for later: landscape rules (spot card: UX-B-36, batch 39; sheets: no `orientation` query yet); lifting the footer above the keyboard with `visualViewport`; V6 text is set in px, so it doesn't grow with the root font size. That needs a rem/`-apple-system-body` decision (UX-0-04).
+
+**Tests:** 390×780 harness with dispatched PointerEvents and a TouchEvent, on 13 surfaces (filter, spot card, spots in view, settings, profile, weather, currency, route, privacy, sky overlay, trip actions, trip form, plus Escape on currency and the Discard dialog, and Back via `v6Back.stepBack` on trip actions). Reduce Motion was stubbed: release left no transition, the sheet closed or returned at once. Tab probe of off-screen focusables: 41 → 0 (map markers excluded). + button over currency with a forced `_setFabsVisible(true)`: hidden, and visible again after Escape. Reflow probe at 320×568 / 200 % on 3 tabs and 4 sheets. `node` syntax check on `back_v6.js`. 0 POSTs. localStorage restored (36 keys, identical).
+
+---
+
+## 2026-12-23 · Batch 35: cross-cutting sweep — 44 px targets, dialog names, focus ring, Reduce Motion, copy
+
+**Release:** service worker `save2go-v5-r74` → `save2go-v5-r75`. Files: `style.css`, `back_v6.js`, `map.js`, `itin_map_v6.js`, `aap.js`, `itinerary.js`, `smart_search.js`, `index.html`, `sw.js`. Screenshots and the audit script: `ux-changes/batch-35/`.
+
+**Why these five:** they are app-wide rules that earlier batches fixed screen by screen. This batch measured what was left with one audit script run inside the 390×780 harness on 18 screens (Map, Saved spots, Itinerary, a trip day, spot card, filters, weather, currency, hub, settings, profile, tasks, add spot, AI Assist, route, trip form, settings confirm, the shared v6 dialog), fixed the rest centrally and re-ran the same script.
+
+| Audit (18 screens, unique offenders) | Before | After |
+|---|---|---|
+| Controls under 44 px (≥ 28) | 26 | 4 (route credit links "OSRM", "FOSSGIS", "OpenStreetMap", "Fix the map", now 30 px tall: inline attribution, documented exception) |
+| Controls under 28 px | 9 | 0 |
+| Focusable controls with no visible focus ring | 6 | 0 |
+| Modal roots without role + aria-modal + name (all 39–43 in the DOM) | 25 | 0 |
+| Visible elements animating > 200 ms or looping with Reduce Motion on | 0 (CSS rule from batch 24) | 0, plus 3 JS gaps closed |
+| UI labels in Title Case / dev words (whole DOM, user data excluded) | 14 | 1 ("AI Assist Smart Entry", left for batch 41, UX-E-24) |
+
+### 1 · Every primary target 44 px, nothing under 28 px (UX-0-05)
+
+| | Before | After |
+|---|---|---|
+| `.v6-btn` base (New trip, Show 5 more, dialog buttons) | 40 px (New trip 100×36) | min-height 44 px |
+| Star trip | 32×32 | 44×44 hit area (`::after` −6 px), visual 32 |
+| "Show all" (hidden-trips note) / "Copy to new dates" | 51×20 / 121×27 | 67×48 / 121×44 |
+| Filter sheet chips | 34 visual, 40 hit, row gap 6 | row gap 10, hit 44 (−5 px each side, so neighbours never share a zone) |
+| Filter search Go | 34×34 | 44×44 hit |
+| Currency: currency buttons, Swap, quick amounts, amount field | 36 / 34×34 / 32 / 36 | 44 / 44×44 / 44 (scroller padding so the hit area isn't clipped) / 44 |
+| Settings switches | 44×24 | 44×44 |
+| Spots pill on the map | 190×40 | 190×44 (inset limited to 2 px on the map, per the edge case) |
+| Sort spots | 137×40 | 137×44 |
+| Rename profile, tasks "Muted"/"Not needed" | 36×36, 76×28 | 44×44, 76×44 |
+| Add spot: priority pill, city "Clear" | 78×30, 32×18 | 78×44, 44×44 |
+| Route: Maps link / Coordinates / Car / On foot | 32 / 34 tall | 44 |
+
+![before](ux-changes/batch-35/before-currency-no-focus-ring-32px-amounts.png) ![after](ux-changes/batch-35/after-currency-focus-ring-44px-amounts.png)
+
+### 2 · Real dialog semantics for every modal (UX-0-08)
+
+| | Before | After |
+|---|---|---|
+| Where semantics come from | `back_v6.js` added role + aria-modal only to the top layer, never a name; Profile / Tasks / Settings bodies had role but no aria-modal; a wrapper could become a dialog inside a dialog | One shared helper `dialogize()` / `window.s2gDialogize` in `back_v6.js`, run at start, 4 s later and on every open: role (`alertdialog` for settings confirm/purge/result, thematic confirm, GPS), `aria-modal="true"`, `aria-labelledby` → the visible title (or a `[id$=Title]` filled on open, or an aria-label), never on scrims, never nested; if a child dialog left the title/Close outside the modal the semantics move up to the sheet |
+| Static check (all modal roots) | 25 of 39 incomplete | 0 of 40 |
+| Settings open → Escape | — | role/aria-modal/name present, focus inside; Escape closes, focus back on the avatar button |
+
+### 3 · Visible keyboard / switch focus (UX-0-09)
+
+| | Before | After |
+|---|---|---|
+| Rule | ~45 per-component `:focus-visible` rules; 12 `outline:none` with no replacement on search fields, sort select, trip-form inputs, currency amount, the v6 dialog's primary button | One global `:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px }` (3:1 on #161c28, touch never shows it); field wrappers (`.v6-search`, `.v6-fsearch`, `.v6-sl-sortsel`, `.v6-conv-row`) get the ring via `:focus-within`; `.v6-input`, the saved-search name and v6 dialog buttons get it explicitly |
+| Real Tab presses from the search field (8×) | — | search (ring on the field) → avatar → 6 chips → Filters: every stop 2 px ring |
+
+![after](ux-changes/batch-35/after-map-keyboard-focus-ring.png)
+
+### 4 · Reduce Motion gaps closed (UX-0-10)
+
+| | Before | After |
+|---|---|---|
+| CSS animations/transitions on 18 screens (Reduce Motion simulated by applying every `reduce` block) | 0 offenders (batch 24's global rule) | 0 |
+| One live check | `S2G_REDUCE_MQ` private to map.js; `itin_map_v6.js` read the setting once at load | `window.s2gReduceMotion()` shared; itinerary map reads it per call (day fan-in, stop fly-to) |
+| Leaflet zoom animation | pinch / wheel / double-tap zoom always animated | `zoomAnimation` and `markerZoomAnimation` off when Reduce Motion is on at launch (tested: both `false` with Reduce Motion stubbed on) |
+| Hidden-pins bubble wiggle | re-fired every 6 s | skipped under Reduce Motion |
+
+### 5 · Copy pass (UX-0-12)
+
+| Before | After |
+|---|---|
+| Clear Filter (×2), Run Search, Swap User, Create List, Build Itinerary (HTML + JS), Month Year, Confirm Dates, Unscheduled Spots, Unhide All, Confirm Time, Select Itinerary (×2), Select Day | Clear filter, Run search, Switch user, Create list, Build itinerary, Choose dates, Confirm dates, Unscheduled spots, Unhide all, Confirm time, Select trip, Select day |
+| GPS Active / GPS Syncing... / GPS Off | GPS on / Finding you… / GPS off (mapped centrally, any caller) |
+| Weather words "Partly Cloudy", "Thunderstorm w/ Hail"; moon "Waxing Gibbous" | "Partly cloudy", "Thunderstorm with hail", "Waxing gibbous" |
+| Profile list: "Select User" / "Server Error" | "Choose your profile" / "Couldn't load profiles. Check your connection, then reopen." |
+| "AI is refining..." , "All Cities", "Hide Completed" | real ellipsis, "All cities", "Hide completed" |
+| grep for "OSRM", "Raw:", "AI_ASSIST_CONFIG", "undefined" in user-visible strings | "OSRM" only as a routing credit (proper name); `OSRM error …` stays in console only; AI_ASSIST_CONFIG is in the Apps Script file, not the PWA |
+
+Left on purpose (owned by later batches): "AI Assist Smart Entry" title and "— verifying data structure…" AI progress text (batch 41: UX-E-21, UX-E-24); closed sheets' controls still reachable by Tab and the + button drawn over the currency sheet (batch 36, UX-0-06); the trip card and "Show all" redesign (batch 44).
+
+**Tests:** `node` parse check on all 15 JS files; audit before/after above (18 screens, harness iframe 390×780); static dialog check 0/40; 8 real Tab presses on Map; Settings open → Escape → focus returns to the avatar; Reduce Motion stubbed on: `s2gReduceMotion()` true, Leaflet zoom/marker animation false, 0 motion offenders on Map, filters, hub, trip day; no Sheet POSTs; localStorage restored (36 keys, identical).
+
+## 2026-12-23 · Batch 34: decisions applied — per-profile filters, Undo change for failed writes, moon in the sky score
+
+**Release:** service worker `save2go-v5-r73` → `save2go-v5-r74`. Files: `aap.js`, `filter_v6.js`, `spots_v6.js`, `ui_v6.js`, `map.js`, `style.css`, `sw.js`. Screenshots: `ux-changes/2026-12-23k/`.
+
+**Why these three:** product decisions the user approved on 23 Dec 2026 for UX-A-23, UX-E-01 and UX-D-37/UX-D-30.
+
+### 1 · Each profile keeps its own filters (UX-A-23)
+
+| | Before | After |
+|---|---|---|
+| Aryan sets Paris + Starred, switches to TestB | TestB saw Paris + Starred (filters were global); Aryan's saved searches stayed in memory | TestB sees its own saved filters (Spain, keyword mode) or defaults (all cities, Starred off, done hidden, no searches, AI mode) |
+| Switch back to Aryan | Whatever TestB left on | Paris + Starred + Aryan's active search, badge 2 |
+| Undo on "Switched to TestB" | Profile only | Profile and its exact filters (Paris + Starred) |
+| Storage | — | `s2g_filters_<user>` (city, categories, Starred, Show done, active search ids, day filter + paused categories, search mode); saved searches reloaded from `compass_custom_filters_<user>`; a day filter for another profile's trip is dropped |
+
+![after](ux-changes/2026-12-23k/a-switched-to-testb-own-filters.png) ![after](ux-changes/2026-12-23k/a-undo-back-to-aryan-paris-starred.png)
+
+### 2 · "Undo change" for failed star / visited writes (UX-E-01)
+
+| | Before | After |
+|---|---|---|
+| Failed write | Change stays, "Not saved", Retry only | Same, plus **Undo change** on the row's own line ("Not saved · Retry · Undo change"), the header line and the warning toast (second action) |
+| Undo change | — | Puts that spot back to the last confirmed value (stored as `prev` on the first unsent change), updates `compass_cache`, removes its queue entry, toast "Change undone · <spot>"; nothing is sent |
+| Queue | One entry per spot + action | Unchanged: star → unstar → star gave 1 entry with `prev: "Normal"` |
+
+![after](ux-changes/2026-12-23k/b-failed-star-retry-undo-change.png)
+
+### 3 · The moon counts only while it is in the sky (UX-D-37, UX-D-30)
+
+| Case (Paris, clear sky unless noted) | Before | After |
+|---|---|---|
+| Full moon up all night | 96 Excellent · "Best 5 PM – 8 AM" | 50 Fair · "Moon up all night" · "A bright moon (100% lit) is up all night; best for the moon and planets." |
+| Full moon setting 1:44 AM | 96 Excellent · whole night | 70 Good · "Best window: 2 – 8 AM" · "Bright moon until 1:44 AM — best after it sets (2 – 8 AM)." |
+| New moon | 99 Excellent | 99 Excellent (unchanged) |
+| 100% cloud + full moon | 10 Hidden | 10 Hidden (cloud cap still on top) |
+| 64% moon setting 1:44 AM, light haze | 92 | 76 Good · "Best 5 PM – 8 AM; moon sets at 1:44 AM, darkest after." |
+| 99% moon up, 40% low cloud | 86 | 45 Fair |
+| Map overlay point (clear, Bortle 3) | 67 for every hour (illum × 0.30) | 88 moon down / 44 full moon up |
+
+How: `s2gMoonGlare` (altitude from `s2gMoonAltRel` at mid-hour, place clock via `_sgSlotDate`) → an hour with the moon up loses illumination × `SG_MOON_MAX` (0.5); down costs nothing. Used by `_sgHourScore` (gauge, sentence, best window, hourly strip), `_sgpDayScore` (planner nights, saved places) and `_sgPointScore` (overlay). Without a known place the old formula is kept.
+
+![after](ux-changes/2026-12-23k/c-moon-sets-144am-verdict.png)
+
+### Decided, no change
+
+- UX-C-19: the Filters badge counts Starred.
+- UX-C-32: Recent keeps 8 searches; the restore bin keeps 30 days.
+- UX-B-25: closing the spot card after stepping returns to the original view.
+
+**Tests:** harness at 390×780, POSTs intercepted (4 captured, none sent). A: Aryan Paris+Starred → TestB (own/default, no leak) → Aryan (Paris+Starred) → TestB → snack Undo (Paris+Starred). B: stubbed `{"result":"error"}` replies; star and visited failures, row Undo and toast Undo, queue cleared, cache restored. C: synthetic payloads through `_renderStargazingPanel` with `_fetchWeatherDrawerData` stubbed; no weather API calls. `node` syntax check on all touched JS. localStorage restored from the start snapshot (36 keys, identical).
+
+---
+
 ## 2026-12-23 · Batch 33: Saved spots — honest star/visited writes, Refresh button, day plan numbers, sort names, AI Submit
 
 **Release:** service worker `save2go-v5-r72` → `save2go-v5-r73`. Files: `aap.js`, `spots_v6.js`, `ui_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots: `ux-changes/2026-12-23j/`.

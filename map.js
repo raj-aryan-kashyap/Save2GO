@@ -1,3 +1,5 @@
+// UX-0-20 (batch 37, 23 Dec 2026): dates and times here use s2gUiLocale() / s2gTimeOpts() (aap.js), so they follow the phone's
+// locale and 12/24 h. Before: [] / undefined (browser default) or forced 'en-US'.
 // map.js — production build, no mock/debug overrides
 
 // UX-B-22 (batch 16, 21 Dec 2026): camera moves honour Reduce Motion everywhere (map.js, ui_v6.js, itin_map_v6.js…).
@@ -6,6 +8,8 @@
 // flyTo becomes setView. Read live, so turning the setting on/off applies without a reload. Gestures are untouched.
 const S2G_REDUCE_MQ = (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)')) || { matches: false };
 function s2gReduceMotion() { return !!S2G_REDUCE_MQ.matches; }
+// UX-0-10 (batch 35, 23 Dec 2026): the one shared, live Reduce Motion check for every file (TD-36).
+window.s2gReduceMotion = s2gReduceMotion;
 
 // UX-B-23 (batch 27, 23 Dec 2026): one small haptic helper, used consistently.
 // Before: navigator.vibrate(12) only on the "You're here" pulse (and a note long-press).
@@ -453,7 +457,11 @@ function initLeafletMapEngineCanvas() {
         touchRotate: true,
         rotate: true,
         bounceAtZoomLimits: false,
-        fadeAnimation: false
+        fadeAnimation: false,
+        // UX-0-10 (batch 35, 23 Dec 2026): Leaflet's own zoom animations off under Reduce Motion (edge case in the item).
+        // Before: pinch / wheel / double-tap zoom always animated 250 ms. Now: jumps when Reduce Motion is on at launch.
+        zoomAnimation: !s2gReduceMotion(),
+        markerZoomAnimation: !s2gReduceMotion()
     }).setView([initialView.lat, initialView.lng], initialView.zoom);
 
     // Tile credit line — required by Stadia / CARTO / Esri free-tier terms.
@@ -702,10 +710,13 @@ function updateGpsHudStatus(statusKey, labelText) {
     if (!btn || !iconFrame || !textFrame) return;
 
     // Use the provided label; fall back to sensible defaults per state
-    textFrame.innerText = labelText
-        || (statusKey === 'active'  ? 'GPS Active'
-          : statusKey === 'syncing' ? 'GPS Syncing...'
-          :                           'GPS Off');
+    // UX-0-12 (batch 35, 23 Dec 2026): sentence case and a real ellipsis for every caller's label.
+    // Before: "GPS Active" / "GPS Syncing..." / "GPS Off". Now: "GPS on" / "Finding you…" / "GPS off".
+    const _gpsCopy = { 'GPS Active': 'GPS on', 'GPS Syncing...': 'Finding you…', 'GPS Off': 'GPS off' };
+    textFrame.innerText = _gpsCopy[labelText] || labelText
+        || (statusKey === 'active'  ? 'GPS on'
+          : statusKey === 'syncing' ? 'Finding you…'
+          :                           'GPS off');
 
     // ── Compact inline style (fits inside the 16 px HUD cycle slot) ──────────
     // Colours are applied on the button element so they inherit to both children.
@@ -2291,7 +2302,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
                 fetchWeatherForCoords(parseFloat(wLat), parseFloat(wLng)).then(w => {
                     const badge = document.getElementById('trayWeatherBadge');
                     if (w && badge) {
-                        badge.innerHTML = `<i class="fa-solid ${w.iconClass} text-[10px]"></i><span>${w.temp}°</span>`;
+                        badge.innerHTML = `<i class="fa-solid ${w.iconClass} text-[10px]"></i><span>${s2gTempVal(w.temp)}°</span>`;
                     }
                 });
             }
@@ -2795,12 +2806,12 @@ function _applyMapWeatherData(w) {
     }
     _setMapWeatherWidgetContent(
         `<i class="fa-solid ${w.iconClass} text-[12px] shrink-0"></i>` +
-        `<span class="text-[10px] font-black uppercase tracking-wider text-slate-300 shrink-0 leading-none">${w.temp}°C</span>` +
+        `<span class="text-[10px] font-black uppercase tracking-wider text-slate-300 shrink-0 leading-none">${s2gFmtTemp(w.temp)}</span>` +
         `<div class="w-px h-3 bg-slate-700 shrink-0"></div>` +
         `<div class="flex-1 overflow-hidden relative" style="height:1.1em">` +
             `<div class="absolute weather-ticker-anim" style="top:0;left:0">` +
-                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: ${w.feelsLike ?? w.temp}°C</span>` +
-                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: ${w.feelsLike ?? w.temp}°C</span>` +
+                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: ${s2gFmtTemp(w.feelsLike ?? w.temp)}</span>` +
+                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: ${s2gFmtTemp(w.feelsLike ?? w.temp)}</span>` +
             `</div>` +
         `</div>`
     );
@@ -3778,7 +3789,10 @@ async function _sgFetchGridScores(points, signal, track, doneOffset = 0) {
                     const h = _sgExtractHourlySlot(hourly, idx);
                     hourlyScores.push({
                         timeStr,
-                        score:    _sgPointScore(h, bortle, elev, 1.0),
+                        score:    _sgPointScore(h, bortle, elev, 1.0, (() => {   // batch 34: moon up at this point + hour?
+                            if (typeof s2gMoonGlare !== 'function') return null;
+                            const g = s2gMoonGlare(new Date(Date.parse(timeStr + ':00Z') + 30 * 60000), pt.lat, pt.lon, _sgMoonIllumination());
+                            return g ? g.glare : null; })()),
                         cloud:    h?.cloud_cover          ?? null,
                         humidity: h?.relative_humidity_2m ?? null,
                     });
@@ -3828,7 +3842,7 @@ async function _sgFetchGridScores(points, signal, track, doneOffset = 0) {
 //    finalScore       = baseScore × seeingMod × wcPenalty × moonMod × aodMod × darknessMod
 //
 // forceDarkMod: optional — pass 1.0 when scoring tonight's hours (sun is below -18°)
-function _sgPointScore(current, bortle, elev, forceDarkMod) {
+function _sgPointScore(current, bortle, elev, forceDarkMod, moonGlare) {
     const cloud   = current?.cloud_cover          ?? 50;   // 0–100 %
     const precip  = current?.precipitation        ?? 0;    // mm/h
     const hum     = current?.relative_humidity_2m ?? 70;   // %
@@ -3894,7 +3908,11 @@ function _sgPointScore(current, bortle, elev, forceDarkMod) {
                     : 1.0;
 
     // Moon: full moon reduces effective sky darkness by up to 30%
-    const moonMod = 1 - _sgMoonIllumination() * 0.30;
+    // Decision C (batch 34, 23 Dec 2026): for tonight's hours the caller passes the moon's glare at this point and
+    // hour (0 when the moon is below the horizon) — same rule as Tonight's sky (s2gMoonGlare, SG_MOON_MAX).
+    // Before: 1 − illumination × 0.30 for every hour, moon up or not.
+    const moonMod = moonGlare != null ? 1 - (typeof SG_MOON_MAX === 'number' ? SG_MOON_MAX : 0.5) * moonGlare
+                                      : 1 - _sgMoonIllumination() * 0.30;
 
     // Aerosol modifier (wildfire smoke, Saharan dust — regional, set at centre)
     const aodMod = _sgCenterAodMod;
@@ -4716,7 +4734,7 @@ function _rteAgeText(savedAt) {
     if (h < 24) return `saved ${h} h ago`;
     if (d === 1) return 'saved yesterday';
     if (d < 30) return `saved ${d} days ago`;
-    try { return 'saved ' + new Date(Number(savedAt)).toLocaleDateString([], { day: 'numeric', month: 'short' }); } catch (_) { return 'saved a while ago'; }
+    try { return 'saved ' + new Date(Number(savedAt)).toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' }); } catch (_) { return 'saved a while ago'; }
 }
 function _rteNamesText(from, to) {
     if (!from && !to) return '';

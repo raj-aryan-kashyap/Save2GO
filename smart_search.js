@@ -1201,7 +1201,7 @@ function _ssSetAiBadge(state, extra) {
             break;
         case 'refining':
             dot.className    = 'w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0 ss-badge-pulse';
-            text.textContent = 'AI is refining...';
+            text.textContent = 'AI is refining…';   // UX-0-12 (batch 35, 23 Dec 2026): real ellipsis
             text.style.color = 'rgba(167,139,250,0.85)';
             break;
         case 'refined':
