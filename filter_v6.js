@@ -115,8 +115,46 @@
     // UX-C-18 (batch 18, 21 Dec 2026): snacks with an action last 8 s by default (was 5 s), and a new snack no
     // longer wipes an earlier Undo: the older one moves up as #v6SnackPrev and keeps its own action and time
     // (at most 2 visible). Before: a second snack replaced the first, so its Undo was lost.
+    // UX-A-16 (batch 24, 23 Dec 2026): a snackbar with an action pauses while it is pressed, hovered or has
+    // keyboard focus (MI-87), for the newest and the stacked older one alike, and resumes with the time it had
+    // left. Before: both kept counting down under the user's finger, so Undo could vanish mid-reach.
+    function armSnack(el, ms, onEnd) {
+        clearTimeout(el._t); el._left = ms; el._end = onEnd; el._until = Date.now() + ms;
+        if (!el._paused) el._t = setTimeout(onEnd, ms);
+        if (el._pausable) return;
+        el._pausable = true;
+        const pause = () => { if (el._paused || !el._end) return; el._paused = true; clearTimeout(el._t); el._left = Math.max(0, el._until - Date.now()); el.classList.add('is-held'); };
+        const resume = () => {
+            if (!el._paused) return;
+            if (el.matches(':hover') || el.contains(document.activeElement)) return;
+            el._paused = false; el.classList.remove('is-held');
+            const left = Math.max(el._left || 0, 2000); el._until = Date.now() + left; el._t = setTimeout(el._end, left);
+        };
+        el.addEventListener('pointerenter', pause); el.addEventListener('pointerdown', pause); el.addEventListener('focusin', pause);
+        el.addEventListener('pointerleave', () => setTimeout(resume, 0)); el.addEventListener('focusout', () => setTimeout(resume, 0));
+    }
+    // UX-C-23 (batch 29, 23 Dec 2026): the bottom snackbar keeps 12 px clear of an open sheet's footer and of the
+    // on-screen keyboard. Before: fixed at nav bar + 20 px (96 px), which only cleared the 69 px filter footer by
+    // chance and sat under a taller footer or the keyboard. Duration (8 s with an action, batch 18), pause on hold
+    // and the 59×44 px Undo (batch 24) and the dialog queue (batch 25) were already done.
+    function placeSnack(el) {
+        if (!el || el.classList.contains('is-top')) { if (el) el.style.bottom = ''; return; }
+        el.style.bottom = '';
+        let need = 0;
+        const foots = [...document.querySelectorAll('.v6-sheet.is-open .v6-ffoot')].filter(f => f.offsetParent && f.getBoundingClientRect().height);
+        const foot = foots[foots.length - 1];
+        if (foot) need = window.innerHeight - foot.getBoundingClientRect().top + 12;
+        const vv = window.visualViewport;
+        if (vv && vv.height < window.innerHeight - 80) need = Math.max(need, window.innerHeight - (vv.offsetTop + vv.height) + 12);
+        const base = parseFloat(getComputedStyle(el).bottom) || 0;
+        if (need > base) el.style.bottom = Math.round(need) + 'px';
+    }
     function snack(msg, actionLabel, onAction, ms, opts) {
         if (ms == null) ms = actionLabel ? 8000 : 5000;
+        // UX-A-34 (batch 25, 23 Dec 2026): a snackbar raised under an open dialog waits until it closes (one layer at a time)
+        if (typeof window.s2gAnyDialogOpen === 'function' && window.s2gAnyDialogOpen() && typeof window.s2gDeferUntilNoDialog === 'function') {
+            window.s2gDeferUntilNoDialog(() => snack(msg, actionLabel, onAction, ms, opts), 'snack'); return;
+        }
         let el = $('v6Snack');
         if (!el) {
             el = document.createElement('div');
@@ -125,12 +163,13 @@
             document.body.appendChild(el);
         }
         const old = $('v6SnackPrev'); if (old) { clearTimeout(old._t); old.remove(); }
-        const left = (el._until || 0) - Date.now();
+        const left = el._paused ? Math.max(el._left || 0, 2000) : (el._until || 0) - Date.now();
+        el._paused = false; el.classList.remove('is-held');
         if (el.classList.contains('is-on') && el._act && left > 600 && el.querySelector('.v6-snack-msg').textContent !== msg) {
             const prev = el.cloneNode(true), act = el._act;
-            prev.id = 'v6SnackPrev'; prev.classList.add('is-stacked'); prev.removeAttribute('role'); prev.removeAttribute('aria-live');
+            prev.id = 'v6SnackPrev'; prev.classList.add('is-stacked'); prev.classList.remove('is-held'); prev.removeAttribute('role'); prev.removeAttribute('aria-live');
             prev.querySelector('.v6-snack-btn').onclick = () => { clearTimeout(prev._t); prev.remove(); act(); };
-            prev._t = setTimeout(() => { prev.classList.remove('is-on'); setTimeout(() => prev.remove(), 250); }, left);
+            armSnack(prev, left, () => { prev._end = null; prev.classList.remove('is-on'); setTimeout(() => prev.remove(), 250); });
             document.body.appendChild(prev);
             requestAnimationFrame(() => {
                 const r = el.getBoundingClientRect();
@@ -140,6 +179,7 @@
             });
         }
         el.classList.toggle('is-top', !!(opts && opts.top));
+        placeSnack(el);
         el.querySelector('.v6-snack-msg').textContent = msg;
         const b = el.querySelector('.v6-snack-btn');
         b.textContent = actionLabel || '';
@@ -147,9 +187,8 @@
         el._act = actionLabel && onAction ? onAction : null;
         b.onclick = () => { el.classList.remove('is-on'); el._act = null; if (onAction) onAction(); };
         el.classList.add('is-on');
-        el._until = Date.now() + ms;
         clearTimeout(_snackTimer);
-        _snackTimer = setTimeout(() => { el.classList.remove('is-on'); el._act = null; }, ms);
+        armSnack(el, ms, () => { el.classList.remove('is-on'); el._act = null; });
     }
 
     window.v6Snack = snack;
@@ -158,11 +197,23 @@
     //  ACTIONS
     // ════════════════════════════════════════════════════════════════════
     function itinById(id) { return G.itins().find(i => i.id === id) || null; }
+    // UX-C-26 (batch 29, 23 Dec 2026): one day number everywhere. Before: the sheet row and snacks used the stored
+    // dayIndex + 1, while the map chip, days view and list skip suggested (hidden) days, so "Day 2" here could be
+    // "Day 1" on the chip. Now: the visible number (same rule as v6ItinDayContext().dayNo).
+    function visDayNo(it, idx) {
+        const real = ((it && it.days) || []).map((d, i) => ({ d, i })).filter(x => !x.d || !x.d.isSuggested);
+        const k = real.findIndex(x => x.i === idx);
+        return k >= 0 ? k + 1 : (idx || 0) + 1;
+    }
     function dayLabel(f) {
         if (!f) return '';
         const it = itinById(f.itineraryId);
-        return `Day ${(f.dayIndex || 0) + 1}${it ? ' · ' + (it.title || 'Untitled') : ''}`;
+        return `Day ${visDayNo(it, f.dayIndex || 0)}${it ? ' · ' + (it.title || 'Untitled') : ''}`;
     }
+    // Local calendar date for a stored "YYYY-MM-DD" (new Date('2026-07-14') is UTC midnight → the day before west of UTC)
+    const dayDateText = (d) => { try { if (!d || !d.date) return ''; const x = new Date(/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date + 'T00:00:00' : d.date);
+        return isNaN(x) ? '' : x.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); } catch (_) { return ''; } };
+    const stopsWord = n => n ? `${n} ${n === 1 ? 'stop' : 'stops'}` : 'No stops yet';
 
     // City: keep categories that exist in the new city; tell the user about the rest
     function chooseCity(city) {
@@ -270,7 +321,7 @@
         if (G.tab() !== 'itinerary') {
             G.cats().forEach(c => out.push(c));
             if (G.itin()) out.push('Itinerary day');
-            G.filters().filter(f => G.active().has(f.id)).forEach(f => out.push('“' + f.name + '”'));
+            G.filters().filter(f => G.active().has(f.id)).forEach(f => out.push('“' + dn(f) + '”'));
         }
         if (G.starred()) out.push('Starred');
         return out;
@@ -367,10 +418,13 @@
         if (q.length < 2) { kwResult = { error: 'Type at least 2 letters' }; render(); return 0; }
         if (!has('_kwRunSearch')) return 0;
         const ids = _kwRunSearch(q);
-        const label = q.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ').slice(0, 22);
+        // UX-C-14 (batch 28, 23 Dec 2026): chip name = the user's words, first letter raised, cut at a word with "…".
+        // Before: Title Case + lowercased rest, 22 chars ("rooftop bar" → "Rooftop Bar", "MoMA" → "Moma").
+        // Messages quote the words exactly as typed.
+        const label = has('_ssQueryLabel') ? _ssQueryLabel(q) : q.slice(0, 24);
         if (!ids.length) {
-            kwResult = { error: `No spots match “${label}”. Try a shorter or different word.` };
-            if (opts.fromHeader && !opts.quiet) snack(`No spots match “${label}”`);
+            kwResult = { error: `No spots match “${q}”. Try a shorter or different word.` };
+            if (opts.fromHeader && !opts.quiet) snack(`No spots match “${q}”`);
             render();
             return 0;
         }
@@ -378,19 +432,43 @@
         const list = G.filters();
         const idx = list.findIndex(f => f.source === 'keyword' && _kwNorm(f.query || '') === norm);
         const id = idx >= 0 ? list[idx].id : 'kw_' + Date.now();
+        const before = idx >= 0 ? Object.assign({}, list[idx]) : null;   // UX-C-07 (batch 28): for Undo
         const obj = { id, name: label, tags: [], matchedRowIds: ids, query: q, source: 'keyword',
-                      createdAt: idx >= 0 ? list[idx].createdAt : Date.now(), updatedAt: Date.now() };
+                      createdAt: idx >= 0 ? list[idx].createdAt : Date.now(), updatedAt: Date.now(), usedAt: Date.now() };
+        // UX-C-32 (batch 30): re-running a search keeps its tier and the name the user gave it
+        if (before) { if ('pinned' in before) obj.pinned = before.pinned; if (before.userNamed) { obj.userNamed = true; obj.name = before.name; } }
         if (idx >= 0) list[idx] = obj; else list.push(obj);
         const prevOn = [...G.active()];
         G.active().add(id);
         const off = replaceActive(id, prevOn);   // UX-C-17 (batch 18)
+        if (!before) trimRecent(id);             // UX-C-32 (batch 30): Recent keeps the last 8
         _ssPersist(); renderCustomFilterButtons();
-        lastKw = { ids, label };
-        const sc = kwScope(ids, label);
-        kwResult = sc.inScope === 0 ? { error: sc.text, fix: sc.fix } : { ok: sc.text };
+        lastKw = { ids, label, id };
+        const sc = kwScope(ids, label, whereWord(obj));
+        kwResult = sc.inScope === 0 ? { error: sc.text, fix: sc.fix, id } : { ok: sc.text, id };
         lastKwScope = sc;
         refreshData(); render();
-        announceReplace(label, off, q);
+        // UX-C-07 (batch 28, 23 Dec 2026): a header keyword search confirms itself where the user is looking.
+        // Before: the only sign of success was a chip appearing in the (maybe scrolled) chip row; the count was
+        // inside the closed sheet. Now: the new chip scrolls into view and pulses once, and one snack says
+        // "“Bakery” · 6 spots in Paris" (or "Updated “bakery” · 7 spots" for a search that already existed) with
+        // Undo, which puts the previous searches and on/off state back exactly. When the search replaced others,
+        // the batch-18 "Showing … · … turned off · Keep both" snack carries the count instead (one message, not two).
+        // Searches run inside the sheet keep their in-sheet banner (no snack). Nothing in scope → header line (batch 17).
+        const cnt = sc.inScope === sc.total ? `${sc.total} ${sc.total === 1 ? 'spot' : 'spots'}${G.city() ? ' in ' + G.city() : ''}`
+                  : `${sc.inScope} of ${sc.total} spots${G.city() ? ' in ' + G.city() : ' shown'}`;
+        if (opts.fromHeader && has('v6PulseChip')) v6PulseChip(id);
+        if (opts.fromHeader && off.length) announceReplace(label, off, q, cnt);
+        else if (opts.fromHeader && sc.inScope > 0) {
+            snack(before ? `Updated “${label}” · ${cnt}` : `“${label}” · ${cnt}`, 'Undo', () => {
+                const L = G.filters(), k = L.findIndex(f => f.id === id);
+                if (k >= 0) { if (before) L[k] = before; else L.splice(k, 1); }
+                G.active().clear(); prevOn.forEach(x => G.active().add(x));
+                lastKw = null; lastKwScope = null; kwResult = null;
+                _ssPersist(); renderCustomFilterButtons(); refreshData(); if (isOpen()) render();
+                if (has('v6RenderChips')) v6RenderChips();
+            });
+        } else announceReplace(label, off, q);
         return ids.length;
     }
     // UX-C-17 (batch 18, 21 Dec 2026): a new search replaces the one(s) that are on, instead of widening the
@@ -407,16 +485,17 @@
         off.forEach(id => { if (G.filters().some(f => f.id === id)) G.active().add(id); });
         _ssPersist(); renderCustomFilterButtons(); refreshData(); render();
     }
-    function announceReplace(name, off, newQuery) {
+    function announceReplace(name, off, newQuery, count) {
         if (!off || !off.length) return;
         const cut = s => { s = String(s || ''); return s.length > 28 ? s.slice(0, 27) + '…' : s; };
         const fs = off.map(id => G.filters().find(f => f.id === id)).filter(Boolean);
         // Two searches can share a short name ("Quiet Garden Near"): then name them by their words
-        const clash = fs.some(f => f.name === name);
+        const clash = fs.some(f => dn(f) === name);
         if (clash && newQuery) name = cut(newQuery);
-        const names = fs.map(f => (clash && f.query) ? cut(f.query) : f.name).filter(Boolean);
+        const names = fs.map(f => (clash && f.query) ? cut(f.query) : dn(f)).filter(Boolean);
         if (!names.length) return;
-        snack(names.length === 1 ? `Showing “${name}” · “${names[0]}” turned off` : `Showing “${name}” · ${names.length} earlier searches turned off`,
+        const c = count ? ` · ${count}` : '';   // UX-C-07 (batch 28): header searches say the count here too
+        snack(names.length === 1 ? `Showing “${name}”${c} · “${names[0]}” turned off` : `Showing “${name}”${c} · ${names.length} earlier searches turned off`,
               names.length === 1 ? 'Keep both' : 'Keep all', () => keepPrevious(off));
     }
     // UX-C-29 (batch 17, 21 Dec 2026): count matches in the user's current scope (city + Starred + done
@@ -424,13 +503,14 @@
     // City = Paris and all 10 were in Spain, so the map showed none. Now: "“Tapas” · 10 spots, none in
     // Paris" + "Show all cities", or "2 of 10 spots in Paris". The saved search still keeps every match.
     let lastKw = null, lastKwScope = null;
-    function kwScope(ids, label) {
-        const scope = scopeRowIds(), total = ids.length;
+    // UX-C-32 (batch 30): "· saved" → "· in Recent" unless the user saved (starred) it
+    function kwScope(ids, label, where) {
+        const scope = scopeRowIds(), total = ids.length, wh = where || 'in Recent';
         const inScope = ids.reduce((a, id) => a + (scope.has(String(id)) ? 1 : 0), 0);
         const city = G.city(), word = n => `${n} ${n === 1 ? 'spot' : 'spots'}`;
         const base = { total, inScope, fix: null };
-        if (inScope === total) return Object.assign(base, { text: `“${label}” · ${word(total)} · saved` });
-        if (inScope > 0) return Object.assign(base, { text: `“${label}” · ${inScope} of ${word(total)}${city ? ' in ' + city : ' shown'} · saved` });
+        if (inScope === total) return Object.assign(base, { text: `“${label}” · ${word(total)} · ${wh}` });
+        if (inScope > 0) return Object.assign(base, { text: `“${label}” · ${inScope} of ${word(total)}${city ? ' in ' + city : ' shown'} · ${wh}` });
         // Nothing in scope: find the one change that brings matches back
         const set = new Set(ids.map(String)), m = G.spots().filter(s => set.has(String(s.rowid)));
         const inCity = s => !city || String(s.city || '').trim() === city;
@@ -444,7 +524,7 @@
         if (key === 'city') chooseCity(null);
         else if (key === 'starred') { if (G.starred()) toggleStarred(); }
         else if (key === 'done') { if (G.hideDone()) toggleHideDone(); }
-        if (lastKw) { const sc = kwScope(lastKw.ids, lastKw.label); lastKwScope = sc; if (kwResult) kwResult = sc.inScope === 0 ? { error: sc.text, fix: sc.fix } : { ok: sc.text }; }
+        if (lastKw) { const lf = G.filters().find(f => f.id === lastKw.id); const sc = kwScope(lastKw.ids, lastKw.label, lf && whereWord(lf)); lastKwScope = sc; if (kwResult) kwResult = sc.inScope === 0 ? { error: sc.text, fix: sc.fix, id: lastKw.id } : { ok: sc.text, id: lastKw.id }; }
         refreshData(); render();
     }
     window.v6WidenSearchScope = widenScope;
@@ -460,22 +540,29 @@
         hidden.value = q;
         const prevOn = [...G.active()];   // UX-C-17 (batch 18)
         const chipBefore = G.chip();
+        // UX-C-32 (batch 30): smart_search.js rebuilds the entry on a re-run; keep its tier and the user's name
+        const tiers = new Map(G.filters().map(x => [x.id, { pinned: x.pinned, userNamed: x.userNamed, name: x.name }]));
+        noteAiRun();   // UX-C-13 (batch 30): the privacy note counts AI searches
         try { await submitSmartSearch(); } catch (e) { console.warn('[V6 filter] AI search', e); }
         busy = false;
         const cs = G.chip();
         aiFilterId = cs && cs !== chipBefore ? cs.filterId : null;
         const f = aiFilterId && G.filters().find(x => x.id === aiFilterId);
         if (!f) { aiStatus = { state: 'error', query: q }; render(); return; }
+        const t0 = tiers.get(f.id);
+        if (t0) { if (t0.pinned !== undefined) f.pinned = t0.pinned; if (t0.userNamed) { f.userNamed = true; f.name = t0.name; } }
+        f.usedAt = Date.now();
+        if (!t0) trimRecent(f.id);   // UX-C-32 (batch 30): Recent keeps the last 8
         const corrected = (lastCorrected && lastCorrected.toLowerCase() !== q.toLowerCase()) ? lastCorrected : null;
-        if (cs.phase === 'p2') { applyDefaultTags(); aiStatus = { state: 'p2', name: f.name, corrected, query: q }; }
-        else aiStatus = { state: 'p1', name: f.name, corrected, query: q };
+        if (cs.phase === 'p2') { applyDefaultTags(); aiStatus = { state: 'p2', name: dn(f), corrected, query: q }; }
+        else aiStatus = { state: 'p1', name: dn(f), corrected, query: q };
         const inp = $('v6FInput'); if (inp) inp.value = '';
         const off = replaceActive(f.id, prevOn);
         lastReplace = { id: f.id, off };
         _ssPersist(); renderCustomFilterButtons();
         checkAiZero();
         refreshData(); render();
-        if (aiStatus.state !== 'zero') announceReplace(f.name, off, f.query || q);
+        if (aiStatus.state !== 'zero') announceReplace(dn(f), off, f.query || q);
     }
     let lastReplace = null;
     // Weak tags start off: low confidence always; very broad medium tags too
@@ -521,23 +608,30 @@
             // Nothing matched even after AI: don't leave an empty search switched on
             const q = aiStatus && aiStatus.query;
             deleteSearch(f.id, true);
+            if (lastDrop && lastDrop.forId === f.id) undoDrop();   // UX-C-32 (batch 30): nothing saved → nothing dropped either
             // UX-C-17 (batch 18): nothing was saved, so put back the searches this one had turned off
             if (lastReplace && lastReplace.id === f.id) { keepPrevious(lastReplace.off); lastReplace = null; }
             aiStatus = { state: 'zero', query: q || lastAiQuery };
         }
     }
+    let lastTagNote = false;
     function toggleTag(name) {
         const cs = G.chip(); if (!cs) return;
         if (cs.activeTags.has(name)) {
-            if (cs.activeTags.size === 1) { snack('Keep at least one tag on, or turn the search off'); return; }
+            if (cs.activeTags.size === 1) { lastTagNote = true; render(); return; }   // UX-C-16 (batch 29): inline note, was a snack
             cs.activeTags.delete(name);
-        } else cs.activeTags.add(name);
+        } else {
+            if (!(tagCounts(cs, scopeRowIds())[name] || 0)) return;   // UX-C-16 (batch 29): a 0-match tag is disabled
+            cs.activeTags.add(name);
+        }
+        lastTagNote = false;
         cs.phase = 'user';
         if (!G.active().has(cs.filterId)) G.active().add(cs.filterId);
         commitChip(cs); refreshData(); render();
     }
     // Re-open a saved AI search's tags for refining
     function refineSearch(id) {
+        lastTagNote = false;   // UX-C-16 (batch 29)
         const f = G.filters().find(x => x.id === id); if (!f || !Array.isArray(f.tags) || !f.tags.length) return;
         const names = f.tags.map(t => t.tag || t);
         const conf = {}; f.tags.forEach(t => { conf[t.tag || t] = (_SS_CONFIDENCE_WEIGHT[t.confidence] || 1); });
@@ -547,7 +641,7 @@
         _ssChipState = cs;
         G.active().add(id);
         commitChip(cs);
-        aiFilterId = id; aiStatus = { state: 'refine', name: f.name, query: f.query || '' };   // UX-C-35: keep the words
+        aiFilterId = id; aiStatus = { state: 'refine', name: dn(f), query: f.query || '' };   // UX-C-35: keep the words
         view = 'main'; refreshData(); render();
         const b = $('v6FBody'); if (b) b.scrollTop = 0;
     }
@@ -563,17 +657,89 @@
         list.splice(i, 1); G.active().delete(id);
         if (G.chip() && G.chip().filterId === id) { _ssChipState = null; aiStatus = null; }
         _ssPersist(); renderCustomFilterButtons(); refreshData(); render();
-        if (!silent) snack(`Deleted “${removed.name}”`, 'Undo', () => {
+        if (!silent) snack(`Deleted “${dn(removed)}”`, 'Undo', () => {
             G.filters().splice(Math.min(i, G.filters().length), 0, removed);
             if (wasActive) G.active().add(id);
             _ssPersist(); renderCustomFilterButtons(); refreshData(); render();
         });
     }
+    // ── UX-C-32 (batch 30, 23 Dec 2026): two tiers, "Saved" and "Recent" ───────────────────────────────
+    // Before: every search was saved for good and listed in one "Saved searches" block with no limit, so ten
+    // searches in a trip left ten permanent entries named after throwaway queries. Now: a search is Recent by
+    // default; the last 8 are kept and older ones drop off when a new search is added (never a search that is
+    // on). "Save" (star) makes it Saved: kept until deleted. Renaming also saves it. Migration: nothing is
+    // rewritten in storage; old entries the user renamed count as Saved, the rest as Recent. Nothing is lost
+    // silently: what drops off goes to a per-profile bin (compass_search_dropped_<user>, max 30), the sheet says
+    // "“x” dropped off Recent · Undo", and Edit offers "Bring back N" (they return as Saved).
+    const RECENT_MAX = 8;
+    const isPinned = f => !!f && (f.pinned === true || (!!f.userNamed && f.pinned !== false));
+    const stamp = f => (f && (f.usedAt || f.updatedAt || f.createdAt)) || 0;
+    const dropKey = () => 'compass_search_dropped_' + (typeof _ssUserKey === 'function' ? _ssUserKey() : 'default');
+    function readDropped() { try { const a = JSON.parse(localStorage.getItem(dropKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } }
+    function writeDropped(a) { try { if (a.length) localStorage.setItem(dropKey(), JSON.stringify(a.slice(0, 30))); else localStorage.removeItem(dropKey()); } catch (_) {} }
+    let lastDrop = null;   // { items: [{ f, i }] } — the newest drop, for the inline Undo
+    function recentList() { return G.filters().filter(f => !isPinned(f)).sort((a, b) => stamp(b) - stamp(a)); }
+    function savedList() { return G.filters().filter(isPinned); }
+    function trimRecent(keepId) {
+        const list = G.filters(), rec = list.filter(f => !isPinned(f));
+        if (rec.length <= RECENT_MAX) return [];
+        const drop = rec.filter(f => f.id !== keepId && !G.active().has(f.id)).sort((a, b) => stamp(a) - stamp(b)).slice(0, rec.length - RECENT_MAX);
+        if (!drop.length) return [];
+        const items = drop.map(f => ({ f, i: list.indexOf(f) }));
+        drop.forEach(f => { const k = list.indexOf(f); if (k >= 0) list.splice(k, 1); });
+        writeDropped(drop.slice().reverse().concat(readDropped().filter(x => !drop.some(f => f.id === x.id))));
+        lastDrop = { items, forId: keepId };
+        return drop;
+    }
+    function undoDrop() {
+        if (!lastDrop) return;
+        const L = G.filters(), ids = new Set(lastDrop.items.map(x => x.f.id));
+        lastDrop.items.slice().sort((a, b) => a.i - b.i).forEach(x => { if (!L.some(f => f.id === x.f.id)) L.splice(Math.min(x.i, L.length), 0, x.f); });
+        writeDropped(readDropped().filter(f => !ids.has(f.id)));
+        lastDrop = null; _ssPersist(); renderCustomFilterButtons(); render();
+    }
+    function bringBack() {
+        const bin = readDropped(); if (!bin.length) return;
+        const L = G.filters(), added = [];
+        bin.slice().reverse().forEach(f => { if (!L.some(x => x.id === f.id)) { f.pinned = true; L.push(f); added.push(f.id); } });
+        writeDropped([]); lastDrop = null; _ssPersist(); renderCustomFilterButtons(); render();
+        snack(`${added.length} ${added.length === 1 ? 'search' : 'searches'} back in Saved`, 'Undo', () => {
+            const K = G.filters(); added.forEach(id => { const k = K.findIndex(f => f.id === id); if (k >= 0) K.splice(k, 1); });
+            writeDropped(bin); _ssPersist(); renderCustomFilterButtons(); render();
+        });
+    }
+    function togglePin(id) {
+        const f = G.filters().find(x => x.id === id); if (!f) return;
+        const was = isPinned(f);
+        const relabel = () => { if (kwResult && kwResult.id === id) ['ok', 'error'].forEach(k => { if (kwResult[k]) kwResult[k] = kwResult[k].replace(/ · (saved|in Recent)$/, ' · ' + whereWord(f)); }); };
+        f.pinned = !was; relabel(); _ssPersist(); render();
+        snack(was ? `“${dn(f)}” moved to Recent` : `Saved “${dn(f)}” · kept until you delete it`, 'Undo', () => { f.pinned = was; relabel(); _ssPersist(); render(); });
+    }
+    function clearRecent() {
+        const L = G.filters(), gone = L.map((f, i) => ({ f, i })).filter(x => !isPinned(x.f) && !G.active().has(x.f.id));
+        if (!gone.length) return 0;
+        gone.slice().reverse().forEach(x => L.splice(x.i, 1));
+        _ssPersist(); renderCustomFilterButtons(); render();
+        snack(gone.length === 1 ? `Cleared “${dn(gone[0].f)}” from Recent` : `Cleared ${gone.length} recent searches`, 'Undo', () => {
+            const K = G.filters(); gone.forEach(x => { if (!K.some(f => f.id === x.f.id)) K.splice(Math.min(x.i, K.length), 0, x.f); });
+            _ssPersist(); renderCustomFilterButtons(); render();
+        }, 10000);
+        return gone.length;
+    }
+    const whereWord = f => isPinned(f) ? 'saved' : 'in Recent';
+    window.v6IsPinnedSearch = f => isPinned(f);
+    window.v6ClearRecentSearches = () => clearRecent();
+
+    // UX-C-14 (batch 28): display name (sentence case for old auto-made names; stored data untouched)
+    function dn(f) { return has('_ssDisplayName') ? _ssDisplayName(f) : (f && f.name) || ''; }
     function renameSearch(id, name) {
         const f = G.filters().find(x => x.id === id); const n = String(name || '').trim();
         if (!f) return;
         if (!n) { render(); return; }                 // blank → put the old name back
-        f.name = n.slice(0, 40); _ssPersist(); renderCustomFilterButtons(); render();
+        // UX-C-14 (batch 28): a name the user typed is kept exactly as typed (never re-cased for display)
+        if (n === dn(f)) return;
+        f.name = n.slice(0, 40); f.userNamed = true; f.pinned = true;   // UX-C-32 (batch 30): a renamed search is kept (Saved)
+        _ssPersist(); renderCustomFilterButtons(); render();
     }
     // UX-C-18 (batch 18, 21 Dec 2026): Before: a confirm dialog and no Undo. Saved searches live only on this
     // phone (localStorage) and AI results stay cached, so this is reversible: now it applies at once with a
@@ -583,7 +749,7 @@
         const savedActive = [...G.active()], savedChip = G.chip(), savedStatus = aiStatus;
         if (has('clearAllCustomFilters')) clearAllCustomFilters();
         aiStatus = null; kwResult = null; view = 'main'; refreshData(); render();
-        snack(saved.length === 1 ? `Deleted “${saved[0].name}”` : `Deleted ${saved.length} saved searches`, 'Undo', () => {
+        snack(saved.length === 1 ? `Deleted “${dn(saved[0])}”` : `Deleted ${saved.length} saved searches`, 'Undo', () => {
             const ids = new Set(saved.map(f => f.id));
             try { _ssFilters = saved.concat(G.filters().filter(f => !ids.has(f.id))); } catch (_) { return; }
             savedActive.forEach(id => G.active().add(id));
@@ -625,18 +791,53 @@
 
     // UX-C-21 (batch 17): o.paused → aria-disabled (not `disabled`, so a tap can still explain why) and
     // aria-describedby pointing at the "Paused while Day N is on" line.
-    const chip = (o) => `<button class="v6-fchip${o.on ? ' is-on' : ''}${o.off ? ' is-dim' : ''}${o.cls ? ' ' + o.cls : ''}" ${o.attrs || ''} aria-pressed="${o.on ? 'true' : 'false'}"` +
-        (o.paused ? ` aria-disabled="true" aria-describedby="${o.paused}"` : '') + `>` +
+    // UX-C-16 (batch 29, 23 Dec 2026): three states, three looks. Before: "off" and "nothing here (0)" were the
+    // same dashed grey chip (is-dim). Now: o.zero → is-zero (solid border, 45 % opacity; for AI tags also
+    // aria-disabled, no tap); o.off stays is-dim (solid #7d869a border, 3:1, see style.css).
+    const chip = (o) => `<button class="v6-fchip${o.on ? ' is-on' : ''}${o.zero ? ' is-zero' : o.off ? ' is-dim' : ''}${o.cls ? ' ' + o.cls : ''}" ${o.attrs || ''} aria-pressed="${o.on ? 'true' : 'false'}"` +
+        (o.paused ? ` aria-disabled="true" aria-describedby="${o.paused}"` : o.zeroLock ? ` aria-disabled="true"` : '') + `>` +
         (o.icon ? `<i class="${o.icon}" aria-hidden="true"></i>` : '') + `<span>${esc(o.label)}</span>` +
         (o.count != null ? `<b>${o.count}</b>` : '') + `</button>`;
+
+    // UX-C-32 (batch 30): a star "Save" on a result keeps that search in Saved (filled star + "Saved" once kept)
+    function aiWhere() { const f = aiFilterId && G.filters().find(x => x.id === aiFilterId); return f ? whereWord(f) : 'saved'; }
+    function saveBtn(id) {
+        const f = id && G.filters().find(x => x.id === id); if (!f) return '';
+        const on = isPinned(f);
+        return `<button type="button" class="v6-flink v6-fsave${on ? ' is-on' : ''}" data-act="pin" data-val="${esc(f.id)}" aria-pressed="${on}" aria-label="${on ? 'Saved' : 'Save'}: ${esc(dn(f))}">` +
+               `<i class="fa-${on ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i> ${on ? 'Saved' : 'Save'}</button>`;
+    }
+    // UX-C-13 (batch 30): privacy note for the first 3 AI searches (or until hidden)
+    const LS_AINOTE = 'v6_ai_note_seen';
+    const aiNoteN = () => { const n = parseInt(localStorage.getItem(LS_AINOTE) || '0', 10); return isNaN(n) ? 0 : n; };
+    const aiNoteShown = () => aiNoteN() < 3;
+    function noteAiRun() { try { if (aiNoteShown()) localStorage.setItem(LS_AINOTE, String(aiNoteN() + 1)); } catch (_) {} }
+    function hideAiNote() { try { localStorage.setItem(LS_AINOTE, '99'); } catch (_) {} }
+    function topOf(key) {
+        const c = {}; G.spots().forEach(s => String(s[key] || '').split(key === 'category' ? ',' : '\u0000').forEach(v => { v = v.trim(); if (v) c[v] = (c[v] || 0) + 1; }));
+        const e = Object.entries(c).sort((a, b) => b[1] - a[1]); return e.length ? e[0][0] : '';
+    }
+    // Examples drawn from the user's own spots, so the first try returns something
+    function aiExamples() {
+        const city = G.city() || topOf('city'), cat = (() => { const st = catStats(G.city()); return st.length ? st[0][0] : topOf('category'); })();
+        return [city ? `Quiet cafe in ${city}` : 'Quiet garden near the river',
+                cat ? `Must-see ${cat.toLowerCase()} spots` : 'Rainy-day museums',
+                'Sunset viewpoints'];
+    }
+    // Examples only while the field is empty and nothing is running
+    function syncExamples() {
+        const ex = $('v6FExamples'), inp = $('v6FInput'); if (!ex) return;
+        ex.classList.toggle('hidden', !!(inp && inp.value.trim()) || busy);
+    }
+    window.v6SearchExamples = () => { try { return { ai: aiExamples(), cat: (catStats(G.city())[0] || [])[0] || topOf('category') }; } catch (_) { return { ai: [], cat: '' }; } };
 
     function renderSearch() {
         const mode = getMode();
         const ai = mode === 'ai';
         let h = `<div class="v6-gl" style="margin-top:4px">Search your spots</div>
-            <div class="v6-seg v6-fmode" role="tablist" aria-label="Search type">
-              <button class="v6-seg-btn${ai ? ' is-on' : ''}" data-act="mode" data-val="ai" role="tab" aria-selected="${ai}"><i class="fa-solid fa-wand-magic-sparkles"></i> AI search</button>
-              <button class="v6-seg-btn${!ai ? ' is-on' : ''}" data-act="mode" data-val="keyword" role="tab" aria-selected="${!ai}"><i class="fa-solid fa-magnifying-glass"></i> Keyword</button>
+            <div class="v6-seg v6-fmode" role="radiogroup" aria-label="Search type">
+              <button type="button" class="v6-seg-btn${ai ? ' is-on' : ''}" data-act="mode" data-val="ai" role="radio" aria-checked="${ai}" tabindex="${ai ? 0 : -1}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI search</button>
+              <button type="button" class="v6-seg-btn${!ai ? ' is-on' : ''}" data-act="mode" data-val="keyword" role="radio" aria-checked="${!ai}" tabindex="${!ai ? 0 : -1}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Keyword</button>
             </div>
             <form class="v6-fsearch" data-act="submit" autocomplete="off">
               <input id="v6FInput" type="search" enterkeyhint="search" aria-label="${ai ? 'Describe what you want' : 'Keyword'}"
@@ -645,12 +846,24 @@
               <button type="submit" class="v6-fgo" aria-label="Search" ${busy ? 'disabled' : ''}>
                 <i class="fa-solid ${busy ? 'fa-circle-notch fa-spin' : 'fa-arrow-up'}"></i></button>
             </form>
-            <div class="v6-fhint">${ai ? 'Describe the vibe. AI turns it into tags you can switch on or off.' : 'Words in names, notes, descriptions, cities and categories. Works offline.'}</div>`;
+            <div class="v6-fhint">${ai ? 'Describe the vibe. AI turns it into tags you can switch on or off.' + (aiNoteShown() ? '' : ` <button type="button" class="v6-flink v6-fwhat" data-act="privacy"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> What's sent?</button>`) : 'Words in names, notes, descriptions, cities and categories. Works offline.'}</div>`;
+        // UX-C-13 (batch 30, 23 Dec 2026): say what AI search sends, and where, before the first run, plus examples.
+        // Before: "Describe the vibe…" only, one placeholder example, no word that the text leaves the phone.
+        // Checked in smart_search.js: the spell check POSTs only the typed text (api.languagetool.org) and the AI
+        // step POSTs only { action, input: text } to the Save2Go Apps Script, which asks Google Gemini. No spot data.
+        // Same words as Settings › Privacy and data (batch 14). Shown for the first 3 AI searches or until hidden,
+        // then a "What's sent?" link stays in the hint line (opens Privacy and data).
+        if (ai && aiNoteShown()) h += `<div class="v6-fprivacy" id="v6FPrivacy"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>` +
+            `<span>AI search sends only the words you type to LanguageTool and Google Gemini, not your spots. Keyword search stays on this phone. ` +
+            `<button type="button" class="v6-flink" data-act="privacy">Learn more</button></span>` +
+            `<button type="button" class="v6-fprivacy-x" data-act="privnote-x" aria-label="Hide this note"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>`;
+        if (ai) h += `<div class="v6-fexamples" id="v6FExamples" role="group" aria-label="Examples"><span class="v6-fexamples-lbl">Try</span>` +
+            aiExamples().map(t => `<button type="button" class="v6-fchip v6-fexample" data-act="example" data-val="${esc(t)}">${esc(t)}</button>`).join('') + `</div>`;
         if (!ai && kwResult) {
             // UX-C-29 (batch 17): a scope miss carries its one-tap fix ("Show all cities")
             h += kwResult.error ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span class="v6-fmsg-text">${esc(kwResult.error)}</span>` +
                                   (kwResult.fix ? `<button type="button" class="v6-fmsg-act" data-act="widen" data-val="${esc(kwResult.fix.key)}">${esc(kwResult.fix.label)}</button>` : '') + `</div>`
-                                : `<div class="v6-fmsg is-ok"><i class="fa-solid fa-check"></i>${esc(kwResult.ok)}</div>`;
+                                : `<div class="v6-fmsg is-ok"><i class="fa-solid fa-check" aria-hidden="true"></i><span class="v6-fmsg-text">${esc(kwResult.ok)}</span>${saveBtn(kwResult.id)}</div>`;
         }
         if (ai) h += renderAiResult();
         return h;
@@ -668,7 +881,7 @@
             // zero = "Keyword search" (same words, works offline) and says nothing was saved.
             const text = s === 'spell' ? 'Checking spelling and finding matches…'
                        : s === 'p1' ? 'Quick matches shown · AI is refining…'
-                       : s === 'p2' ? `AI refined · saved as “${esc(aiStatus.name)}”`
+                       : s === 'p2' ? `AI refined · ${aiWhere() === 'saved' ? 'saved' : 'added to Recent'} as “${esc(aiStatus.name)}”`   // UX-C-32 (batch 30)
                        : s === 'refine' ? `Refining “${esc(aiStatus.name)}”`
                        : s === 'local' ? 'AI is unavailable right now · showing quick matches'
                        : s === 'offline' ? 'You\'re offline · showing quick matches from your saved spots'
@@ -691,7 +904,8 @@
             // Before: both fields were emptied and only the model's name for the search was shown.
             if (aiStatus.query && s !== 'zero' && s !== 'error' && s !== 'spell') {
                 h += `<div class="v6-fquery"><span class="v6-fquery-text">Results for “${esc(aiStatus.query)}”</span>` +
-                     `<button type="button" class="v6-flink v6-fquery-edit" data-act="editq" aria-label="Edit search: ${esc(aiStatus.query)}">Edit</button></div>`;
+                     `<button type="button" class="v6-flink v6-fquery-edit" data-act="editq" aria-label="Edit search: ${esc(aiStatus.query)}">Edit</button>` +
+                     saveBtn(aiFilterId) + `</div>`;
             }
         }
         if (!cs || !Array.isArray(cs.allTags) || !cs.allTags.length) return h;
@@ -703,30 +917,52 @@
                ['Suggestions', cs.allTags.filter(t => t.confidence === 'low')]];
         groups.forEach(([title, tags]) => {
             if (!tags.length) return;
-            h += `<div class="v6-gl">${title}</div><div class="v6-fchips">` +
-                 tags.map(t => { const n = t.tag || t; const on = cs.activeTags.has(n);
-                     return chip({ label: (on ? '' : '+ ') + n, count: counts[n] || 0, on, off: !on, attrs: `data-act="tag" data-val="${esc(n)}"` }); }).join('') +
+            // UX-C-16 (batch 29, 23 Dec 2026): Before: off tags read "+ museum" in a dashed grey chip, on tags had only
+            // a fill, and a 0-match tag looked like an off one. Now: on = check icon + fill; off = plus icon + solid
+            // outline; 0 matches (and off) = faded, no icon, aria-disabled, not tappable. 40 px chips, 8 px gaps.
+            h += `<div class="v6-gl">${title}</div><div class="v6-fchips v6-ftags">` +
+                 tags.map(t => { const n = t.tag || t; const on = cs.activeTags.has(n); const c = counts[n] || 0;
+                     const zero = !on && !c;
+                     return chip({ label: n, count: c, on, off: !on, zero, zeroLock: zero,
+                                   icon: on ? 'fa-solid fa-check' : zero ? '' : 'fa-solid fa-plus',
+                                   attrs: `data-act="tag" data-val="${esc(n)}"` + (zero ? ` aria-label="${esc(n)}, no spots match"` : '') }); }).join('') +
                  `</div>`;
         });
         const city = G.city();
-        h += `<div class="v6-fhint">Tap a tag to include or leave it out${city ? ` · combined with ${esc(city)}` : ''}.</div>`;
+        // UX-C-16 (batch 29): the last-tag guard is an inline note (was a snackbar).
+        h += `<div class="v6-fhint" role="status">${lastTagNote ? 'Keep at least one tag on. To stop this search, switch it off under Saved searches.'
+              : `Tap a tag to include or leave it out${city ? ` · combined with ${esc(city)}` : ''}.`}</div>`;
         return h;
     }
 
+    // UX-C-32 (batch 30, 23 Dec 2026): "Saved" (kept) and "Recent" (last 8, newest first) instead of one growing
+    // "Saved searches" block. Tapping a chip still turns it on or off; Edit manages both.
     function renderSaved() {
-        const list = G.filters(); if (!list.length) return '';
+        const list = G.filters(); if (!list.length && !lastDrop) return '';
         const act = G.active();
         const scope = scopeRowIds();
         const paused = G.itin() ? pausedLine('v6FPausedSaved', 'They come back when you turn the day off.') : '';
-        return `<div class="v6-gl"><span>Saved searches</span><button class="v6-flink" data-act="view" data-val="saved">Edit</button></div>` + paused + `
-            <div class="v6-fchips${G.itin() ? ' is-paused' : ''}">` + list.map(f => {
+        const chips = arr => `<div class="v6-fchips${G.itin() ? ' is-paused' : ''}">` + arr.map(f => {
                 // Count within the current city / show scope so it matches every other number in the sheet
                 const ids = (G.chip() && G.chip().filterId === f.id && G.chip().refinedRowIds) ? G.chip().refinedRowIds : (f.matchedRowIds || []);
                 const n = ids.reduce((a, id) => a + (scope.has(String(id)) ? 1 : 0), 0);
-                return chip({ label: f.name, count: n, on: act.has(f.id), paused: G.itin() ? 'v6FPausedSaved' : '', icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', attrs: `data-act="search" data-val="${esc(f.id)}"` });
-            }).join('') + `</div>` + (G.itin() ? '' : act.size > 1 ? `<div class="v6-fhint">Showing spots that match any of ${act.size} searches.</div>`
+                return chip({ label: dn(f), count: n, on: act.has(f.id), paused: G.itin() ? 'v6FPausedSaved' : '', icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', attrs: `data-act="search" data-val="${esc(f.id)}"` });
+            }).join('') + `</div>`;
+        const sv = savedList(), rc = recentList();
+        const edit = `<button class="v6-flink" data-act="view" data-val="saved">Edit</button>`;
+        let h = '';
+        if (sv.length) h += `<div class="v6-gl"><span>Saved searches</span>${edit}</div>` + paused + chips(sv);
+        if (rc.length || lastDrop) {
+            h += `<div class="v6-gl"><span>Recent searches</span>${sv.length ? '' : edit}</div>` + (sv.length ? '' : paused) + (rc.length ? chips(rc) : '');
+            const dropNames = lastDrop ? lastDrop.items.map(x => dn(x.f)) : [];
+            h += `<div class="v6-fhint" role="status">` + (dropNames.length
+                ? `${dropNames.length === 1 ? `“${esc(dropNames[0])}” dropped off` : `${dropNames.length} older searches dropped off`} · Recent keeps the last ${RECENT_MAX}. <button type="button" class="v6-flink" data-act="undodrop">Undo</button>`
+                : `Recent keeps your last ${RECENT_MAX}. To keep one, tap Edit, then the star.`) + `</div>`;
+        }
+        if (!G.itin()) h += act.size > 1 ? `<div class="v6-fhint">Showing spots that match any of ${act.size} searches.</div>`
                 // UX-C-17 (batch 18): say the new rule where the saved searches are
-                : list.length > 1 ? `<div class="v6-fhint">A new search replaces the one that's on. Tap more searches here to combine them.</div>` : '');
+                : list.length > 1 ? `<div class="v6-fhint">A new search replaces the one that's on. Tap more searches here to combine them.</div>` : '';
+        return h;
     }
 
     function renderCity() {
@@ -742,22 +978,25 @@
         const st = cityStats();
         return `<div class="v6-gl">City</div><div class="v6-fchips">` +
             chip({ label: 'All', count: st.all, on: !city, attrs: 'data-act="city" data-val=""' }) +
-            st.list.map(([c, n]) => chip({ label: c, count: n, on: c === city, off: !n && c !== city, attrs: `data-act="city" data-val="${esc(c)}"` })).join('') + `</div>`;
+            st.list.map(([c, n]) => chip({ label: c, count: n, on: c === city, zero: !n && c !== city, attrs: `data-act="city" data-val="${esc(c)}"` })).join('') + `</div>`;
     }
 
     function renderShow() {
         const itinTab = G.tab() === 'itinerary';
+        // UX-C-11 (batch 28, 23 Dec 2026): real switches. Before: aria-pressed buttons, 44×26 visual, state shown by
+        // colour and knob position only, and only the knob was tappable. Now: role="switch" + aria-checked, the whole
+        // row (≥ 52 px) toggles it, a ✓ in the knob marks "on" (shape, not only colour), the off track has a 3:1 edge.
         return `<div class="v6-gl">Show</div><div class="v6-grp">
-            <div class="v6-row"><i class="fa-solid fa-star v6-row-ico" aria-hidden="true"></i>
+            <div class="v6-row v6-row-switch"><i class="fa-solid fa-star v6-row-ico" aria-hidden="true"></i>
               <div class="v6-row-main"><div class="v6-row-title">Starred only</div>${itinTab ? '<div class="v6-row-sub">Starred itineraries</div>' : ''}</div>
-              <button class="v6-switch" data-act="starred" aria-pressed="${G.starred()}" aria-label="Starred only"><span></span></button></div>` +
+              <button type="button" class="v6-switch" data-act="starred" role="switch" aria-checked="${G.starred()}" aria-label="${itinTab ? 'Starred itineraries only' : 'Starred only'}"><span></span></button></div>` +
             // UX-C-28 (batch 9): positive label. Before: "Hide done spots", on by default (a double
             // negative that hid spots silently). Now: "Show done spots", off by default, and the sub-line
             // says how many are hidden right now. Same state (hideCompletedSpotsStateBool), inverted switch.
             (itinTab ? '' : (() => { const hid = doneHiddenCount(); return `
-            <div class="v6-row"><i class="fa-solid fa-circle-check v6-row-ico" aria-hidden="true"></i>
+            <div class="v6-row v6-row-switch"><i class="fa-solid fa-circle-check v6-row-ico" aria-hidden="true"></i>
               <div class="v6-row-main"><div class="v6-row-title">Show done spots</div><div class="v6-row-sub">${hid ? `${hid} done ${hid === 1 ? 'spot' : 'spots'} hidden now` : "Places you've already visited"}</div></div>
-              <button class="v6-switch" data-act="hidedone" aria-pressed="${!G.hideDone()}" aria-label="Show done spots"><span></span></button></div>`; })()) +
+              <button type="button" class="v6-switch" data-act="hidedone" role="switch" aria-checked="${!G.hideDone()}" aria-label="Show done spots"><span></span></button></div>`; })()) +
             `</div>`;
     }
 
@@ -771,7 +1010,7 @@
                 (sel.length && !day ? `<button class="v6-flink" data-act="clearcats">Clear</button>` : '') + `</div>`;
         if (day) h += pausedLine('v6FPausedCats', 'Your categories come back when you turn the day off.');
         h += `<div class="v6-fchips${day ? ' is-paused' : ''}">` +
-             shown.map(([c, n]) => chip({ label: c, count: n, on: sel.includes(c) && !day, off: !n && !sel.includes(c), paused: day ? 'v6FPausedCats' : '', attrs: `data-act="cat" data-val="${esc(c)}"` })).join('') +
+             shown.map(([c, n]) => chip({ label: c, count: n, on: sel.includes(c) && !day, zero: !n && !sel.includes(c), paused: day ? 'v6FPausedCats' : '', attrs: `data-act="cat" data-val="${esc(c)}"` })).join('') +
              (rest.length ? `<button class="v6-fchip v6-fmore" data-act="morecats">${showAllCats ? 'Fewer' : '+' + rest.length + ' more'}</button>` : '') +
              `</div>` + (sel.length > 1 && !day ? `<div class="v6-fhint">Showing spots in any of these categories.</div>` : '');
         return h;
@@ -782,10 +1021,16 @@
         const avail = G.itins().filter(i => !city || String(i.city || '').trim() === city);
         if (!day && !avail.length) return '';
         const it = day && itinById(day.itineraryId);
-        const n = day && it && it.days && it.days[day.dayIndex] ? (it.days[day.dayIndex].timeline || []).length : 0;
+        const tl = day && it && it.days && it.days[day.dayIndex] ? (it.days[day.dayIndex].timeline || []) : [];
+        const n = tl.length;
+        // UX-C-26 (batch 29): say how many of the day's stops the map shows when Starred / Hide done hide some.
+        // Before: "5 spots · tap to change" while the map showed 3. Now: "5 stops · 3 shown · tap to change".
+        let shown = n;
+        if (n) { try { const ids = new Set(getFilteredDatasetRows().map(r => String(r.rowid))); shown = new Set(tl.map(x => String(x.rowid)).filter(id => ids.has(id))).size; } catch (_) {} }
+        const subTxt = `${stopsWord(n)}${n && shown < n ? ` · ${shown} shown` : ''} · tap to change`;
         return `<div class="v6-gl">Itinerary day</div><div class="v6-grp">` + (day
             ? `<div class="v6-row"><i class="fa-solid fa-route v6-row-ico" style="color:var(--v6-accent)" aria-hidden="true"></i>
-                 <button class="v6-row-main" data-act="view" data-val="days" style="text-align:left"><span class="v6-row-title">${esc(dayLabel(day))}</span><span class="v6-row-sub">${n} ${n === 1 ? 'spot' : 'spots'} · tap to change</span></button>
+                 <button class="v6-row-main" data-act="view" data-val="days" style="text-align:left"><span class="v6-row-title">${esc(dayLabel(day))}</span><span class="v6-row-sub">${subTxt}</span></button>
                  <button class="v6-icon-btn" data-act="clearday" aria-label="Turn itinerary day off"><i class="fa-solid fa-xmark"></i></button></div>`
             : `<button class="v6-row" data-act="view" data-val="days"><i class="fa-solid fa-route v6-row-ico" aria-hidden="true"></i>
                  <div class="v6-row-main"><div class="v6-row-title">None</div><div class="v6-row-sub">Show one day's spots and route</div></div>
@@ -804,31 +1049,39 @@
             if (!days.length) h += `<div class="v6-row"><div class="v6-row-sub">No days yet</div></div>`;
             days.forEach(({ d, i }, vis) => {
                 const n = (d && d.timeline || []).length;
-                let date = ''; try { if (d && d.date) date = new Date(d.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); } catch (_) {}
+                const date = dayDateText(d);   // UX-C-26 (batch 29): local date, same as the map chip
                 const on = day && day.itineraryId === it.id && day.dayIndex === i;
                 h += n
-                    ? `<button class="v6-row" data-act="day" data-itin="${esc(it.id)}" data-day="${i}"><div class="v6-row-main"><div class="v6-row-title">Day ${vis + 1}${date ? ' · ' + esc(date) : ''}</div><div class="v6-row-sub">${n} ${n === 1 ? 'spot' : 'spots'}</div></div>${on ? '<i class="fa-solid fa-check v6-accent-ico" aria-hidden="true"></i>' : ''}</button>`
-                    : `<div class="v6-row is-disabled" aria-disabled="true"><div class="v6-row-main"><div class="v6-row-title">Day ${vis + 1}${date ? ' · ' + esc(date) : ''}</div><div class="v6-row-sub">No spots yet</div></div></div>`;
+                    ? `<button class="v6-row" data-act="day" data-itin="${esc(it.id)}" data-day="${i}"><div class="v6-row-main"><div class="v6-row-title">Day ${vis + 1}${date ? ' · ' + esc(date) : ''}</div><div class="v6-row-sub">${stopsWord(n)}</div></div>${on ? '<i class="fa-solid fa-check v6-accent-ico" aria-hidden="true"></i>' : ''}</button>`
+                    : `<div class="v6-row is-disabled" aria-disabled="true"><div class="v6-row-main"><div class="v6-row-title">Day ${vis + 1}${date ? ' · ' + esc(date) : ''}</div><div class="v6-row-sub">No stops yet</div></div></div>`;
             });
             h += `</div>`;
         });
         return h;
     }
 
+    // UX-C-32 (batch 30): Edit lists Saved, then Recent; a star on each row moves it between them (aria-pressed),
+    // "Clear recent" (Undo, 10 s) and "Bring back N" for searches that dropped off Recent.
     function renderSavedView() {
-        const list = G.filters();
-        let h = `<div class="v6-fsub"><button class="v6-x" data-act="view" data-val="main" aria-label="Back to filters"><i class="fa-solid fa-arrow-left"></i></button><span>Saved searches</span></div>`;
-        if (!list.length) return h + `<div class="v6-empty">No saved searches yet. Searches you run from the search bar are saved here, so you can switch them on again.</div>`;
-        h += `<div class="v6-grp">` + list.map(f => {
-            const n = (f.matchedRowIds || []).length, ai = f.source !== 'keyword';
+        const list = G.filters(), bin = readDropped();
+        let h = `<div class="v6-fsub"><button class="v6-x" data-act="view" data-val="main" aria-label="Back to filters"><i class="fa-solid fa-arrow-left"></i></button><span>Your searches</span></div>`;
+        const back = bin.length ? `<button class="v6-btn v6-btn-ghost v6-btn-block" data-act="bringback" style="margin-top:10px">Bring back ${bin.length} older ${bin.length === 1 ? 'search' : 'searches'}</button>` : '';
+        if (!list.length) return h + `<div class="v6-empty">No searches yet. Searches you run show here under Recent (the last ${RECENT_MAX}). Tap the star to keep one.</div>` + back;
+        const row = f => {
+            const n = (f.matchedRowIds || []).length, ai = f.source !== 'keyword', pin = isPinned(f);
             return `<div class="v6-row v6-saved-row">
                 <i class="fa-solid ${ai ? 'fa-wand-magic-sparkles' : 'fa-magnifying-glass'} v6-row-ico" aria-hidden="true"></i>
-                <div class="v6-row-main"><input class="v6-saved-name" data-act="rename" data-val="${esc(f.id)}" value="${esc(f.name)}" aria-label="Search name" maxlength="40">
+                <div class="v6-row-main"><input class="v6-saved-name" data-act="rename" data-val="${esc(f.id)}" value="${esc(dn(f))}" aria-label="Search name" maxlength="40">
                   <div class="v6-row-sub">${f.query ? '“' + esc(f.query) + '” · ' : ''}${n} ${n === 1 ? 'spot' : 'spots'}</div></div>
+                <button class="v6-icon-btn v6-fpin${pin ? ' is-on' : ''}" data-act="pin" data-val="${esc(f.id)}" aria-pressed="${pin}" aria-label="Keep in saved searches: ${esc(dn(f))}"><i class="fa-${pin ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i></button>
                 ${ai && f.tags && f.tags.length ? `<button class="v6-icon-btn" data-act="refine" data-val="${esc(f.id)}" aria-label="Refine tags"><i class="fa-solid fa-sliders"></i></button>` : ''}
                 <button class="v6-icon-btn v6-danger" data-act="delsearch" data-val="${esc(f.id)}" aria-label="Delete search"><i class="fa-solid fa-trash-can"></i></button>
-              </div>`; }).join('') + `</div>
-            <button class="v6-btn v6-btn-ghost v6-btn-block v6-danger" data-act="delall" style="margin-top:10px">Delete all saved searches</button>`;
+              </div>`; };
+        const sv = savedList(), rc = recentList();
+        if (sv.length) h += `<div class="v6-gl">Saved · kept until you delete them</div><div class="v6-grp">` + sv.map(row).join('') + `</div>`;
+        if (rc.length) h += `<div class="v6-gl">Recent · last ${RECENT_MAX}</div><div class="v6-grp">` + rc.map(row).join('') + `</div>` +
+            (rc.some(f => !G.active().has(f.id)) ? `<button class="v6-btn v6-btn-ghost v6-btn-block" data-act="clearrecent" style="margin-top:10px">Clear recent searches</button>` : '');
+        h += back + `<button class="v6-btn v6-btn-ghost v6-btn-block v6-danger" data-act="delall" style="margin-top:10px">Delete all searches</button>`;
         return h;
     }
 
@@ -849,6 +1102,7 @@
         const scroll = body.scrollTop;
         body.innerHTML = h;
         if (keepVal && $('v6FInput')) $('v6FInput').value = keepVal;
+        syncExamples();   // UX-C-13 (batch 30)
         body.scrollTop = scroll;
         if (fa) {
             const all = [...body.querySelectorAll('button, input, [tabindex]')];
@@ -859,10 +1113,19 @@
 
         // Footer
         const n = itinTab ? itinCount() : resultCount();
+        // UX-C-09 (batch 28, 23 Dec 2026): Before: "Show 0 spots" stayed a live primary button (it only closed the
+        // sheet), and Clear all sat at 40 % opacity when nothing was on (below 3:1). Now: at 0 the button reads
+        // "No spots match", is disabled and points (aria-describedby) at the hint above with its fix; while an AI
+        // search runs it says "Updating…"; Clear all is a text button that is hidden when nothing is on.
+        // The × still closes; filters apply live, so there is no Cancel/Done.
         const go = $('v6FShow');
-        go.textContent = itinTab ? `Show ${n} ${n === 1 ? 'itinerary' : 'itineraries'}` : `Show ${n} ${n === 1 ? 'spot' : 'spots'}`;
+        const noun = itinTab ? (n === 1 ? 'itinerary' : 'itineraries') : (n === 1 ? 'spot' : 'spots');
+        go.textContent = busy && !itinTab ? 'Updating…' : n === 0 ? `No ${itinTab ? 'itineraries' : 'spots'} match` : `Show ${n.toLocaleString()} ${noun}`;
+        if (n === 0 && document.activeElement === go) { const t = $('v6FTitle'); if (t) { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); } }
+        go.disabled = n === 0;
+        if (n === 0) go.setAttribute('aria-describedby', 'v6FEmptyHint'); else go.removeAttribute('aria-describedby');
         const clr = $('v6FClear'), cnt = activeFilterCount();
-        clr.disabled = !cnt; clr.textContent = cnt ? `Clear all (${cnt})` : 'Clear all';
+        clr.disabled = !cnt; clr.hidden = !cnt; clr.textContent = cnt ? `Clear all (${cnt})` : 'Clear all';
         // UX-C-20 (batch 7): the empty hint names what is on and offers the way out.
         const hint = $('v6FEmptyHint');
         hint.classList.toggle('hidden', n !== 0);
@@ -952,8 +1215,8 @@
                 const corrected = aiStatus && aiStatus.corrected;
                 const query = (aiStatus && aiStatus.query) || lastAiQuery;   // UX-C-35 (batch 18)
                 const outcome = window._ssP2Outcome;   // UX-C-30: say why AI didn't refine
-                if (f.source === 'ai') { applyDefaultTags(); aiStatus = { state: 'p2', name: f.name, corrected, query }; }
-                else aiStatus = { state: (outcome === 'offline' || outcome === 'cancelled' || outcome === 'timeout') ? outcome : 'local', name: f.name, corrected, query };
+                if (f.source === 'ai') { applyDefaultTags(); aiStatus = { state: 'p2', name: dn(f), corrected, query }; }
+                else aiStatus = { state: (outcome === 'offline' || outcome === 'cancelled' || outcome === 'timeout') ? outcome : 'local', name: dn(f), corrected, query };
                 checkAiZero(true);
                 // UX-C-35 (batch 18): AI found nothing → the words go back in the field for editing (not focused)
                 if (aiStatus && aiStatus.state === 'zero' && query) { const i = $('v6FInput'); if (i && !i.value) i.value = query; }
@@ -969,9 +1232,15 @@
     //  EVENTS
     // ════════════════════════════════════════════════════════════════════
     function onClick(e) {
+        // UX-C-11 (batch 28): a tap anywhere on a switch row toggles its switch
+        const sr = !e.target.closest('[data-act]') && e.target.closest('.v6-row-switch');
+        if (sr) { const sw = sr.querySelector('.v6-switch'); if (sw) { sw.click(); return; } }
         const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'FORM' || b.tagName === 'INPUT') return;
         const a = b.dataset.act, v = b.dataset.val;
-        if (a === 'mode') { setMode(v); render(); setTimeout(() => $('v6FInput') && $('v6FInput').focus(), 30); }
+        // UX-C-12 (batch 28, 23 Dec 2026): Before: role=tab with no tab panel, and 30 ms after a switch focus jumped to
+        // the text field (so a keyboard / Switch Control user could not stay on the control). Now: a radio group with
+        // roving tabindex and arrow keys (see keydown below); focus stays on the chosen option.
+        if (a === 'mode') { if (v !== getMode()) { setMode(v); render(); } const nb = document.querySelector(`#v6FBody [data-act="mode"][data-val="${v}"]`); if (nb && e.detail === 0) nb.focus({ preventScroll: true }); }
         else if (a === 'tag') toggleTag(v);
         else if (a === 'search') toggleSearch(v);
         else if (a === 'city') chooseCity(v || null);
@@ -995,6 +1264,15 @@
         else if (a === 'refine') refineSearch(v);
         else if (a === 'delsearch') deleteSearch(v);
         else if (a === 'delall') deleteAllSearches();
+        // UX-C-32 (batch 30): Save / unsave, Undo a drop, clear Recent, bring back dropped searches
+        else if (a === 'pin') togglePin(v);
+        else if (a === 'undodrop') undoDrop();
+        else if (a === 'clearrecent') clearRecent();
+        else if (a === 'bringback') bringBack();
+        // UX-C-13 (batch 30): privacy note → Settings › Privacy and data; hide the note; examples fill and run
+        else if (a === 'privacy') { if (typeof window.v6OpenPrivacy === 'function') window.v6OpenPrivacy(); }
+        else if (a === 'privnote-x') { hideAiNote(); render(); const l = document.querySelector('#v6FBody .v6-fwhat'); if (l) l.focus({ preventScroll: true }); }
+        else if (a === 'example') { const i = $('v6FInput'); if (i && v && !busy) { i.value = v; i.blur(); aiSearch(v).then(showResultBanner); } }
     }
     // UX-C-33 (batch 9, 18 Dec 2026): close the keyboard when a sheet search runs and bring the
     // result into view. Before: #v6FInput kept focus, so on a phone the keyboard covered the banner,
@@ -1027,6 +1305,62 @@
         else showResultBanner();
     }
 
+    // UX-C-31 (batch 30, 23 Dec 2026): the header suggestions turn a saved or recent search on without retyping.
+    // Same rule as a new search (batch 18): it replaces the search that is on, with "Keep both"; otherwise Undo.
+    function useSearch(id) {
+        const f = G.filters().find(x => x.id === id); if (!f) return false;
+        if (G.itin()) { pausedTap('Saved searches'); return false; }
+        const prevOn = [...G.active()];
+        f.usedAt = Date.now();
+        G.active().add(id);
+        const off = replaceActive(id, prevOn);
+        _ssPersist(); renderCustomFilterButtons(); refreshData();
+        if (has('v6PulseChip')) v6PulseChip(id);
+        const scope = scopeRowIds(), n = (f.matchedRowIds || []).reduce((a, x) => a + (scope.has(String(x)) ? 1 : 0), 0);
+        const cnt = `${n} ${n === 1 ? 'spot' : 'spots'}${G.city() ? ' in ' + G.city() : ''}`;
+        if (off.length) announceReplace(dn(f), off, f.query, cnt);
+        else if (!prevOn.includes(id)) snack(`Showing “${dn(f)}” · ${cnt}`, 'Undo', () => {
+            G.active().clear(); prevOn.forEach(x => G.active().add(x));
+            _ssPersist(); renderCustomFilterButtons(); refreshData(); if (has('v6RenderChips')) v6RenderChips();
+        });
+        return true;
+    }
+    window.v6UseSearch = useSearch;
+    window.v6SearchLists = () => ({ saved: savedList(), recent: recentList(), name: dn, total: G.filters().length + readDropped().length });
+
+    // UX-C-36 (batch 30, 23 Dec 2026): filters restored from last time say so once at launch.
+    // Before: city, categories, searches, Starred and "Show done" came back silently; the map simply showed fewer
+    // spots. Now: when any are on, one snack under the header: "Filters from last time: Paris · Starred · 212 of
+    // 683 spots" with Clear (which gives the usual "Filters cleared · Undo"). Once per launch, after the spots
+    // have loaded (never on a fresh install or with no filters on); the same set is mentioned at most 3 launches
+    // in a row (MI-74), stored in v6_launch_filters_note.
+    function launchNote() {
+        let tries = 0;
+        const t = setInterval(() => {
+            if (++tries > 60) { clearInterval(t); return; }
+            const loaded = window.s2gSpotsSync && window.s2gSpotsSync.state === 'ok';
+            const lm = $('userModal');
+            if (!loaded || !G.spots().length || (lm && !lm.classList.contains('hidden'))) return;
+            clearInterval(t);
+            setTimeout(showLaunchNote, 800);
+        }, 500);
+    }
+    function showLaunchNote() {
+        const itinTab = G.tab() === 'itinerary';
+        const names = activeFilterNames();
+        if (!itinTab && !G.hideDone()) names.push('Done spots shown');
+        if (!names.length) return;
+        const key = names.join('|');
+        let st = {}; try { st = JSON.parse(localStorage.getItem('v6_launch_filters_note') || '{}') || {}; } catch (_) {}
+        const n = st.key === key ? (st.n || 0) : 0;
+        if (n >= 3) return;
+        try { localStorage.setItem('v6_launch_filters_note', JSON.stringify({ key, n: n + 1 })); } catch (_) {}
+        const total = G.spots().length, shown = resultCount();
+        const list = names.slice(0, 3).join(' · ') + (names.length > 3 ? ` +${names.length - 3}` : '');
+        snack(`Filters from last time: ${list}` + (!itinTab && shown < total ? ` · ${shown.toLocaleString()} of ${total.toLocaleString()} spots` : ''),
+              'Clear', () => { clearAll(); if (has('v6RenderChips')) v6RenderChips(); }, 8000, { top: true });
+    }
+
     function init() {
         if (!$('v6FSheet')) return;
         hookApplyDay(); hookPhase2(); hookBadge();
@@ -1034,7 +1368,20 @@
         body.addEventListener('click', onClick);
         body.addEventListener('submit', onSubmit);
         body.addEventListener('change', e => { const t = e.target; if (t.dataset.act === 'rename') renameSearch(t.dataset.val, t.value); });
+        body.addEventListener('input', e => { if (e.target && e.target.id === 'v6FInput') syncExamples(); });   // UX-C-13 (batch 30)
+        launchNote();   // UX-C-36 (batch 30)
         body.addEventListener('keydown', e => { const t = e.target; if (t.dataset && t.dataset.act === 'rename' && e.key === 'Enter') t.blur(); });
+        // UX-C-12 (batch 28): arrow keys / Home / End move the search-type choice (radio group), focus follows
+        body.addEventListener('keydown', e => {
+            const t = e.target; if (!t.dataset || t.dataset.act !== 'mode') return;
+            const k = e.key, order = ['ai', 'keyword'];
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
+            e.preventDefault();
+            const i = order.indexOf(t.dataset.val);
+            const nv = k === 'Home' ? order[0] : k === 'End' ? order[1] : order[(i + (k === 'ArrowLeft' || k === 'ArrowUp' ? -1 : 1) + 2) % 2];
+            if (nv !== getMode()) { setMode(nv); render(); }
+            const nb = document.querySelector(`#v6FBody [data-act="mode"][data-val="${nv}"]`); if (nb) nb.focus({ preventScroll: true });
+        });
         // UX-C-33 (batch 9): keep the rename field above the on-screen keyboard
         body.addEventListener('focusin', e => { const t = e.target; if (t.dataset && t.dataset.act === 'rename') setTimeout(() => { if (document.activeElement === t && t.scrollIntoView) t.scrollIntoView({ block: 'center' }); }, 300); });
         $('v6FOverlay').addEventListener('click', close);

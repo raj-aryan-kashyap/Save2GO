@@ -6,6 +6,737 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-23 · Batch 33: Saved spots — honest star/visited writes, Refresh button, day plan numbers, sort names, AI Submit
+
+**Release:** service worker `save2go-v5-r72` → `save2go-v5-r73`. Files: `aap.js`, `spots_v6.js`, `ui_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots: `ux-changes/2026-12-23j/`.
+
+**Why these five:** they are the remaining Saved-spots items where the list says something that isn't true (a star "saved" offline, a day plan with renumbered stops, an opaque "Smart order") or where a control only works one way (pull-only refresh, a dim Submit that is still "enabled").
+
+### 1 · Star / visited writes are honest (UX-E-01)
+
+| | Before | After |
+|---|---|---|
+| Request | `no-cors` POST with an empty `catch`; result unreadable | `cors` POST (text/plain body, a simple request like `register_new_user`); `{result:"error"}` or a network error = failed |
+| Offline tap | Same snack as online ("Starred X · Undo"), POST still attempted (1 POST captured with `navigator.onLine=false`) | Snack "Unstarred X. Saved on this phone · will sync when online · Undo"; no POST; row shows "☁ Will sync when online"; header "1 change will sync when online" |
+| Local cache | `compass_cache` only written on a full sync → offline reload reverted the star | Written in the same tick, plus queue `s2g_spot_writes` (one entry per spot + action, last wins). Offline reload: star kept, row still "Will sync when online" |
+| Reconnect | Nothing | Queue sent on `online`, on return to the app (`visibilitychange`), 4 s after launch and before any sync; queued values are re-applied over a fresh sheet download. Test: 1 POST on `online`, queue `null`, row cleared |
+| Failure | Invisible | Row "⚠ Not saved"; header "1 change not saved · Retry"; sticky warn toast "Couldn't save the visited mark for X. It's kept on this phone. Try again." + Retry; cleared (and the toast hidden) once sent |
+| Undo | The only feedback, read as proof | Still Undo (reverses the change, queued the same way); the row / header line carry the sync state |
+| Row spoken label | no sync state | adds ", syncing" / ", will sync when online" / ", not saved" |
+
+![after offline reload](ux-changes/2026-12-23j/after-e01-offline-row-after-reload.png)
+![after failed write](ux-changes/2026-12-23j/after-e01-failed-retry.png)
+
+### 2 · Refresh without the gesture, and a pull that shows progress (UX-E-18)
+
+| | Before (batch 14 already routed the pull through "Sync now" with a result toast) | After |
+|---|---|---|
+| Non-touch route | None in the list | 44 × 44 Refresh button next to the sort (spins while syncing, `aria-busy`) |
+| Indicator text | "Release to refresh…" 11 px `#475569` (≈2.3:1), shown from the first pixel | "Pull to refresh" → "Release to refresh" at 70 px travel (28 px indicator; was a 64 px trigger with a ~26 px indicator) · 13 px `#a3abbb` |
+| While syncing | Collapsed to 0 px at release | Held at 40 px with a spinner, "Checking for changes…" until the sync answers (min 500 ms), then "Updated just now" / "Couldn't refresh" / "You're offline" for 1.6 s |
+| Early release | — | Snaps back (30 px pull → 0 px) |
+| Status line | — | Under the title: "Updated just now" / "Updated 14:05" / "Checking for changes…" / waiting or failed changes (polite live region) |
+
+![after pull](ux-changes/2026-12-23j/after-e18-pull-checking.png)
+
+### 3 · Day plan keeps every stop and the plan's numbers (UX-E-19)
+
+| | Before | After |
+|---|---|---|
+| Test_1 · Day 2 (8 stops) with Starred only | "0 spots", "No starred spots here", no mention of the day | Tinted band "Day 2 · Fri 29 May / Test_1 · 8 stops · plan order", rows numbered 1–8 as in the plan, note "Every stop in this day is shown, including 8 your filters would hide (8 not starred)." |
+| Numbering | 1..K over visible rows only | The plan's position (timeline index + 1) |
+| Sort control | Dimmed select (opacity .45), no reason | Hidden; a "Plan order" label in its place |
+| Missing spot | Dropped silently | "N stops are no longer in your saved spots." |
+| Empty day | Generic filter message | "Day N of <trip> has no stops yet" + Show all spots (not exercised in the harness) |
+| "Show all spots" | 34 px | 44 px |
+
+![before](ux-changes/2026-12-23j/before-e19-day-starred-only.png)
+![after](ux-changes/2026-12-23j/after-e19-day-plan-order.png)
+
+### 4 · Sort and group names (UX-E-20)
+
+| | Before | After |
+|---|---|---|
+| Default option | "Smart order", rule only in a desktop `title` | "Automatic"; meta line "310 spots in Paris · by area" (or "· nearest first") |
+| A–Z | "A–Z" | "Name" |
+| Group labels | "Elsewhere in the city", "Spots", "Barbizon area · 50 km out", "Further out" | "Elsewhere", "Around the centre", "Barbizon · 50 km away", "Further away" ("Near X" unchanged) |
+| Group count | Plain 13 px number | Quiet pill badge (12 px, `#1a2030`); section name "Near Conciergerie, 48 spots" |
+
+![after](ux-changes/2026-12-23j/after-e20-automatic-by-area.png)
+
+### 5 · AI Assist Submit is really dim and explains itself (UX-E-23)
+
+| | Before | After |
+|---|---|---|
+| Empty state | `opacity:.45; pointer-events:none`; focusable and announced as enabled; Enter/Space went through | `aria-disabled="true"` (announced dimmed), still focusable and tappable |
+| Empty Submit | Red banner "⚠ Please paste or type some travel data before submitting" | Inline 13 px hint with an info icon "Paste a link or describe a place first." (`role=status`), focus moved to the text box, 0 requests |
+| Typing | — | Hint hides, `aria-disabled="false"`, opacity 1 |
+
+![after](ux-changes/2026-12-23j/after-e23-empty-submit-hint.png)
+
+**Tests:** harness (390 × 780 iframe, POSTs intercepted, never sent): online star → 1 POST, `mode:"cors"`, no `Content-Type` header, queue cleared; offline (`navigator.onLine=false`) star → no POST, queue + cache written, snack/row/header text above; reboot offline → state kept; `online` event → 1 POST, cleared; `{result:"error"}` reply and a rejected fetch → "Not saved", header Retry and toast Retry → cleared; synthetic touch pull 40 px / 75 px / release / early release; `__block` → "Couldn't refresh"; day mode with Starred only on Test_1 Day 2 → 8 rows numbered 1–8, note, Plan order label, 44 px button; Automatic meta; AI Submit empty → hint + focus, typing → enabled. `node` syntax check on aap.js, spots_v6.js, ui_v6.js. localStorage restored (36 keys, identical). **Not verified:** a live write to the real Apps Script with `cors` (needs the deployed script; no write was sent).
+
+## 2026-12-23 · Batch 32: Weather and sky polish — Undo for saved places, rain sentence, one "as of" line, real moon times
+
+**Release:** service worker `save2go-v5-r71` → `save2go-v5-r72`. Files: `aap.js`, `index.html`, `style.css`, `map.js`, `ui_v6.js`, `sw.js`. Screenshots: `ux-changes/2026-12-23i/`.
+**Why these five:** they are the remaining polish items on the weather sheet and Tonight's sky. D-34 adds the shared as-of helper that D-24 (stamp wording) and the saved-place cards (D-21) also use; D-28 and D-24 both rebuild the hourly chips; D-37 is the last untrustworthy number on the sky tab. Weather APIs rate-limit, so `_fetchWeatherDrawerData` was stubbed with synthetic payloads (rain in 2 h, all-day rain, one shower, rain tomorrow only, missing data, dry) and a 2-day-old seeded cache.
+
+### 1 · Undo for removing a saved stargazing place (UX-D-21)
+| | Before | After |
+|---|---|---|
+| Trash button (44×44 since batch 20) | Deleted at once, no message, no Undo | Snackbar "Removed Matera · Undo" (8 s, the app's Undo length; `role=status`); Undo puts the same object (with its cached forecast and `fetchedAt`) back at the same index, no refetch, then "Matera is back" |
+| "Saved" toggle on a result | Same silent delete | Same helper (`_sgpRemoveWithUndo`), same snackbar |
+| "Is this the result on screen?" | Compared latitude only (Oslo vs a place at 59.9° hid the result) | Lat **and** lon (`_sgpSameLoc`); the result stays visible with its button back to "Save", so Undo has something to return to |
+| Two quick deletes | — | Both snackbars stack (batch 18 stack); both Undos restore the original order |
+| Undo when 10 places are kept again | — | Error toast "Couldn't put Matera back: you already keep 10 places. Remove one first." (never drops a place silently) |
+
+![after](ux-changes/2026-12-23i/after-saved-place-removed-undo.png)
+
+### 2 · Weather sheet loading and layout polish (UX-D-24)
+| | Before | After |
+|---|---|---|
+| Stamp | "Updated 2880 mins ago" (minutes forever), 9 px emerald in JS, 12.5 px text-3 by CSS | "Updated 2 days ago" via the shared helper; 12.5 px `--v6-text-2` (7.4:1) |
+| Hour labels | 11.5 px `--v6-text-3` | 12 px `--v6-text-2` (measured 7.39:1 on the chip); applies to every `.v6-hours` strip |
+| "Feels like" line, UV advice | text-3 | text-2 |
+| Grabber | 40×4 px bar that did nothing | Removed (close = ✕, backdrop, Escape, Back); `overscroll-behavior: contain` on the sheet |
+| Strip | Plain overflow, no keyboard access | Edge fade + 28 px end padding as the scroll cue; `tabindex=0`, labelled by "Next hours", focus ring #7d869a; chips are list items with a spoken label ("2 PM, 6°, 70% chance of rain"); tabular figures |
+
+![before](ux-changes/2026-12-23i/before-weather-sheet-2880-mins.png) ![after](ux-changes/2026-12-23i/after-weather-sheet-rain-soon-asof-retry.png)
+
+### 3 · Hourly strip: every chip shows its rain chance, plus one sentence (UX-D-28)
+| | Before | After |
+|---|---|---|
+| Dry hour | Transparent "0%" at 8 px (20 of 24 chips blank) | "0%" 12 px `--v6-text-3` (5.7:1); 0 transparent nodes |
+| No data | Same blank | "—" and "rain chance unknown" in the chip's label |
+| ≥ 40 % | 8 px blue number | Drop icon + blue tint + bold number (not colour alone) |
+| Summary | None | 14 px line above the strip. Fixtures: rain in 2 h → "Rain soon: likely from 2 PM (70%)"; all day → "Rain likely all day (up to 80%)"; one shower → "Showers likely around 3 PM (45%)"; rain tomorrow only → "Showers likely 6 AM – 10 AM tomorrow (80%)"; missing → "Rain forecast unavailable"; dry → "Dry for the next 24 h". Snow codes say "Snow". Hours are the place's clock (the payload is place-local). |
+
+### 4 · One "as of" pattern (UX-D-34)
+`s2gAgo(ts)` / `s2gAsOf(ts, {offline, failed, kind})` / `s2gAsOfAnnounce(key, state, text)` in aap.js. Fixtures: 0 min "Updated just now", 59 min "Updated 59 min ago", 61 min "Updated 1 h ago", 25 h "Updated 25 h ago", 3 d "Updated 3 days ago", 10 d "Updated on 13 Dec".
+
+| Surface | Before | After |
+|---|---|---|
+| Weather sheet header | "Syncing…" / "Updated N mins ago" / "Couldn't refresh · updated 3 h ago" (no way to retry) | "Updated 2 days ago · updating…" → "Updated just now"; failure "Couldn't refresh · updated 2 days ago · **Retry**" (amber, Retry has a 44 px tall hit area; tested: Retry → "Updated just now") |
+| Tonight's sky | Reopening the sheet on the sky tab did not refresh (D-S6); refresh failures silent (D-S9) | Reopen refreshes (tested: 1 sky load on reopen); the header shows updating → as-of or the Retry line |
+| Weather pill | Age never shown | Tooltip and name "…, overcast. Updated 3 h ago. Opens forecast" (offline: "Offline · updated 3 h ago") |
+| Currency | Own strings | Same words from the helper: "Rate of 18 Dec · currency-api" (tooltip "Updated 1 h ago"), "Offline rate from 18 Dec" |
+| Sky overlay sheet | "updated 7:40 PM" | "Sky data for all 27 areas · Updated 5 min ago" (repainted whenever the sheet opens) |
+| Saved places / planner result | "3h ago", "2d ago" at 8 px slate-600 | "Updated 3 h ago" at 12.5 px text-2 |
+| Screen readers | Nothing, or every minute if live | One polite announcement per state change (fresh → "couldn't refresh" → fresh); the 60 s tick is silent; first fresh open says nothing extra |
+
+App sync ("Up to date · 10:42") was left as is: it is Part A's clock-time line, not a cached number.
+
+### 5 · Real moonrise and moonset (UX-D-37)
+| | Before | After |
+|---|---|---|
+| Method | Interpolated from the phase between sunrise and sunset; "sets" = rise + 12 h | `s2gMoonTimes`: Moon position from a low-precision Meeus series (no network, ~40 lines), rise/set at h0 = 0.7275·parallax − 34′, 10-min search + interpolation over the 24 h from 6 h before sunset |
+| Accuracy | Hours off (this test: "Rises ~4:00 PM, Sets ~4:00 AM" for a moon that set at 8:30 AM) | Within 1.6–2.7 min of PyEphem for Matera, London, Tokyo, Sydney, New York and Paris (6 dates); Tromsø in July: "Not up tonight", matching PyEphem's NeverUp |
+| Display | "~4:00 PM" | "Rises 2:58 PM · Sets 8:31 AM" on the place's clock; "Up all night" / "Not up tonight" / "Not tonight" in words |
+| Score | Moon penalty assumes no rise/set | Unchanged on purpose (feeding real times into the score changes every verdict; left for a separate decision) |
+
+![after](ux-changes/2026-12-23i/after-moon-real-rise-set.png)
+
+**Tests:** harness (390×780 iframe, stubbed weather fetch, POSTs intercepted: 0). Contrast by script (hour labels 7.39:1, dry 0% 5.67:1, stamp text-2). Rain summary for 6 fixtures. As-of fixtures 0/59/61 min, 25 h, 3 d, 10 d; 2-day cache + failed refresh → Retry line + announcement; Retry → fresh. Saved places: delete middle + Undo 5/5 (one at 4.9 s), same position and `fetchedAt`; two rapid deletes, both undone, order restored. Moon vs PyEphem (6 cases). Reopen on Tonight's sky → 1 refresh. `node -e new Function(…)` on aap.js, map.js, ui_v6.js. localStorage restored (true, 36 keys); tabs closed.
+
+---
+
+## 2026-12-23 · Batch 31: Sky overlay and stargazing planner — real controls sheet, radius on the map, honest partial data, one night format, sentence case
+
+**Release:** service worker `save2go-v5-r70` → `save2go-v5-r71`. Files: `map.js`, `aap.js`, `index.html`, `style.css`, `sw.js`. Screenshots: `ux-changes/2026-12-23h/`.
+**Why these five:** they are the last open items on the two sky surfaces. D-07 and D-08 rebuild the same controls sheet (the radius row needs the sheet to exist), D-11 adds the status line that sheet and the sky bar now show, and D-18 and D-19 are the planner's two copy/consistency items that share one date format. Open-Meteo rate-limits the grid, so D-11 was tested with a stubbed grid fetch (every 3rd area failing, all failing with 429, offline), never against the real API.
+
+### 1 · Sky overlay controls are a real V6 sheet with switches (UX-D-07)
+| | Before | After |
+|---|---|---|
+| Container | Legacy side drawer (`top:108px`, 256 px) restyled with `!important` overrides; no `role`; Escape did nothing (measured: still open after Esc) | `.v6-sheet` bottom sheet, `role="dialog"` `aria-modal="true"`, title "Sky overlay"; closes by backdrop, 44 px close, Escape and phone Back (back_v6 picks up every `.v6-sheet.is-open`; tested `v6Back.stepBack()`); closed sheet is `visibility:hidden` (no Tab into it); focus goes to the close button and back to the sky bar (now `tabindex=0`, Enter/Space open it) |
+| Switches | 40×20 buttons, no `role`/`aria-checked` on "Colour layer", state by colour + knob position | The batch 28 component: `.v6-switch` `role="switch"` + `aria-checked`, ✓ knob, 3:1 off edge; the whole 66 px row toggles it (row 354×66) |
+| Text | 9 px uppercase caption "Sky score", 11 px legend | "What the colours mean" 12.5 px; legend 13 px; no text under 12 px in the sheet (scan: 0 nodes) |
+| Order | Legend, toggles, red-filled button | Status → legend → "Show on the map" switches → Search area → "Turn off sky overlay" (ghost, muted red) → sources |
+
+![before](ux-changes/2026-12-23h/d07-before-sky-drawer.png) ![after](ux-changes/2026-12-23h/d07-d08-after-sky-sheet.png)
+
+### 2 · Radius and a real "Colours" switch in the same sheet (UX-D-08)
+| | Before | After |
+|---|---|---|
+| Radius control with overlay on | Only in Tonight's sky, which closes when the overlay starts (unreachable) | "Search radius" row in the overlay sheet: tap the sky bar → drag = 2 taps; kept in step with the Tonight's sky slider |
+| Fetches while dragging | `oninput` refetched the 13–49-call grid on every 25 km step | Label + "Checks 37 areas within 300 km · uses more mobile data" update on `input`; one grid on `change` (test: 6 drag steps = 0 calls, release = 37 calls, one grid) |
+| Same radius / pan | Every pan or zoom refetched the whole grid after 800 ms | Refetch only when the centre or radius changes (test: pan = 0 calls) |
+| Persistence | Reset to 150 km | `s2g_sky_radius` (next activation started at 300 km, 37 areas) |
+| "Colour layer" | Turned the whole overlay off | "Colours" hides only the colour (blobs + light-pollution tiles); labels stay; the choice persists (`s2g_sky_colours`). Colours and Score labels can't both be off: the other turns back on with "Score labels turned on so the map still shows the sky." |
+| Offline | — | Slider disabled: "Offline. Changing the radius needs a connection." |
+
+### 3 · Load failures and partial data shown honestly (UX-D-11)
+| | Before | After |
+|---|---|---|
+| Failed areas | Scored with default weather (cloud 50, humidity 70) and drawn like real ones (stub, 9 of 27 failing: 27 blobs drawn, no message) | Left out, never guessed (18 blobs); sky bar: "Sky data for 18 of 27 areas · **Retry missing**"; sheet adds "Areas without data are left blank, not guessed." Retry fetches only the 9 missing areas and merges them (→ 27) |
+| Progress | "Fetching grid data…" hidden by a fixed 4 s timer | "Loading sky data · 5 of 27" counting per chunk, until the fetch ends; old blobs are cleared when a new grid starts |
+| Total failure | Nothing drawn, console only | `role="alert"` in the bar with icon: "Couldn't load sky data. Check your connection." + Retry; 429 → "The weather service is busy. Try again in a minute."; no blobs. A snackbar was tried but sat on the bar's own Retry, so it now appears only when the bar isn't on screen |
+| Offline | Nothing drawn | "Offline. The sky overlay needs a connection." (alert); refreshes itself on `online` (test: 37 areas loaded) |
+| Success | Nothing | Bar shows nothing (tier 3); sheet: "Sky data for all 27 areas · updated 12:33" |
+| Closing mid-fetch | Status could linger | Status cleared with the overlay |
+
+![partial](ux-changes/2026-12-23h/d11-after-partial-bar.png) ![failed](ux-changes/2026-12-23h/d11-after-total-failure-with-snack-dropped.png) (the second shot is the first try, with the snackbar that was then dropped from this case)
+
+### 4 · Stargazing date picker matches its trigger (UX-D-18)
+| | Before | After |
+|---|---|---|
+| Trigger caption | "Forecast covers up to 16 nights ahead" / "Viewing Night of Mon 28 Dec" | "Up to 16 nights ahead" / "Night of Mon 28 Dec" |
+| Sheet subtitle / footer | "Forecast covers today to Thu 7 Jan · less reliable after 7 days" / "Showing this week" or "Showing night of …" in the phone's format | "Up to 16 nights ahead, until Thu 7 Jan. Nights after Tue 29 Dec are less reliable." / "Showing the next 7 nights" or "Selected: Night of Mon 28 Dec": same text as the trigger and the conditions header (one formatter `_sgpDayShort` + `_sgpNightName`) |
+| Today | Phone's date | Place's date (`_sgpPlaceToday`, as the results); last night = min(today + 15, last forecast day) |
+| Day states | Past and beyond-forecast identical (#3d4559); nights 8–16 unmarked | Past: dim number; no forecast yet: lighter number + dashed ring; nights 8–16: dot; key line "• Less reliable · ◌ No forecast yet · 9 Past"; labels "…, past" / "…, no forecast yet" / "…, less reliable forecast" / "…, tonight" (+ `aria-current="date"`) |
+| Focus after choosing | Planner panel (`DIV#sgPlannerPanel`) | The new "Change night" button (`#sgpDateBtn`) |
+| Reset | "Back to this week" | "Back to next 7 nights" |
+
+![before](ux-changes/2026-12-23h/d18-before-calendar.png) ![after](ux-changes/2026-12-23h/d18-after-calendar-dec.png) ![after, January](ux-changes/2026-12-23h/d18-after-calendar-jan.png)
+
+### 5 · Sentence case and one name across the planner (UX-D-19)
+| | Before | After |
+|---|---|---|
+| Feature name | Tonight's sky row "Plan a stargazing trip"; header "Stargazing" kicker + "Location Planner" | "Stargazing planner" in both (header is an `h2`) |
+| Title Case strings | "Saved Locations", "Full Moon Tonight", "Next New Moon", "New Moon — Tonight", "Astronomical Events (7 Days)", "What to Wear", "Full Moon", "First Quarter", "(Peak)" | "Saved places", "Full moon tonight", "Next new moon", "New moon tonight", "Sky events, next 7 nights", "What to wear", "Full moon", "First quarter", "(peak)"; shower and place names stay proper nouns |
+| Other copy | "Tap to refresh & view", "Scanning the skies…" (uppercase), "faint DSOs", "Active window (peak 12-14)", "Thu, Jan 7" | "Tap one to update it", "Loading the forecast…", "faint galaxies and the Milky Way", "Active · peak 14 Dec", "Thu 7 Jan"; empty state "Search a place, coordinates or a Google Maps link to see the next 16 nights." |
+| 7 vs 16 days | Tonight's sky row already said "up to 16 nights ahead" (batch 20); trigger said "Forecast covers up to 16 nights ahead" | "Up to 16 nights ahead" for the picker range everywhere; "Next 7 nights" / "Sky events, next 7 nights" only for the 7-night strip and events |
+| Lint | — | Harness scan of all visible planner text for a capital after the first word: only proper nouns and weekday names remain |
+
+![after](ux-changes/2026-12-23h/d18-d19-after-planner-trigger.png)
+
+**Tests:** `node` syntax check on `aap.js` and `map.js`. Harness (390×780, grid fetch stubbed; light-pollution, 7Timer and air-quality hosts blocked): partial (9/27 failing) → 18 blobs + "Retry missing" → 27; all failing with 429 → alert, 0 blobs, no snackbar over the bar; offline → alert + disabled radius, `online` → 37 loaded; sheet role/modal/focus, row tap, both-off guard, drag = 0 calls / release = 1 grid, Escape, backdrop, `v6Back.stepBack()` close with focus back on the sky bar, Turn off clears the status; planner: one real coordinate search, calendar states in December and January, select 28 Dec → trigger, footer and header all "Night of Mon 28 Dec", focus on `#sgpDateBtn`. localStorage restored (36 keys, identical).
+
+## 2026-12-23 · Batch 30: Search — AI privacy note and examples, suggestions under the field, Recent vs Saved, filters from last time, empty library
+
+**Release:** service worker `save2go-v5-r69` → `save2go-v5-r70`. Files: `filter_v6.js`, `ui_v6.js`, `style.css`, `index.html`, `sw.js`. Screenshots: `ux-changes/2026-12-23g/`.
+**Why these five:** the remaining search items in Part C all touch the same two places (the header field and the filter sheet's search block) and share one new idea, Saved vs Recent searches, which the suggestions panel and the AI examples both read. C-13 had been half done by batch 14 (Settings › Privacy and data); this batch adds the in-flow notice with the same words.
+
+### 1 · AI search says what it sends and where, and offers examples (UX-C-13)
+| | Before | After |
+|---|---|---|
+| Disclosure | None in the panel: "Describe the vibe. AI turns it into tags you can switch on or off." | Note under the field: "AI search sends only the words you type to LanguageTool and Google Gemini, not your spots. Keyword search stays on this phone. **Learn more**" (opens Settings › Privacy and data, same words). × hides it; shown for the first 3 AI searches (`v6_ai_note_seen`), then a "What's sent?" link stays in the hint line |
+| What is really sent (verified) | — | Harness capture of the AI step: `{"action":"smart_search_process","input":"Quiet cafe in Paris"}` only; the spell check posts only the text. Privacy and data row now also says "Only the words you type are sent, never your saved spots." |
+| Examples | One placeholder ("Quiet garden near the river") | 3 tappable chips from the user's own spots while the field is empty: "Quiet cafe in Paris", "Must-see landmark spots", "Sunset viewpoints" (40 px). Tap = fill + run; hidden while typing or running |
+
+![before](ux-changes/2026-12-23g/c13-before-ai-panel.png) ![after](ux-changes/2026-12-23g/c13-after-privacy-note-examples.png)
+
+### 2 · Suggestions when the header field is focused and empty (UX-C-31)
+| | Before | After |
+|---|---|---|
+| Focus on empty field | Placeholder only | Panel under the header: Saved searches (★), then Recent (clock), max 5 rows of 44 px (3 when the visible height is < 560 px), "Clear recent searches" (Undo, 10 s) |
+| First use (< 5 searches) | — | "Try" rows from the user's data: top category as a keyword search ("Nature") and one AI sentence ("Quiet cafe in Paris", tagged AI) |
+| Tap a row | — | Turns the search on (replaces the one that's on, "Showing “Tower” · 92 spots · “Quiet cafe in” turned off · Keep both"), closes keyboard and panel, chip pulses |
+| Typing / keys | — | Rows filter live ("to" → Tower); Enter still runs the typed text; ↓ enters the list, ↑/↓ move, Escape closes and returns to the field; `aria-expanded`/`aria-controls` on the field. Hidden on the Itinerary tab and with 0 spots |
+
+![after](ux-changes/2026-12-23g/c31-after-header-suggestions.png) ![after](ux-changes/2026-12-23g/c31-after-first-use-examples.png)
+
+### 3 · Recent and Saved searches (UX-C-32)
+| | Before | After |
+|---|---|---|
+| Every search | Saved for good, no limit, one "Saved searches" block | **Recent** by default (newest first, last 8); **Saved** only by the star ("Save" on a result, or the star in Edit) or by renaming |
+| 12 distinct searches, 1 starred | 12 permanent entries | 8 Recent + 1 Saved; the 3 oldest went to a per-profile bin (`compass_search_dropped_<user>`, max 30); the starred one survived; a search that is on never drops |
+| Dropping off | — | Never silent: "“Bar” dropped off · Recent keeps the last 8. **Undo**" in the sheet; Edit offers "Bring back 2 older searches" (return as Saved, Undo) |
+| Migration | — | Storage untouched; entries the user renamed count as Saved, the rest as Recent. Re-running a search keeps its tier and the user's name (also fixed: keyword re-runs used to drop `userNamed`) |
+| Result lines | "“Louvre” · 21 spots · saved", "AI refined · saved as …" | "· in Recent" / "· saved", "AI refined · added to Recent as …"; a star **Save** button (aria-pressed) next to them |
+| Edit view | "Saved searches" list, "Delete all saved searches" | "Your searches": "Saved · kept until you delete them" and "Recent · last 8", star per row, "Clear recent searches", "Delete all searches" (all with Undo) |
+
+![after](ux-changes/2026-12-23g/c32-after-saved-recent-sheet.png) ![after](ux-changes/2026-12-23g/c32-after-edit-view-stars.png)
+
+### 4 · Filters from last time are named at launch (UX-C-36)
+| | Before | After |
+|---|---|---|
+| Cold start with City = Paris persisted | Map and list already filtered, no word (390 of 683 spots shown) | Once, after the spots load, under the header: "Filters from last time: Paris · 390 of 683 spots" + **Clear** (→ "Filters cleared · Undo"); also names searches, categories, Starred, "Done spots shown" |
+| No filters on / fresh install | — | Nothing shown |
+| Repeats | — | The same filter set is mentioned at most 3 launches in a row (`v6_launch_filters_note`); a role="status" snack, announced once |
+
+![after](ux-changes/2026-12-23g/c36-after-launch-filters-note.png)
+
+### 5 · Empty library shows one line instead of useless chips (UX-C-37)
+| | Before | After |
+|---|---|---|
+| 0 spots, no filter on (load finished) | Starred · All cities · Filters | "⊕ Add your first spot with the + button" |
+| 0 spots but a filter on (e.g. Paris) | — | Chips stay (Starred · Paris · Filters 1), they are the way out |
+| First spot appears | — | Chips come back at once (150 ms fade, none with Reduce Motion); suggestions panel stays hidden while there are 0 spots |
+
+![before](ux-changes/2026-12-23g/c37-before-empty-library-chips.png) ![after](ux-changes/2026-12-23g/c37-after-empty-library-line.png)
+
+**Tests:** harness (390×780 iframe, 683 spots, LanguageTool blocked, Sheet POSTs intercepted): launch note with Paris shown and counted 1→3, absent with no filters; Clear → "Filters cleared · Undo"; 12 keyword searches → 8 Recent + 1 Saved, bin 3, chip row only the active one; Undo drop, star/unstar + Undo, Clear recent (7) + Undo, Bring back (2) + Undo, rename → Saved; isPinned migration checks; keyword "Louvre" Save → "Saved"; examples hide while typing; Learn more opens Privacy (z 1001 over 901), × hides note and focus moves to "What's sent?"; example tap posts only `{action,input}`; header focus panel (6 × 44 px rows), tap → replace + Keep both, live filter, ↓/Escape, Clear recent + Undo, blur closes; first-use "Try" rows run "Nature"; `travelSpots=[]` in the iframe → one line, Paris on → chips, one spot → chips back. `node` syntax check on `filter_v6.js`, `ui_v6.js`. localStorage restored (36 keys, identical).
+
+---
+
+## 2026-12-23 · Batch 29: Search and filter sheet — tag states by shape, one filter count, snackbar clears the footer, legacy panel copy removed, one day number
+
+**Release:** service worker `save2go-v5-r68` → `save2go-v5-r69`. Files: `filter_v6.js`, `ui_v6.js`, `style.css`, `index.html`, `sw.js`. Screenshots: `ux-changes/2026-12-23f/`.
+**Why these five:** the last small items in the filter sheet (Part C): chip states, the count in two places, the snackbar over the footer, dead legacy copy and the day label all render from the same sheet code; C-23 was mostly done by batches 18, 24 and 25, so only the footer clearance was left.
+
+### 1 · AI tags: on, off and "nothing here" look different without colour (UX-C-16)
+| | Before | After |
+|---|---|---|
+| On tag | Fill only | Check icon + fill |
+| Off tag | Dashed 1 px grey border, text "+ museum" | Plus icon + solid `#7d869a` border (4.85:1 on the sheet, ≥ 3:1); text is just "museum" |
+| Off tag with 0 matches | Same as off (dashed) | 45 % opacity, no icon, `aria-disabled`, spoken "zzqqnomatch, no spots match"; tap does nothing |
+| City / category with 0 | Dashed, same as an off tag | Same faded "0" look (still tappable) |
+| Size | 34 px chips, 6 px gaps | 40 px chips, 8 px gaps, long tags wrap to 2 lines |
+| Count colour | `--v6-text-2` (batch 17, 7.7:1) | Unchanged |
+| Turning off the last tag | Snackbar "Keep at least one tag on…" | Inline note in the hint line (`role=status`): "Keep at least one tag on. To stop this search, switch it off under Saved searches." |
+
+![before](ux-changes/2026-12-23f/c16-before-ai-tags.png)
+![after](ux-changes/2026-12-23f/c16-after-ai-tags.png)
+
+### 2 · One count for the Filters badge and "Clear all (N)" (UX-C-19)
+| | Before | After |
+|---|---|---|
+| Source | Badge: own sum in `ui_v6.js` (no Starred); sheet: `activeFilterCount()` (with Starred) | Both from `v6ActiveFilterCount()` (`filter_v6.js`) |
+| Decision | — | **Starred counts** (it changes the results and Clear all turns it off). Batch 9's "Starred is not in the badge" rule is replaced. |
+| Paris + Starred | Badge "1", sheet "Clear all (2)" | "2" and "Clear all (2)" |
+| Paris + Starred + Show done | "2" vs "(3)" | "4"/"(4)" with a search on; all 5 combinations tested equal |
+| Itinerary tab + Starred trips | "1" vs "(2)" | "2" / "(2)" |
+| Badge text | White on `#6d5ae6` = 4.93:1 (already passed after the batch 1 token change) | Same, plus tabular figures |
+
+### 3 · Snackbar keeps clear of the sheet footer and the keyboard (UX-C-23)
+| | Before | After |
+|---|---|---|
+| Duration | 8 s with an action (batch 18) | Unchanged |
+| Pause on hold / focus, 59×44 px Undo | Done in batch 24 | Unchanged |
+| Under a dialog | Waits (batch 25) | Unchanged |
+| Action contrast | `#534ab7` on `#e6e9ef` = 5.70:1 | Unchanged |
+| Position with a sheet open | Fixed at 96 px; cleared the 69 px filter footer by 27 px only by chance; a taller footer (safe area) was covered | Placed 12 px above the top-most open sheet footer, and above the on-screen keyboard (`visualViewport`); footer made 60 px taller in the test → snack 12 px above it, the stacked earlier snack 8 px above that |
+| No sheet open | 96 px | 96 px (unchanged) |
+
+![after](ux-changes/2026-12-23f/c23-after-snack-above-tall-footer.png)
+
+### 4 · Legacy "AI Smart Search" panel copy removed (UX-C-25)
+| | Before | After |
+|---|---|---|
+| Visible copy in the hidden legacy panel | "AI Smart Search" / "Keyword Search" titles, 10 px hints "Ask AI to filter based on your keyword…" and "Search across all spot fields…" | Removed (no id, no JS reference) |
+| JS-referenced ids | `aiAssistFilterInput`, `kwSearchInput`, `ssResultArea`, `ssChipStrip`, `customFiltersSection`, `ssFilterNotice`, send buttons… used by `smart_search.js`, `filter_v6.js`, `ui_v6.js` | Kept (grep showed live references), so migrated not deleted |
+| `text-[9/10/11px]` in the panel | 9 | 0 (all 12 px) |
+
+### 5 · One day number and an honest stop count (UX-C-26)
+| | Before | After |
+|---|---|---|
+| Trip whose Day 1 is a suggested (hidden) day, real day 2 on | Sheet row / snacks "Day 2", chip and days view "Day 1" | "Day 1" in the chip, the days view, the sheet row and every snack (`visDayNo`, same rule as `v6ItinDayContext().dayNo`) |
+| Row sub-line, Starred on | "9 spots · tap to change" (map showed 0) | "9 stops · 0 shown · tap to change" ("· N shown" only when filters hide some) |
+| Days view | "0 spots" / "No spots yet" | "1 stop" / "9 stops" / "No stops yet" |
+| Date | Days view parsed "2026-07-15" as UTC (the day before west of UTC); chip used `[]` locale | Both local date, same locale argument |
+
+![after](ux-changes/2026-12-23f/c26-after-day-row.png)
+
+**Tests:** harness at 390×780 after `boot()`: badge vs "Clear all (N)" equal in 7 combinations (none, Starred, Paris + Starred, + Show done, + search, Itinerary tab, Itinerary + Starred); AI tags from a saved AI search via Refine: on/off/zero classes, icons, 40 px height, 8 px gap, zero tag tap ignored, last-tag tap shows the inline note and no snack; snack bottom 684 vs footer top 711 (normal), 651 vs 663 with a 60 px taller footer, 96 px with no sheet; day row/chip/days view all "Day 1" with day 0 marked suggested; legacy ids all present, `submitKeywordSearch()` via `#kwSearchInput` still saves a search; `node` syntax check on `filter_v6.js`, `ui_v6.js`, `sw.js`; 0 POSTs; localStorage restored `[true, 36]`.
+
+---
+
+## 2026-12-23 · Batch 28: Search and filter sheet — header search confirms itself, honest footer, real switches, radio-group search type, sentence-case search names
+
+**Release:** service worker `save2go-v5-r67` → `save2go-v5-r68`. Files: `filter_v6.js`, `smart_search.js`, `ui_v6.js`, `style.css`, `sw.js`. Screenshots: `ux-changes/2026-12-23e/`.
+**Why these five:** all five sit in the search-and-filter flow (Part C), are small, and touch the same render code; C-07 and C-14 share the search label, C-09/C-11/C-12 share the sheet's controls.
+
+### 1 · Header keyword search confirms itself (UX-C-07)
+| | Before | After |
+|---|---|---|
+| Success feedback | A chip appeared in the chip row (maybe scrolled off); count only inside the closed sheet | One snack: "“Tower” · 82 of 92 spots in Paris" + **Undo** (8 s, `role=status`, announced once); new chip scrolls into view and pulses once (outline under Reduce Motion) |
+| Same search again | Silent | "Updated “Tower” · 82 of 92 spots in Paris" + Undo |
+| Replaced another search | "Showing “Cafe” · “Tower” turned off · Keep both" | Same, with the count: "Showing “Cafe” · 15 of 35 spots in Paris · “Tower” turned off · Keep both" (one message, not two) |
+| Undo | — | Puts the saved-search list and on/off state back exactly (new search removed; re-run restores the earlier version) |
+| Sheet searches | In-sheet banner | Unchanged (no extra snack) |
+
+![after](ux-changes/2026-12-23e/c07-header-search-snack-after.png)
+
+### 2 · Footer: "No spots match" instead of "Show 0 spots"; Clear all as a text button (UX-C-09)
+| | Before | After |
+|---|---|---|
+| 0 results | "Show 0 spots", enabled, only closed the sheet | "No spots match" / "No itineraries match", disabled, `aria-describedby` → the hint with its one-tap fix ("All cities (35)"); dashed edge, text `--v6-text-2` (7.7:1), opacity 1 |
+| AI search running | Stale count | "Updating…" |
+| Clear all, nothing on | Ghost button at 40 % opacity (< 3:1) | Hidden; when shown it is a tertiary underlined text button "Clear all (3)" |
+| Numbers | Proportional | Tabular numerals, `toLocaleString` ("1,204") |
+
+![after](ux-changes/2026-12-23e/c09-zero-footer-after.png)
+
+### 3 · Switches are switches (UX-C-11)
+| | Before | After |
+|---|---|---|
+| Semantics | `<button aria-pressed>` | `role="switch"` + `aria-checked` ("Starred only, switch, off"); on the Itinerary tab the name is "Starred itineraries only" |
+| Hit area | Knob 44×26 (+ `::after` to 46 tall); row text not tappable | Whole row toggles (52 px / 68 px rows) |
+| State cue | Colour + knob position; off edge #343d52 (≈1.6:1) | ✓ in the on knob (shape), off edge #7d869a (3:1); applied to every `.v6-switch` (also trip-form meals, keep-this-time, share codes, sky overlay) |
+| Motion | 0.2 s slide | Same; none under Reduce Motion |
+
+![after](ux-changes/2026-12-23e/c11-c09-sheet-switches-after.png)
+
+### 4 · AI / Keyword is a radio group (UX-C-12)
+| | Before | After |
+|---|---|---|
+| Role | `tablist`/`tab` with no panel | `radiogroup`/`radio` + `aria-checked`, roving tabindex (0 / −1) |
+| Keyboard | Tab only; no arrows | ←/→/↑/↓/Home/End switch mode, focus follows |
+| Focus after switching | Jumped to the text field after 30 ms | Stays on the chosen option; placeholder + hint change at once |
+| Size | 38 px visual, 44 px hit (batch 16) | Unchanged; icons marked `aria-hidden` |
+
+### 5 · Saved-search names in sentence case (UX-C-14)
+| | Before | After |
+|---|---|---|
+| "rooftop bar" | "Rooftop Bar" | "Rooftop bar" |
+| "MoMA shop" | "Moma Shop" | "MoMA shop" (user's case kept after the first letter) |
+| 40-char query | Cut at 22 chars mid-word | "A very long query…" (word boundary, "…", 24 chars, emoji-safe); full words in the chip's spoken label |
+| No-match message | "No spots match “Rooftop Bar”" | "No spots match “rooftop bar”" (words as typed) |
+| AI names | Title Case from the generator / Gemini | Sentence case on creation (words the user typed with capitals kept) |
+| Existing stored names | — | Not rewritten. Display only: old auto-made Title Case names show in sentence case; any name the user types in Saved searches is kept exactly as typed (`userNamed`) |
+
+**Tests (harness, 390×780):** `_ssQueryLabel` cases above; header "tower" → snack + Undo, chip pulse found, Undo → 0 searches/none on; re-run → "Updated …", Undo restores the earlier object and keeps it on; "cafe" after "tower" → replace snack with count; sheet: 2 switches `role=switch`, row tap toggles (true → false), ✓ via `::before`, off border rgb(125,134,154); radiogroup ArrowRight → keyword, focus on Keyword radio; France (0) → "No spots match", disabled, describedby hint, live "0 spots"; Clear all → hidden; rename "Eiffel Tower VIEWS" kept as typed; sheet keyword "paris CAFE" → "“Paris CAFE” · 15 spots · saved", no snack. `node` parse OK on the 3 JS files. localStorage restored `[true, 36]`, tab closed. Before evidence is from the backlog measurements and code (captured from source, not screenshots).
+
+## 2026-12-23 · Batch 27: Map tab — choosable alternative routes, 44 px pins with a spread-out fan, names on pins when zoomed in, readable long names, consistent haptics
+
+**Release:** service worker `save2go-v5-r66` → `save2go-v5-r67`. Files changed: `map.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-23d/`. No backend change (no Apps Script redeploy).
+
+**Why these five:** the remaining Map-tab items about reading and choosing on the map itself: routes the app fetched but nobody could use, pins too small and too close to tap, a map you could only read by opening every card, names cut off on the card, and haptics on one event only.
+
+### 1 · Alternative routes look different and can be chosen (UX-B-07)
+
+| | Before | After |
+|---|---|---|
+| Alternative routes | same 6 px pink line, 90 % opacity, as the best route; `interactive:false` | 4 px grey (`#94a3b8`) dashed (8 8) at 60 % under the chosen route; chosen route stays the 6 px pink line on top |
+| Choosing | impossible | tap the grey line (invisible 24 px hit line; the route pane stays `pointer-events:none`, only the hit lines opt in) or its on-line label "57 min · 4.2 km" (44 px, keyboard button, Enter/Space) |
+| HUD | "+2 alt" (9 px tag) | "Route 2 of 3" (12 px, 44 px button that cycles to the next route); distance/time and aria-label are the chosen route's ("Walking · 4.2 km · about 57 min") |
+| After a choice | — | instant restyle (no animation, so Reduce Motion needs nothing extra), view kept, status "Route 2 of 3 chosen: 4.2 km, about 57 min", choice saved as `sel` in `save2go_rte_v1` and restored after reload |
+
+![after](ux-changes/2026-12-23d/b07-after-three-routes.png) ![after](ux-changes/2026-12-23d/b07-after-route-2-chosen.png)
+
+### 2 · Pins: 32 px visual in a 44 px hit box, a fan that separates, a spoken name (UX-B-10)
+
+| | Before | After |
+|---|---|---|
+| Pin | 30 px cube in a 36 px box | 32 px cube centred in a 44×44 box (measured 44×44 / 32×32) |
+| Cluster | 34 px disc in a 40 px box, 12 px number | 36 px disc in a 44 px box, 14 px number (`#e6e4ff` on `#262c44`, already > 4.5:1) |
+| Fan-out (zoom ≥ 15) | fixed 0.00018° / 0.00022° offsets (4–10 px) | ring in screen pixels, r = 22 / sin(π/n) (min 30 px) → 5 coincident spots measured 45.2 px apart; thin leader lines to the shared point |
+| Accessibility | `title` only | `role="button"`, focusable, aria-label "Name, category, starred, visited", Enter/Space opens the card (tested: Enter → card "Test coincident 2"); pressed scale 0.97, focus ring `#7d869a` |
+
+Not changed: markers are still rebuilt on every map move, so keyboard focus on a pin is lost after a pan; the "spots here" list stays hidden while the sky overlay is on.
+
+### 3 · Haptics: one helper, used consistently, never the only feedback (UX-B-23)
+
+| | Before | After |
+|---|---|---|
+| Where | "You're here" pulse only (`navigator.vibrate(12)`) | `s2gHaptic()`: light on Star/Unstar, recenter, route shown, route chosen; medium on Mark visited / Not visited; double on route failed |
+| Unsupported (iOS) | — | returns silently (tested with `navigator.vibrate` removed: no error, `false`) |
+| Reduce Motion | ignored | no vibration |
+| Double taps | — | 120 ms debounce (second call within 120 ms → no buzz) |
+
+No copy promises haptics; every event keeps its visual feedback (label, flash, live text, card close).
+
+### 4 · Long spot names can be read in full (UX-B-33)
+
+| | Before | After |
+|---|---|---|
+| 69-character name at 360 px | one line, "Restaurante O Velho Eurico - Cozinh…" (`truncate` overrode the V6 two-line clamp) | two lines (48 px), wraps anywhere; when cut off, a tap or Enter shows all of it (72 px) and folds back; short names are not tappable |
+| Category / city badge | uppercase spans, could push the row | each part capped at 45 % with "…", full text in `title`; row stays one line (19 px) |
+| Card name for screen readers | "Spot details" | "<full name>, spot details" |
+
+![before](ux-changes/2026-12-23d/b33-before-card-long-name.png) ![after](ux-changes/2026-12-23d/b33-after-card-long-name-expanded.png)
+
+### 5 · Names on pins when zoomed in (UX-B-34)
+
+| | Before | After |
+|---|---|---|
+| Labels | none: tap each pin to learn its name | zoom ≥ 16: name beside each pin in view, 12.5 px, one line, ≤ 18 characters + "…", dark 2 px halo; visited at 60 % |
+| Clutter | — | priority selected → starred → nearest the centre; a label that would overlap a pin or another label tries the left side, else is skipped; max 12; kept out of the header, control rail and bottom bar; none in sky or day mode; fade 150 ms (none with Reduce Motion); `aria-hidden` (the name is already the pin's label) |
+| Measured (Paris, 683 spots) | — | zoom 15: 0 labels; zoom 16: 8 labels; zoom 17: 5 labels for 7 pins in view; 0 label–label and 0 label–pin overlaps; label pass 0.1–0.2 ms (whole marker pass 19–23 ms, unchanged) |
+
+![after](ux-changes/2026-12-23d/b34-b10-after-labels-zoom16.png) (first pass, before keeping labels out from under the header: `b34-labels-first-pass-under-header.png`)
+
+**Tests:** harness at 390×780 (and 360 for the card): `node` syntax check on `map.js`; routes with a stubbed router (one stubbed request, no live calls) — 3 routes drawn, real tap on the grey line chose route 2 (HUD, live text, storage), badge cycled, Enter on a route label, reload restored "Route 2 of 3"; 5 coincident pins at zoom 15 ≥ 44 px apart, pin box 44×44, Enter opens card; label counts and overlap checks at zoom 15/16/17 and sky mode; haptics with `vibrate` stubbed / removed / Reduce Motion; Star posts intercepted (never sent). localStorage restored (36 keys), tab closed.
+
+## 2026-12-23 · Batch 26: Map tab — honest card copy, visited spots stay usable, overdue legs with a shape cue, steady stop stepping, the whole spots list
+
+**Release:** service worker `save2go-v5-r65` → `save2go-v5-r66`. Files changed: `map.js`, `itin_map_v6.js`, `ui_v6.js`, `aap.js`, `itinerary.js`, `spots_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-23c/`. No backend change (no Apps Script redeploy).
+
+**Why these five:** the last Map-tab items about trust in what the card and lists say: invented data ("General • Global"), visited spots whose actions were switched off without a reason, an overdue leg that only differed by hue, a camera that jumped about while stepping stops, and a sheet title that promised more rows than it listed.
+
+### 1 · Card copy: one "no location" string, no invented city, "No weather" (UX-B-13)
+
+| | Before | After |
+|---|---|---|
+| Strings for "no saved location" | "Missing Location" (`itinerary.js`), "No location" (`spots_v6.js`) | one constant `S2G_NO_LOCATION` = "No location saved" (`aap.js`) used by both; amber check matches both old and new wording |
+| Empty category / city | "General • Global" shown as real data | parts that exist only; dot only between two parts; empty → no badge (values now HTML-escaped) |
+| Weather fact, no coordinates | crossed-out cloud glyph, no text | cloud + "No weather" (`--v6-text-2`), title "Weather needs an exact location" |
+| Visited toggle | "Mark done" / "Not done" | "Mark visited" / "Not visited" (same words as the Saved list, batch 21) |
+| Spots sheet fallback name | "Untitled spot" | "Unnamed spot" (same as the card) |
+
+![before](ux-changes/2026-12-23c/b13-before-no-location-card.png) ![after](ux-changes/2026-12-23c/b13-after-no-location-card.png)
+
+### 2 · Visited spots: every action still works, with a reason for the quieter look (UX-B-14)
+
+| | Before | After |
+|---|---|---|
+| Open in Maps, Open link, Details, Star | opacity 0.4 + `pointer-events:none` (text ≈ 1.9–2.6:1) | opacity 1, tappable; text #e6e9ef / #a3abbb (≥ 4.5:1 on the card) |
+| Primary button | — | outlined (surface fill) instead of the violet fill: weight drops, function stays |
+| Badges | category/city 0.35, weather 0.30, distance greyed 0.4 | full strength |
+| Reason | none | green "✓ Visited" tag next to the category |
+| Visited pin | 40 % opacity + grayscale | 70 % opacity in colour + green ✓ badge; marker title adds "(visited)" |
+| Spots-in-view row | whole row 50 % opacity | name `--v6-text-2`, meta "· ✓ Visited" |
+
+![before](ux-changes/2026-12-23c/b14-before-visited-card.png) ![after](ux-changes/2026-12-23c/b14-after-visited-card.png) ![pin](ux-changes/2026-12-23c/b14-after-visited-pin.png)
+
+### 3 · Day legs and states: "Up next" vs "Overdue" not by hue alone (UX-B-20)
+
+| | Before | After |
+|---|---|---|
+| Overdue leg | dotted `1 8`, amber (same pattern as "up") | dash-dot `10 6 1 6`, 3 px, amber; amber direction arrow on every overdue leg (> 70 px) |
+| Up / next legs | dotted / solid | unchanged (four shapes: solid next, dotted up, dash-dot overdue, grey solid done) |
+| State text (day sheet, card chip) | "Was due 10:42" (amber) vs "Up next · in 9 min" (violet) | "⚠ Overdue · 1 h 11 min" vs "→ Up next · in 9 min"; day bar "⚠ 8 stops overdue"; pin label keeps "Was due HH:MM" |
+| Contrast | — | #fbbf24 and #b9b2fa on #161c28 ≈ 10:1 and 8:1 |
+
+Greyscale test: overdue legs read as dash-dot against the dotted "up" legs.
+
+![greyscale](ux-changes/2026-12-23c/b20-after-overdue-legs-greyscale.png) ![colour](ux-changes/2026-12-23c/b20-after-overdue-legs-colour.png) ![day sheet](ux-changes/2026-12-23c/b20-after-day-sheet-states.png)
+
+### 4 · Day mode: one steady camera move per ‹ › step (UX-B-25)
+
+| | Before | After |
+|---|---|---|
+| Step move | `panTo(stop)` then, 60 ms later, the selected-pin `panBy` from a mid-animation point | running move stopped (`map.stop()`), then one pan that puts the stop mid-strip above the card (jump under Reduce Motion) |
+| Where the stop lands (3→4→5) | stop 4 at map centre (behind the card edge), stop 5 above the card: inconsistent | selected pin at y = 219 px for stops 3, 4, 5 and after 3 rapid taps (card top 333 px) |
+| Rapid taps | moves queued/fought | last tap wins (ends on stop 8 of 8) |
+| Close | returned to the pre-open view | unchanged by design: batch 7 rule, the saved view is kept for the whole stepping session and restored once on close (48.8675, 2.3233, z12 = before) |
+| ‹ › with no located stops that way | enabled, did nothing | disabled with "No earlier stops on the map" / "No later stops on the map" |
+
+### 5 · Spots in view: the title and the list agree (UX-B-28)
+
+| | Before | After |
+|---|---|---|
+| 390 spots in view | title "390 spots in view", 150 rows, no footer; rows 151–390 unreachable | title "390 spots in view", 50 rows nearest first + "Show 50 more · 340 not shown yet" (44 px); all 390 reachable (8 taps), focus moves to the first new row |
+| Screen reader | — | `role="status"`: "Showing 100 of 390 spots" … "Showing all 390 spots" |
+| Last page | — | "Show the last N" |
+| Boundaries 0 / 1 / 50 / 51 / 150 / 151 | — | empty text / 1 row / 50 rows, no button / 50 + "Show the last 1" / 50 + "Show 50 more · 100 not shown yet" / 50 + "… 101 not shown yet" |
+| pickSpot on row 390 | unreachable | opens the matching spot (same sorted array) |
+
+![after](ux-changes/2026-12-23c/b28-after-show-more.png)
+
+**Tests:** harness at 390×780 with POSTs intercepted (0 sent). B-13: no-coordinates spot with empty city/category: badge empty, "No weather", amber "No exact location · Add", `S2G_NO_LOCATION` = "No location saved". B-14: done spot: 4 actions opacity 1 / pointer-events auto, "✓ Visited" tag, "Not visited"; visited pins 4 found at 0.7, no filter, 4 ✓ badges. B-20: a today test trip in memory (8 overdue; then 4 overdue + next + up): 7 overdue legs `10 6 1 6`, 6 arrows, day sheet texts with icons, greyscale screenshot. B-25: stops 3→4→5, 3 rapid taps, close (numbers above). B-28: 390 and 680 spots, boundaries, pickSpot. `node` syntax check on 6 JS files. localStorage restored (36 keys, identical), tab closed.
+
+## 2026-12-23 · Batch 25: app shell — 44 px task controls, one-tap profile switch with Undo, the hub inside trips, one overlay stack, reopen where you left off
+
+**Release:** service worker `save2go-v5-r64` → `save2go-v5-r65`. Files changed: `index.html`, `style.css`, `aap.js`, `ui_v6.js`, `filter_v6.js`, `back_v6.js`, `sw.js`. Screenshots in `ux-changes/2026-12-23b/`. No backend change (no Apps Script redeploy).
+
+**Why these five:** the remaining app-shell items about getting around: small, crowded task controls; a two-modal profile switch; the account hub missing inside a trip; layers fighting over z-index (a toast lost under a dialog); and every cold start or update throwing people back to Map.
+
+### 1 · Task rows: 44 px check and bell, no button inside a button, Undo (UX-A-18)
+
+| | Before | After |
+|---|---|---|
+| Row structure | `role="button"` row wrapping a check and a bell | plain row with three sibling buttons: check · name ("Open details for X") · bell; 0 nested buttons in the Tasks sheet |
+| Check / bell hit area | 26×26 / 36×36 | 44×44 / 44×44 (26 px circle kept), 268 px apart at 390 px |
+| Meta text | 12.5 px `--v6-text-3` (3.85–4.31:1) | 12.5 px `--v6-text-2` #a3abbb |
+| Long names | one line, cut with … | clamp to 2 lines |
+| Mark booked / Not needed | silent toggle | snackbar "Marked booked · Undo" / "Marked not needed · Undo" (8 s); `aria-label="Mark X as booked"`, `aria-pressed` |
+| Tapping the check | **closed the whole Tasks sheet** (the re-rendered button counted as an "outside" tap) | sheet stays open; taps on detached targets, the snackbar and the toast are never "outside" taps |
+| Hub row | a count without its scope | "83 saved-spot tasks to do" (says what is counted) |
+
+![after](ux-changes/2026-12-23b/a18-tasks-rows-undo-after.png)
+
+### 2 · Switch profile in one tap, with Undo (UX-A-23)
+
+| | Before | After |
+|---|---|---|
+| Steps | tap profile → confirm "Switch to Raj?" → result modal "Switched to Raj" | tap profile → switched; snackbar "Switched to Raj · Undo" (8 s); 0 modals |
+| Unsynced trip changes | said in the confirm body | in the snackbar: "Switched to Raj. Aryan's 2 changes wait on this phone" |
+| Open trip of the previous profile | stayed on screen with the focus class stuck | closes to the new profile's trips list; Undo reopens the same trip and day (tested: trip id and day 1 restored) |
+| Same profile | result modal "Already using this profile" | no-op, no message |
+| Undo | — | restores profile, trip and day; "Back to Aryan" |
+
+![after](ux-changes/2026-12-23b/a23-switched-undo-snack-after.png)
+
+Not done: smart-search chips and the day filter of the previous profile are kept (register A-15) — kept on purpose so Undo can restore them; two-letter initials for clashing names not added.
+
+### 3 · The hub inside a trip, and a visible Search button (UX-A-24)
+
+| | Before | After |
+|---|---|---|
+| Inside an open trip | header hidden: Profile, Sync, Tasks, Location, Settings unreachable | 32 px avatar (44 px hit area) with the sync dot in the trip header → same hub; Settings in 2 taps; title still 176 px at 360 px |
+| Focus after closing a sheet opened from the hub | fell to `<body>` | returns to the avatar that opened the hub (trip header or main header) |
+| Search submit | keyboard Return only | 32 px arrow button (44 px hit area) in the field while there is text; runs the same search (tested: "louvre" → Louvre chip) |
+
+![after](ux-changes/2026-12-23b/a24-trip-header-avatar-hub-after.png)
+![after](ux-changes/2026-12-23b/a24-search-button-360-after.png)
+
+### 4 · One overlay stack (UX-A-34)
+
+| | Before | After |
+|---|---|---|
+| z-index values | raw numbers 490 … 100001 in CSS, Tailwind `z-[9999…99999]` classes and an inline 99999 | 15 tokens in `:root` (`--z-nav` 490 · `--z-sheet` 900 · `--z-hub` 990 · `--z-drawer` 999 · `--z-sheet-raised` 1000 · 1050 · `--z-toast` 2000 · `--z-snack` 2100 · `--z-modal` 3000 · `--z-shared` 3500 · `--z-popover` 3600 · `--z-blocking` 3800 · `--z-launch` 3900 · `--z-dialog` 4000 · `--z-alert-toast` 4002); 0 raw values above 1000 outside the token block; 18 Tailwind classes removed; relative order unchanged |
+| Toast raised while a dialog is open | z 2000 under the dialog (z 100000): never seen | waits and shows when the dialog closes (tested: toast and snackbar hidden during the dialog, both shown after) |
+| Warn / error toast with a dialog | above (100001) | above (4002 > 4000) |
+| Two dialogs | queue (batch 14) | unchanged: second waits (tested A → B) |
+| `back_v6.js` LAYERS | sorts by z-index | still sorts correctly (computed z checked for 18 layers) |
+
+### 5 · Reopen where you left off (UX-A-36)
+
+| | Before | After |
+|---|---|---|
+| Cold start, update reload, iOS eviction | always Map | tab, open trip and day and list scroll come back (one key `s2g_resume_v1`, ≤ 12 h, same profile) |
+| Saved when | — | tab / trip change, every 4 s if changed, when the app is hidden |
+| Tested | — | trip day 1 → reload → same trip, day 1 · Saved spots scrolled 900 px → reload → Saved spots at 900 · 13 h old → Map · deleted trip → trips list · other profile's state → Map |
+| Never restored | — | sheets and dialogs; a `#trip=` share link wins |
+
+**Tests:** harness at 390 and 360 px; every JS file passes `new Function`; 0 POSTs captured; no new entries in the error log (only harness service-worker noise); localStorage restored to the 36-key snapshot.
+
+## 2026-12-23 · Batch 24: app shell — safe areas, a smaller Settings without the admin purge, house-style copy, Undo that waits for you, Reduce Motion everywhere
+
+**Release:** service worker `save2go-v5-r63` → `save2go-v5-r64`. Files changed: `index.html`, `style.css`, `aap.js`, `ui_v6.js`, `filter_v6.js`, `sw.js`. Screenshots in `ux-changes/2026-12-23a/`. No backend change (no Apps Script redeploy).
+
+**Why these five:** they are the remaining app-shell items (Part A) that every user meets on every launch: the header and tab bar on notched iPhones, the Settings sheet that had grown to 13 rows with an admin trap in it, mixed-case status text, Undo that could vanish under a finger, and loops that ignored Reduce Motion. Three were partly done by earlier batches (10, 15, 16, 18) and are finished here.
+
+### 1 · Overlay chrome clears the status bar and home indicator (UX-A-09)
+
+| | Before | After |
+|---|---|---|
+| Viewport | `width=device-width, initial-scale=1.0` (no insets reported on iOS) | `…, viewport-fit=cover` |
+| Header | fixed `padding-top: 12px`, height 108 px | `12px + --v6-safe-top`, height `108px + --v6-safe-top`; left/right insets added for landscape |
+| Tab bar | fixed 76 px, nothing for the home indicator | `--v6-nav-h = max(76px, 56px + --v6-safe-bottom)`, inset as bottom padding |
+| Offsets tied to the bar / header | literals 92 / 96 / 100 / 116 / 124 / 168 px in 15 rules | all derived from `--v6-nav-h` / `--v6-safe-top` (FAB, satellites, rail, spots pill, day bar, first-run card, heat legend, holiday badge, snackbar, toast, info pill, route HUD, map credit, spot HUD, view panels) |
+| No insets (Android, browser tab), measured | header 0–108, search 12–56, nav 704–780 | identical: 0–108, 12–56, 704–780 |
+| Simulated 47 px top / 34 px bottom inset | nothing moved: search at 12 px (under the status bar), tab labels at 747–763 (inside the home-indicator zone 746–780) | search 59–103 (12 px below the status bar), nav 690–780, tab icons 698–717 (29 px above the indicator), labels end at 739; FAB, rail, info pill and Saved spots panel (155–690) move with it |
+
+![after](ux-changes/2026-12-23a/a09-simulated-insets-47-34.png)
+
+Not verified on a real iPhone: the insets were simulated by overriding `--v6-safe-top/bottom` in the harness. The installed-PWA check on a Dynamic Island phone and an SE stays open as UX-B-35.
+
+### 2 · Settings in four groups, admin purge off the consumer sheet (UX-A-13)
+
+| | Before | After |
+|---|---|---|
+| Groups | Map (5) · Data (5) · Danger zone (3) = 13 rows | Map (4) · Location and sync (2) · Help and privacy (4) · On this phone (2) = 12 rows; no new rows added |
+| Admin purge | "Delete online history — Admin password required" visible to everyone | Hidden. Shown in an "Admin" group only after a 1.5 s press on About (a 0.7 s press does nothing) or with `?admin=1`; still opens the same admin-password dialog first. Code kept; never run in tests (opened and cancelled, 0 POSTs) |
+| Clear trips row | "Clear itinerary — Removes all saved itineraries on this device"; confirm "Every saved itinerary and day plan will be deleted. This can't be undone."; result "Itinerary Cleared / All itinerary data has been wiped…" | "Remove trips from this phone — Your trips stay in your account and come back next time you sync"; confirm "Remove trips from this phone? <Profile>'s trips are removed from this phone only. They stay in your account and come back next time you sync." / "Remove trips"; result "Trips removed from this phone / They come back next time you sync." |
+| About | "Version: v6.0.0 · Device ID: DEV-AU8VM Model: Unknown OS" | "Version 6.0.0" (device id and model stay in Copy support info) |
+| Purge result copy | "Logs Purged", "Access Denied … Purge request rejected.", "Connection Failed … Check your web app script setup." | "Online history deleted", "Wrong password … Nothing was deleted.", "Couldn't connect … Check your connection and try again." |
+
+![before](ux-changes/2026-12-23a/a13-settings-before.png) ![after](ux-changes/2026-12-23a/a13-settings-after.png) ![admin path](ux-changes/2026-12-23a/a13-admin-purge-hidden-path-password.png)
+
+Open: the server action may also delete every registered profile (A-20) and a wrong password still closes the dialog and Settings (A-21); the "Map tiles: Stadia | CARTO" row was kept (removing a choice is a product decision).
+
+### 3 · Sentence-case copy without internal words (UX-A-14)
+
+| Before | After |
+|---|---|
+| "Synced Live Data" / "Offline Mode" / "Loading Cache..." / "Checking cloud..." | "Up to date" / "Offline" / "Loading saved spots…" / "Checking…" |
+| Tab "Saved Spots" | "Saved spots" |
+| Sync sub-text "Get the latest spots from the sheet" | "Get the latest spots" |
+| GPS dialog "Got It" (runtime "OK") | "OK" |
+| "Session Switched / Now signed in as "X". Loading your itineraries..." | "Switched to X / Loading your trips…" |
+| "Already Active", "No Change", "Profile Updated" | "Already using this profile", "No change", "Profile renamed / You're now X. Syncing…" |
+| "Saving to database...", "Checking data structure...", "Syncing...", "Deleting...", "Refresh...", "Thinking...", "Analyzing locations...", "Building Itinerary" | "Saving…", "Reading the details…", "Syncing…", "Deleting…", "Release to refresh…", "Thinking…", "Checking places…", "Building your trip" |
+| String scan (visible `...` in index.html / aap.js / ui_v6.js) | 13 → 0 (the 2 remaining hits are code comments) |
+
+Not done: the 8-row glossary in `Save2Go_UI_Strings.xlsx`.
+
+### 4 · Undo waits while you reach for it, and is a real 44 px button (UX-A-16)
+
+| | Before | After |
+|---|---|---|
+| Two quick removes | Already kept since batch 18: two stacked snacks, 8 s each | Same; tested: both Undo buttons restore (A and B fired) |
+| Timer while pressed / hovered / focused | Kept counting (Undo could vanish mid-reach) | Pauses for both snacks; resumes with the time left (≥ 2 s). Tested: held 9 s → still shown; released → still shown after 1 s, gone after its remaining time |
+| Action target | 30 px box + invisible `::after` (batch 15) | 59×44 px visible box; focus ring |
+| Position | `bottom: 96px` literal | `--v6-nav-h + 20px` (20 px above the bar at any inset) |
+
+![after](ux-changes/2026-12-23a/a16-two-undo-snacks.png)
+
+Not done: merging into one "2 spots removed" snack, and deferring the server write until the window ends.
+
+### 5 · Reduce Motion stops every loop (UX-A-20)
+
+| | Before | After |
+|---|---|---|
+| Holiday shake | Already 3 cycles, none under Reduce Motion, holiday named in the bubble (batch 10, UX-D-22) | unchanged |
+| Map area loops | Already stopped (batch 16, UX-B-22) | unchanged |
+| Other loops (sync dot `v6Pulse`, skeletons, spinners, weather/currency tickers, launch bar, AI rings, sheet slide) | Still ran under Reduce Motion | One global `prefers-reduced-motion: reduce` rule: animations run once at 0.01 ms (so `animationend` handlers still fire), transitions instant |
+| Infinite animations on the map screen (measured) | 20 running | 0 with the rule's body applied (the media query itself cannot be switched from JS in this harness) |
+
+**Tests:** harness at 390×780 on localhost: Settings census before/after, long-press (0.7 s → nothing, 1.7 s → Admin group), `?admin=1` reveal, purge dialog opened and cancelled, Remove-trips confirm opened and cancelled, 0 POSTs; inset positions with and without simulated 47/34 px insets; two Undo snacks with hold/release timing; infinite-animation count with the reduce rule applied. `node` syntax check on aap.js, ui_v6.js, filter_v6.js. localStorage restored ([true, 36]); tab closed. Real-device notch check and VoiceOver remain (UX-B-35).
+
+## 2026-12-22 · Batch 23: decisions applied — report a problem by email, clouds cap the sky score, offline profiles sync, 2-letter names, miles, no motion switch, no offline tiles, colour-blind-safe sky colours
+
+**Release:** service worker `save2go-v5-r62` → `save2go-v5-r63`. Files changed: `aap.js`, `map.js`, `ui_v6.js`, `itin_tab_v6.js`, `planner_v6.js`, `spots_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-22a/`. No backend change (no Apps Script redeploy).
+
+**Why these eight:** Raj approved eight product decisions that earlier batches had parked as ◐ or "product decision". Six change code; two (in-app Reduce Motion switch, offline map tiles) are recorded as "no change" with the reason.
+
+### 1 · "Report a problem" opens an email draft (UX-A-35)
+
+| | Before | After |
+|---|---|---|
+| Settings › Data | "Copy support info" only; no address to send it to (◐ since batch 13) | plus **"Report a problem"** ("Opens an email draft with the support info. You review and send it") |
+| What it does | — | `mailto:outsidekashyap@gmail.com`, subject "Save2Go problem report", body "What happened (please describe):" + the same support info as Copy (`s2gSupportInfo`: version, build, device-id tail, connection, counts, launch times, last errors; no spot names, trip names or coordinates) |
+| Long logs | — | URL kept ≤ 1800 characters: oldest error lines dropped first with "- (N older lines left out to fit an email link. Use "Copy support info" for all of it.)" (test: info + 60 error lines → 1752 chars, "52 older lines left out") |
+| Sending | — | nothing is sent by the app; the draft opens in the person's own mail app. Privacy and data lists "Report a problem" |
+
+![after](ux-changes/2026-12-22a/settings-report-a-problem.png)
+
+### 2 · Clouds are a ceiling on the sky score (UX-D-30, UX-D-09)
+
+One function `_sgCloudCap(cloud%)` (aap.js): effective cloud ≥ 95% → score ≤ 10, ≥ 80% → ≤ 20, ≥ 60% → ≤ 40, below 60% unchanged. Applied in `_sgHourScore` (every hour → hourly strip, best window), `_sgNightScore` (Tonight's sky gauge and planner nights / saved places via `_sgpDayScore`, also capped by the night's average cloud) and `_sgPointScore` + the overlay's night average (map.js). New lowest band **Hidden (0–10)**; Very poor is now 11–19. The verdict sentence takes its word from the gauge's band, and "Stars hidden tonight" is said exactly when the gauge says Hidden.
+
+| Synthetic night (low cloud, dark rural sky, harness stub of `_fetchWeatherDrawerData`) | Before (uncapped score) | After: gauge · label · sentence |
+|---|---|---|
+| 100% cloud | ~70 "Good" (sentence already said "Stars hidden" → contradiction) | **10 · Hidden** · "Stars hidden tonight: the sky stays overcast (about 100% cloud)." |
+| 85% cloud | ~73 "Good" | **20 · Poor** · "Poor night for stars: mostly cloudy (about 85% cloud)." |
+| 70% cloud | ~77 "Good" | **40 · Fair** · "Fair night for stars: mostly cloudy (about 70% cloud)." |
+| 30% cloud | 87 Excellent | 87 · Excellent (unchanged) |
+| Overlay point (`_sgPointScore`, Bortle 2) at 100 / 85 / 70 / 30% | uncapped | 10 / 20 / 40 / 66 |
+
+![after](ux-changes/2026-12-22a/sky-gauge-100cloud-hidden.png)
+![after](ux-changes/2026-12-22a/sky-gauge-30cloud-excellent.png)
+
+### 3 · Profiles created offline are queued and sent when back online (UX-A-21)
+
+| | Before | After |
+|---|---|---|
+| Create profile offline | one POST attempt; on failure a sticky "isn't online yet" toast, never retried (register A-11) | no attempt while `navigator.onLine` is false; queued in `localStorage` **`s2g_pending_profile`** (`{name, at, attempted, status}`); toast and account hub say "Saved on this phone · will sync when online" |
+| Back online (`online` event, and 2.5 s after launch) | — | `get_users` first. Name free → one `register_new_user` (in-flight guard + `sending` state), queue cleared, "Profile synced", waiting trip changes flushed. Name now taken by someone else → **never sent**, sheet "Pick a new profile name" ("Someone else created a profile called "Kim" while you were offline. Your trips are safe on this phone…"); hub "Profile not online yet · pick a new name" |
+| New name in that sheet | — | same rules (≥ 2 characters, not taken); this phone's profile keys move to the new name, then it is sent once |
+| Trip changes of a waiting profile | sent under a name the sheet didn't have | wait in the trip queue until "Profile synced" (no merge into someone else's profile) |
+
+Harness (POSTs intercepted, `get_users` stubbed, nothing reached the sheet): offline create "Zq" → 0 POSTs, queue saved; `online` → exactly 1 `register_new_user:Zq`, queue cleared, "Profile synced"; a second `online` → still 1. Offline "Kim" with `get_users` = [Aryan, Maya, kim] → 0 POSTs, status `conflict`, sheet open with focus in the field; "K" → "Use at least 2 characters", "maya" → "That name is taken too. Try another.", "Kim B" → 1 POST, queue cleared.
+
+![after](ux-changes/2026-12-22a/profile-name-taken-prompt.png)
+
+### 4 · Names need 2 characters, counted as people see them (UX-A-21)
+
+| | Before | After |
+|---|---|---|
+| Rule | `value.trim().length >= 3` (UTF-16 units) | `s2gNameLength()` ≥ 2: trimmed, graphemes via `Intl.Segmenter` (fallback `Array.from`); same rule in the landing and Settings › rename |
+| "Al" / "A" / "李明" / "  " | refused / refused / refused / refused | accepted / refused / accepted / refused (button stays off, no warning for blank) |
+| Copy | "Use at least 3 characters", placeholder "At least 3 characters" | "Use at least 2 characters", "At least 2 characters". Duplicate-name check unchanged |
+
+### 5 · Distance units: Automatic / km / mi (UX-B-37)
+
+| | Before | After |
+|---|---|---|
+| Setting | kilometres only | Settings › Map › **Distance units** (segmented, `aria-pressed`, live hint "Automatic follows your phone's region: miles here.") stored in `s2g_distance_units` (absent = Automatic) |
+| Automatic | — | miles when the region of `Intl.Locale(navigator.language).maximize().region` (fallback: the "-XX" part) is US, GB, LR or MM: en-US, en-GB, `my`, xx-LR → mi; de-DE, en-IN → km |
+| Formatter | 150 m · 850 m · 3.2 km · 12 km | km unchanged; mi: **500 ft** (< 0.1 mi, feet to 10) · 0.5 mi · 2.0 mi · 25 mi (locale decimals) |
+| Where | — | everything already on `s2gFmtDistance` (route HUD/status via `_rteFormatDistance` → "3.1 mi", spot card, spots-in-view sheet, itinerary legs, day bar, nearby rows) plus, newly: trip "N km on foot" total, planner day-trip distances and "more than 40 km away" note, Saved Spots distance groups ("Within ¼ mi / 1 mi / 5 mi / 30 mi"), sky overlay radius label ("93 mi"). No user-facing walking pace in km/h exists |
+
+Harness: with `mi` stored and an en-US locale stub, Saved Spots groups read "Barbizon area · 31 mi out" (was "50 km out") and the radius "93 mi".
+
+![after](ux-changes/2026-12-22a/settings-distance-units.png)
+
+### 6 · In-app Reduce Motion switch (UX-B-22)
+
+**Decision: no change, because** the app already follows the system Reduce Motion setting everywhere in the map area (batch 16) and a second switch would be one more setting to explain. Follow the system setting; revisit only if users report motion issues. Recorded on UX-B-22.
+
+### 7 · Offline map tiles (UX-A-25)
+
+**Decision: no change, because** the OpenStreetMap tile usage policy forbids bulk downloading, and the free Stadia Maps and CARTO plans don't allow storing tiles for offline use. The "say the map needs a connection" half was done in batch 16 (UX-B-31: offline strip "Map tiles may be missing", failing-tiles cue). Settings › Privacy and data › Map images now ends "Map images need a connection; they aren't saved for offline use." No copy promises offline maps. UX-A-25 marked ☑.
+
+### 8 · Colour-blind-safe sky colours (UX-D-09)
+
+| | Before | After |
+|---|---|---|
+| Ramp (`_sgScoreToRgb`, map.js) | red → orange → amber → emerald → violet (red/green pair) | one blue-violet family, dim → bright, stops at band midpoints: Hidden `#5f6589` · Very poor `#7277bf` · Poor `#8a8fdd` · Fair `#a6aaee` · Good `#c5c8f9` · Excellent `#e6e9ff` |
+| Contrast | — | every swatch ≥ 3:1 on the sheet `#161c28` (3.01, 4.15, 5.73, 7.80, 10.56, 14.19); neighbours ≈ 1.35:1 apart in brightness and differ in saturation. Where the colour is text (gauge word, hourly strip, map score labels, HUD, planner/saved cards) `_sgScoreTextRgb` lightens it only until ≥ 4.5:1 |
+| Consumers | own colour lists in `_sgSeeingLabel`, sub-scores, planner card borders, saved-place dots | all from the one ramp: legend list + bar, overlay blobs and labels, gauge arc, Clarity/Steadiness chips, planner borders, saved-place dots (ringed) and "Best night" text |
+| Legend bar | "Very poor" in red ↔ "Excellent" in violet | "Hidden" (grey text) ↔ "Excellent" (bright); note "Brighter means a better sky; dim means stars are hidden by cloud." Score numbers stay on the map |
+
+![after](ux-changes/2026-12-22a/sky-overlay-ramp-legendbar.png)
+![after](ux-changes/2026-12-22a/sky-legend-bands.png)
+
+**Tests:** `node` syntax check on aap.js, map.js, ui_v6.js, itin_tab_v6.js, planner_v6.js, spots_v6.js (all pass). Harness (Chrome, 390×780 iframe, POSTs intercepted, weather fetch and overlay grid stubbed with synthetic 100/85/70/30% cloud payloads): all rows above. The mailto row was checked by building the URL (prefix, length, no coordinates); the button was not tapped so no mail app was opened. localStorage restored afterwards.
+
+---
+
 ## 2026-12-21 · Batch 22: plan trips offline, share without booking codes, honest trip status, no dead end from the map, fewer calendar alarms
 
 **Release:** service worker `save2go-v5-r61` → `save2go-v5-r62`. Files changed: `itinerary.js`, `itin_tab_v6.js`, `trip_form_v6.js`, `index.html`, `style.css`, `sw.js`. Screenshots in `ux-changes/2026-12-21j/`.

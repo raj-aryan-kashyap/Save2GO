@@ -102,6 +102,7 @@
     function hideSearchMsg() { const el = $('v6SearchMsg'); if (el) el.classList.add('hidden'); const s = document.querySelector('.v6-search'); if (s) s.classList.remove('is-warn'); }
     function showSearchMsg(status, q, info) {
         const el = searchMsgEl();
+        hideSuggest();   // UX-C-31 (batch 30): one panel under the field at a time
         const qq = esc(q.length > 28 ? q.slice(0, 27) + '…' : q);
         let html = '';
         // UX-C-06 (batch 17, 21 Dec 2026): the 0-result escape to AI (added with UX-C-01) is only offered when
@@ -128,7 +129,7 @@
         const input = $('v6SearchInput');
         const q = input.value.trim();
         if (!q) return;
-        hideSearchMsg();
+        hideSearchMsg(); hideSuggest();   // UX-C-31 (batch 30)
         // UX-C-27 (batch 18, 21 Dec 2026): on the Itinerary tab, search trips here (no AI, nothing saved).
         // Before: the query became a hidden spot search, or an AI run behind a sheet with no search field.
         if (itinTab() && has('v6ItinSearch')) {
@@ -189,6 +190,90 @@
     window.v6SearchSpotsFrom = searchSpotsFrom;
     window.v6RenderChips = () => renderChips();
 
+    // ── UX-C-31 (batch 30, 23 Dec 2026): suggestions under the empty header field ──────────────────────────
+    // Before: focusing the field showed only the placeholder; past searches were reachable only inside the filter
+    // sheet. Now: on focus (Saved Spots / Map tab) a panel under the header lists Saved searches, then Recent ones
+    // (max 5 rows, 3 when the keyboard leaves < 560 px), then up to 2 examples from the user's own spots (a top
+    // category as a keyword search, one AI sentence, tagged "AI") while they have run fewer than 5 searches, and
+    // "Clear recent searches" (Undo). Tapping a search turns it on (replaces the one that's on, "Keep both"),
+    // closes the keyboard and the panel. Typing filters the rows live; Enter still runs the typed text.
+    // ↓ from the field enters the list, ↑/↓ move, Escape closes and returns to the field.
+    let _sugT = null, _sugQuiet = false;   // _sugQuiet: focus came back from Escape, don't reopen
+    function suggestEl() {
+        let el = $('v6Suggest');
+        if (el) return el;
+        el = document.createElement('div');
+        el.id = 'v6Suggest'; el.className = 'v6-suggest hidden';
+        el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Search suggestions');
+        document.body.appendChild(el);
+        el.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); });   // keep the field focused until the tap lands
+        el.addEventListener('click', e => {
+            const b = e.target.closest('[data-sg]'); if (!b) return;
+            const input = $('v6SearchInput');
+            const k = b.dataset.sg, v = b.dataset.v || '';
+            if (k === 'use' && has('v6UseSearch')) { hideSuggest(); input.blur(); if (v6UseSearch(v)) { renderChips(); setTimeout(renderChips, 120); } }
+            else if (k === 'ex') { input.value = v; updateSearchMode(); hideSuggest(); submitSearch(); }
+            else if (k === 'clear' && has('v6ClearRecentSearches')) { v6ClearRecentSearches(); showSuggest(); input.focus(); }
+        });
+        el.addEventListener('keydown', e => {
+            const rows = [...el.querySelectorAll('button')], i = rows.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = i + (e.key === 'ArrowDown' ? 1 : -1); if (n < 0) $('v6SearchInput').focus(); else if (rows[n]) rows[n].focus(); }
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideSuggest(); _sugQuiet = true; $('v6SearchInput').focus(); }
+        });
+        el.addEventListener('focusout', e => { if (!el.contains(e.relatedTarget) && e.relatedTarget !== $('v6SearchInput')) hideSuggest(); });
+        return el;
+    }
+    function hideSuggest() {
+        clearTimeout(_sugT);
+        const el = $('v6Suggest'); if (el) el.classList.add('hidden');
+        const i = $('v6SearchInput'); if (i) i.setAttribute('aria-expanded', 'false');
+    }
+    function showSuggest() {
+        const input = $('v6SearchInput');
+        const el0 = $('v6Suggest');
+        const focusIn = input && (document.activeElement === input || (el0 && el0.contains(document.activeElement)));
+        if (!input || itinTab() || !has('v6SearchLists') || !focusIn) { hideSuggest(); return; }
+        if (!read.spots().length) { hideSuggest(); return; }   // UX-C-37: nothing to search yet
+        const q = input.value.trim().toLowerCase();
+        const L = v6SearchLists(), name = L.name;
+        const vv = window.visualViewport, max = vv && vv.height < 560 ? 3 : 5;
+        const match = f => !q || (name(f) + ' ' + (f.query || '')).toLowerCase().includes(q);
+        const sv = L.saved.filter(match), rc = L.recent.filter(match);
+        const act = read.ssActive();
+        let rows = [];
+        sv.forEach(f => rows.push({ kind: 'Saved', f }));
+        rc.forEach(f => rows.push({ kind: 'Recent', f }));
+        rows = rows.slice(0, max);
+        const ex = [];
+        if (!q && L.total < 5 && has('v6SearchExamples')) {
+            const E = v6SearchExamples();
+            if (E.cat) ex.push({ t: E.cat, ai: false });
+            if (E.ai && E.ai[0]) ex.push({ t: E.ai[0], ai: true });
+        }
+        const exRows = ex.slice(0, Math.max(0, max - rows.length));
+        if (!rows.length && !exRows.length) { hideSuggest(); return; }
+        const icon = f => f.source === 'keyword' ? 'fa-magnifying-glass' : 'fa-wand-magic-sparkles';
+        let h = '', last = '';
+        rows.forEach(r => {
+            if (r.kind !== last) { h += `<div class="v6-suggest-gl" aria-hidden="true">${r.kind === 'Saved' ? 'Saved searches' : 'Recent searches'}</div>`; last = r.kind; }
+            const on = act.has(r.f.id), n = (r.f.matchedRowIds || []).length;
+            h += `<button type="button" class="v6-suggest-row" data-sg="use" data-v="${esc(r.f.id)}" aria-label="${esc(name(r.f))}, ${r.kind === 'Saved' ? 'saved' : 'recent'} search, ${n} ${n === 1 ? 'spot' : 'spots'}${on ? ', on now' : ''}">` +
+                 `<i class="fa-solid ${r.kind === 'Saved' ? 'fa-star' : 'fa-clock-rotate-left'}" aria-hidden="true"></i><span class="v6-suggest-t">${esc(name(r.f))}</span>` +
+                 `<span class="v6-suggest-n">${on ? 'On · ' : ''}${n}</span><i class="fa-solid ${icon(r.f)} v6-suggest-src" aria-hidden="true"></i></button>`;
+        });
+        if (exRows.length) {
+            h += `<div class="v6-suggest-gl" aria-hidden="true">Try</div>`;
+            exRows.forEach(x => { h += `<button type="button" class="v6-suggest-row" data-sg="ex" data-v="${esc(x.t)}" aria-label="Try: ${esc(x.t)}${x.ai ? ', AI search' : ''}"><i class="fa-solid ${x.ai ? 'fa-wand-magic-sparkles' : 'fa-magnifying-glass'}" aria-hidden="true"></i><span class="v6-suggest-t">${esc(x.t)}</span>${x.ai ? '<span class="v6-suggest-n">AI</span>' : ''}</button>`; });
+        }
+        if (!q && L.recent.some(f => !act.has(f.id))) h += `<button type="button" class="v6-suggest-row v6-suggest-clear" data-sg="clear"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span class="v6-suggest-t">Clear recent searches</span></button>`;
+        const el = suggestEl();
+        el.innerHTML = h;
+        const head = $('masterGlobalControlHeaderDeck'); const r = head ? head.getBoundingClientRect() : { bottom: 108 };
+        el.style.top = Math.round(r.bottom + 6) + 'px';
+        el.classList.remove('hidden');
+        input.setAttribute('aria-expanded', 'true');
+    }
+
     // ════════════════════════════════════════════════════════════════════
     //  2. AVATAR + ACCOUNT HUB
     // ════════════════════════════════════════════════════════════════════
@@ -223,9 +308,12 @@
     function settingsSyncText() {
         const pm = pendingInfo().mine;
         if (_syncing) return 'Syncing…';
-        return pm ? `Get the latest spots · ${changesWord(pm)} ${isOffline() ? 'will sync when online' : 'waiting'}` : 'Get the latest spots from the sheet';
+        return pm ? `Get the latest spots · ${changesWord(pm)} ${isOffline() ? 'will sync when online' : 'waiting'}` : 'Get the latest spots';   // UX-A-14 (batch 24, 23 Dec 2026): was "…from the sheet"
     }
     function syncStateText(syncing) {
+        // UX-A-21 (batch 23, 22 Dec 2026): a profile created offline says so here until it is synced
+        const ps = typeof window.s2gProfileStatusText === 'function' ? window.s2gProfileStatusText() : '';
+        if (ps) return ps;
         const last = lastSyncText();
         const p = pendingInfo();
         const oth = p.others.length ? ' · ' + p.others.map(o => `${o.n} waiting for ${o.name}`).join(', ') : '';
@@ -280,6 +368,8 @@
         $('v6AvatarDot').style.background = col;
         $('v6HubSyncDot').style.background = col;
         $('v6AvatarDot').classList.toggle('is-offline', isOffline());
+        // UX-A-24 (batch 25): the trip-header avatar mirrors the main one (initials + sync dot)
+        if ($('v6ItdAvaInitials')) { $('v6ItdAvaInitials').textContent = initials(name); $('v6ItdAvaDot').style.background = col; $('v6ItdAvaDot').classList.toggle('is-offline', isOffline()); }
         $('v6HubSyncDot').classList.toggle('is-offline', isOffline());
 
         const syncTxt = ($('syncText') || {}).textContent || '';
@@ -354,18 +444,26 @@
 
     // UX-A-11 (batch 13): focus goes to the first row on open and back to the avatar on close
     // (back_v6.js also returns focus; doing it here covers the backdrop tap and row taps too).
-    function openHub()  {
-        refreshAvatar(); $('v6Hub').classList.remove('hidden'); $('v6HubBackdrop').classList.remove('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'true'); if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen();
+    // UX-A-24 (batch 25, 23 Dec 2026): the hub can open from the trip-header avatar too; focus returns to whichever opened it.
+    let hubOpener = null;
+    const hubBtn = () => (hubOpener && hubOpener.isConnected && hubOpener.offsetParent) ? hubOpener : $('v6AvatarBtn');
+    function openHub(from)  {
+        hubOpener = (from && from.nodeType === 1) ? from : $('v6AvatarBtn');
+        refreshAvatar(); $('v6Hub').classList.remove('hidden'); $('v6HubBackdrop').classList.remove('hidden'); hubOpener.setAttribute('aria-expanded', 'true'); if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen();
         const first = document.querySelector('#v6Hub .v6-hub-row'); if (first) try { first.focus({ preventScroll: true }); } catch (_) {}
     }
     function closeHub(keepFocus) {
         const wasOpen = !$('v6Hub').classList.contains('hidden');
         const inHub = $('v6Hub').contains(document.activeElement);
         $('v6Hub').classList.add('hidden'); $('v6HubBackdrop').classList.add('hidden'); $('v6AvatarBtn').setAttribute('aria-expanded', 'false');   // A-31: avatar exposes its state
-        if (wasOpen && keepFocus !== false && (inHub || document.activeElement === document.body)) try { $('v6AvatarBtn').focus({ preventScroll: true }); } catch (_) {}
+        if ($('v6ItdAvatar')) $('v6ItdAvatar').setAttribute('aria-expanded', 'false');
+        if (wasOpen && keepFocus !== false && (inHub || document.activeElement === document.body)) try { hubBtn().focus({ preventScroll: true }); } catch (_) {}
     }
     function hubAction(act) {
         closeHub(false);   // the sheet that opens next takes focus (back_v6.js returns it to the avatar later)
+        // UX-A-24 (batch 25): park focus on the avatar that opened the hub (header or trip header), so back_v6.js records
+        // it as the opener and returns focus there when the sheet closes. Before: focus fell to <body> after closing.
+        try { hubBtn().focus({ preventScroll: true }); } catch (_) {}
         // aap.js has a document-level "click outside closes drawer" listener.
         // Opening a drawer synchronously inside this click would let that
         // listener close it again in the same event — so open on the next tick.
@@ -412,6 +510,8 @@
         const t0 = Date.now();
         const sentBefore = pendingInfo().mine;
         if (sentBefore && has('v6FlushItinSync')) { try { await v6FlushItinSync(); } catch (_) {} }
+        // UX-E-01 (batch 33, 23 Dec 2026): send waiting star / visited changes before reading the list back
+        if (has('s2gFlushSpotWrites') && has('s2gSpotWritesWaiting') && s2gSpotWritesWaiting()) { try { await s2gFlushSpotWrites(); } catch (_) {} }
         let res = null;
         try { res = await syncData(true); } catch (_) { res = null; }
         const minMs = source === 'manual' || source === 'pull' ? 600 : 0;   // a fast success must not look like nothing happened
@@ -494,7 +594,23 @@
         }
         return el;
     }
-    function hideToast() { clearTimeout(_toastTimer); _toastTimer = null; _toastPaused = false; const el = $('v6Toast'); if (el) el.classList.remove('is-on'); }
+    // UX-A-34 (batch 25, 23 Dec 2026): one layer at a time. A plain toast raised while a dialog is open waits
+    // (latest one only) and shows when the dialog closes. Before: it sat at z 2000 under the dialog (z 100000) and was lost.
+    // Warn / error toasts still show at once, above the dialog (they may explain it).
+    const _deferred = {};   // one waiting item per kind ('toast', 'snack'); the latest wins
+    let _deferTimer = null;
+    function deferToast(fn, kind) {
+        _deferred[kind || 'toast'] = fn;
+        if (_deferTimer) return;
+        _deferTimer = setInterval(() => {
+            if (anyDialogOpen()) return;
+            clearInterval(_deferTimer); _deferTimer = null;
+            ['toast', 'snack'].forEach(k => { const f = _deferred[k]; delete _deferred[k]; if (f) f(); });
+        }, 250);
+    }
+    window.s2gAnyDialogOpen = () => anyDialogOpen();
+    window.s2gDeferUntilNoDialog = deferToast;
+    function hideToast() { delete _deferred.toast; clearTimeout(_toastTimer); _toastTimer = null; _toastPaused = false; const el = $('v6Toast'); if (el) el.classList.remove('is-on'); }
     function armToast(ms) { clearTimeout(_toastTimer); _toastLeft = ms; _toastStart = Date.now(); _toastTimer = setTimeout(hideToast, ms); }
     function placeToast(el) {
         let top = 56;
@@ -507,6 +623,7 @@
     }
     function toast(msg, ms, tone = '', action) {
         msg = String(msg == null ? '' : msg);
+        if (tone !== 'warn' && tone !== 'error' && anyDialogOpen()) { deferToast(() => toast(msg, ms, tone, action)); return; }   // UX-A-34 (batch 25)
         const el = toastEl();
         const [live, alert] = liveRegions();
         const len = msg.length, read60 = 60 * len;
@@ -594,6 +711,41 @@
         if (typeof window.v6Alert === 'function') window.v6Alert('Support info', txt, 'info');
         else toast('Couldn’t copy. Your browser blocked the clipboard.', 0, 'warn');
     };
+    // UX-A-35 (batch 23, 22 Dec 2026): Settings › "Report a problem" opens an email draft in the person's
+    // own mail app (mailto:), with the same support info as "Copy support info" in the body. Nothing is
+    // sent from the app; the person reviews and sends it. Before: copy only, no address. Now: one tap
+    // to a ready draft. The mailto URL stays under ~1800 characters: the oldest error lines are dropped
+    // first and a note says how many were left out.
+    const S2G_SUPPORT_EMAIL = 'outsidekashyap@gmail.com';
+    function buildReportMailto(txt) {
+        const MAX = 1800;
+        const subj = 'Save2Go problem report';
+        const intro = 'What happened (please describe):\n\n\n---\n';
+        const url = body => `mailto:${S2G_SUPPORT_EMAIL}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+        let lines = String(txt).split('\n');
+        let u = url(intro + lines.join('\n'));
+        if (u.length <= MAX) return u;
+        const errStart = lines.findIndex(l => /^Errors \(/.test(l));
+        const head = errStart >= 0 ? lines.slice(0, errStart + 1) : lines.slice(0, 6);
+        let tail = errStart >= 0 ? lines.slice(errStart + 1) : lines.slice(6);
+        let cut = 0;
+        while (tail.length) {
+            tail = tail.slice(1); cut++;   // drop the oldest line first
+            const note = `- (${cut} older line${cut === 1 ? '' : 's'} left out to fit an email link. Use “Copy support info” for all of it.)`;
+            u = url(intro + head.concat(note, tail).join('\n'));
+            if (u.length <= MAX) return u;
+        }
+        // still too long (very long header lines): hard cut the body
+        let body = intro + head.join('\n');
+        while (url(body + '\n(cut to fit)').length > MAX && body.length > 50) body = body.slice(0, -20);
+        return url(body + '\n(cut to fit)');
+    }
+    window.s2gBuildReportMailto = buildReportMailto;
+    window.s2gReportProblem = async function () {
+        const u = buildReportMailto(await supportInfo());
+        try { window.location.href = u; } catch (_) {}
+        toast('Opening your mail app. Check the draft, then send it.', 4000, 'ok');
+    };
 
     // ════════════════════════════════════════════════════════════════════
     //  3. FILTER CHIPS
@@ -646,6 +798,21 @@
         const custom = read.ssFilters().filter(f => ssAct.has(f.id));
         const spotsTab = tab !== 'itinerary';
 
+        // UX-C-37 (batch 30, 23 Dec 2026): an empty library has nothing to filter. Before: Starred, "All cities" and
+        // Filters were always drawn, and the sheet showed empty City / Categories. Now: once the load has finished
+        // with 0 spots and no filter on, the row is one line, "Add your first spot with the + button"; the chips come
+        // back the moment a spot exists. Kept while loading (no flash), and kept whenever a filter is on (the way out).
+        let loaded = false; try { loaded = !!(window.s2gSpotsSync && window.s2gSpotsSync.state === 'ok'); } catch (_) {}
+        const anyOn = has('v6ActiveFilterCount') ? v6ActiveFilterCount() : (city ? 1 : 0);
+        if (spotsTab && loaded && !read.spots().length && !anyOn && !itin) {
+            if (!row.classList.contains('is-empty')) row.innerHTML = `<p class="v6-chips-empty"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i>Add your first spot with the + button</p>`;
+            row.classList.add('is-empty');
+            return;
+        }
+        const wasEmpty = row.classList.contains('is-empty');
+        row.classList.remove('is-empty');
+        row.classList.toggle('is-in', wasEmpty);
+
         let html = '';
         html += chip({ act: 'star', icon: 'fa-solid fa-star', label: 'Starred', on: read.starred(), cls: 'is-star' });
         html += chip({ act: 'city', icon: 'fa-solid fa-location-dot', label: city || 'All cities', on: !!city, opener: true, title: city ? `City: ${city}` : 'City: all cities' });
@@ -658,12 +825,15 @@
                 // V6: "Day 1 · Tue 14 Jul" (itinerary name lives in the day bar / day sheet)
                 const dc = typeof window.v6ItinDayContext === 'function' ? window.v6ItinDayContext() : null;
                 const dd = dc && dc.day && dc.day.date ? new Date(dc.day.date + 'T00:00:00') : null;
-                const lbl = dc ? `Day ${dc.dayNo}${dd && !isNaN(dd) ? ' · ' + dd.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : (nm ? ' · ' + nm : '')}`
+                const lbl = dc ? `Day ${dc.dayNo}${dd && !isNaN(dd) ? ' · ' + dd.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : (nm ? ' · ' + nm : '')}`   // UX-C-26 (batch 29): same locale argument as the sheet
                                : `Day ${(itin.dayIndex || 0) + 1}${nm ? ' · ' + nm : ''}`;
                 html += chip({ act: 'itin-off', icon: 'fa-solid fa-route', label: lbl, on: true, x: true, title: `${spoken(lbl)}, remove filter` });
             }
             custom.forEach(f => {
-                html += chip({ act: 'custom-off', val: f.id, icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', label: f.name, on: true, x: true, title: `${spoken(f.name)}, remove filter` });
+                // UX-C-14 (batch 28): sentence-case display name; the full words stay in the spoken label
+                const nm = has('_ssDisplayName') ? _ssDisplayName(f) : f.name;
+                const full = f.source === 'keyword' && f.query && /…$/.test(nm) ? f.query : nm;
+                html += chip({ act: 'custom-off', val: f.id, icon: f.source === 'keyword' ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-wand-magic-sparkles', label: nm, on: true, x: true, title: `${spoken(full)}, remove filter` });
             });
             // Active categories first, then the most common ones for this city.
             // While an itinerary day is on, categories are paused → no category chips.
@@ -674,14 +844,29 @@
             });
         }
 
-        // UX-C-28 (batch 9): "Show done spots" on is a filter change too, so it counts in the badge
-        // (same rule as "Clear all (n)" in the sheet; Starred has its own chip and is not repeated).
+        // UX-C-28 (batch 9): "Show done spots" on is a filter change too, so it counts in the badge.
+        // UX-C-19 (batch 29, 23 Dec 2026): one number, one source. The badge and the sheet's "Clear all (N)" both come
+        // from v6ActiveFilterCount() (filter_v6.js). Decision: Starred counts, because it changes the results and
+        // Clear all turns it off. Before: Starred only → no badge but "Clear all (1)"; Paris + Starred → "1" vs "(2)".
         let showDone = false; try { showDone = !hideCompletedSpotsStateBool; } catch (_) {}
-        const total = (spotsTab ? cats.length + (itin ? 1 : 0) + custom.length + (showDone ? 1 : 0) : (iq ? 1 : 0)) + (city ? 1 : 0);
+        const total = has('v6ActiveFilterCount') ? v6ActiveFilterCount()
+            : (spotsTab ? cats.length + (itin ? 1 : 0) + custom.length + (showDone ? 1 : 0) : (iq ? 1 : 0)) + (city ? 1 : 0) + (read.starred() ? 1 : 0);
         html += chip({ act: 'filters', icon: 'fa-solid fa-sliders', label: total ? '' : 'Filters', count: total || 0, opener: true,
                        title: total ? `Filters, ${total} active` : 'Filters' });
         row.innerHTML = html;
+        // UX-C-07 (batch 28, 23 Dec 2026): the chip a header search just added scrolls into view and pulses once
+        if (pulseId) {
+            const c = row.querySelector(`[data-act="custom-off"][data-val="${CSS.escape(pulseId)}"]`);
+            if (c) {
+                pulseId = null;
+                const rr = row.getBoundingClientRect(), cr = c.getBoundingClientRect();
+                if (cr.left < rr.left || cr.right > rr.right) row.scrollLeft += cr.left - rr.left - 16;
+                c.classList.add('is-pulse'); setTimeout(() => c.classList.remove('is-pulse'), 900);
+            }
+        }
     }
+    let pulseId = null;
+    window.v6PulseChip = id => { pulseId = id; };
     function chipAction(btn) {
         const act = btn.dataset.act, val = btn.dataset.val;
         if (act === 'star' && has('togglePriorityFilterCapsule')) togglePriorityFilterCapsule();
@@ -737,7 +922,12 @@
         wb.classList.toggle('is-offline', wxOff);
         if (temp !== null) {
             const n = Number(temp);
-            wb.setAttribute('aria-label', `Weather, ${n < 0 ? 'minus ' + Math.abs(n) : n} ${Math.abs(n) === 1 ? 'degree' : 'degrees'} Celsius${desc ? ', ' + desc.toLowerCase() : ''}${wxOff ? ', offline, last reading' : ''}. Opens forecast`);
+            // UX-D-34 (batch 32, 23 Dec 2026): the pill names the reading's age with the shared as-of wording
+            // ("Updated 5 min ago" / "Offline · updated 3 h ago"), as tooltip and in its accessible name.
+            const at = Number(ww && ww.dataset.at) || 0;
+            const asOf = at && typeof window.s2gAsOf === 'function' ? window.s2gAsOf(at, { offline: wxOff }) : (wxOff ? 'Offline, last reading' : '');
+            wb.setAttribute('aria-label', `Weather, ${n < 0 ? 'minus ' + Math.abs(n) : n} ${Math.abs(n) === 1 ? 'degree' : 'degrees'} Celsius${desc ? ', ' + desc.toLowerCase() : ''}${asOf ? '. ' + asOf : ''}. Opens forecast`);
+            if (asOf) wb.title = asOf; else wb.removeAttribute('title');
             wb.removeAttribute('aria-busy');
         } else if (wxOff) {
             wb.setAttribute('aria-label', 'Weather, offline, no reading. Opens forecast');
@@ -858,29 +1048,53 @@
         items.forEach(it => { it.d = origin ? distKm(origin, [it.lat, it.lon]) : 0; });
         items.sort((a, b) => (isStarred(b.spot) - isStarred(a.spot)) || (a.d - b.d));
 
-        $('v6SpotsSheetTitle').textContent = (subset && opts.title) ? opts.title : `${items.length} ${items.length === 1 ? 'spot' : 'spots'} in view`;
+        // UX-B-28 (batch 26, 23 Dec 2026): the title and the list agree. Before: "390 spots in view" over a list
+        // silently cut at 150 rows (items.slice(0, 150)); rows 151+ could not be reached. Now: rows render 50 at a
+        // time (nearest first) and a "Show 50 more · 240 not shown" button at the end loads the next page; the
+        // title stays the true count. pickSpot(i) still indexes the same sorted array.
+        const title = (subset && opts.title) ? opts.title : `${items.length} ${items.length === 1 ? 'spot' : 'spots'} in view`;
+        $('v6SpotsSheetTitle').textContent = title;
         const list = $('v6SpotsList');
+        list._items = items; list._origin = origin; list._shown = 0;
         if (!items.length) {
             list.innerHTML = '<div class="v6-empty">No spots in this area. Zoom out or change filters.</div>';
         } else {
-            list.innerHTML = items.slice(0, 150).map((it, i) => {
-                const s = it.spot;
-                const cat = String(s.category || '').split(',')[0].trim();
-                const done = String(s.status || '').toLowerCase().trim() === 'done';
-                return `<button class="v6-spot-row" data-i="${i}"${done ? ' style="opacity:.5"' : ''}>` +
-                    `<span class="v6-spot-ico"><i class="fa-solid ${catIcon(cat)}" aria-hidden="true"></i></span>` +
-                    `<span class="v6-spot-main"><span class="v6-spot-name">${esc(s.spot_name || 'Untitled spot')}</span>` +
-                    `<span class="v6-spot-meta">${isStarred(s) ? '<i class="fa-solid fa-star v6-spot-star"></i> ' : ''}${esc(cat || 'Spot')}${done ? ' · Done' : ''}</span></span>` +
-                    (origin ? `<span class="v6-spot-dist">${fmtDist(it.d)}</span>` : '') +
-                    `</button>`;
-            }).join('');
-            list._items = items;
+            list.innerHTML = '';
+            renderSpotRows(list, SPOTS_PAGE);
         }
         list.scrollTop = 0;
         $('v6SpotsOverlay').classList.remove('hidden');
         requestAnimationFrame(() => $('v6SpotsSheet').classList.add('is-open'));
         if (has('closeFabMenuIfOpen')) closeFabMenuIfOpen();
         if (has('_setFabsVisible')) _setFabsVisible(false);
+    }
+    const SPOTS_PAGE = 50;
+    function spotRowHtml(it, i, origin) {
+        const s = it.spot;
+        const cat = String(s.category || '').split(',')[0].trim();
+        const done = String(s.status || '').toLowerCase().trim() === 'done';
+        // UX-B-14 (batch 26): a visited row says "✓ Visited" instead of being washed out to 50 % opacity.
+        return `<button class="v6-spot-row${done ? ' is-visited' : ''}" data-i="${i}">` +
+            `<span class="v6-spot-ico"><i class="fa-solid ${catIcon(cat)}" aria-hidden="true"></i></span>` +
+            `<span class="v6-spot-main"><span class="v6-spot-name">${esc(s.spot_name || 'Unnamed spot')}</span>` +
+            `<span class="v6-spot-meta">${isStarred(s) ? '<i class="fa-solid fa-star v6-spot-star" aria-hidden="true"></i> ' : ''}${esc(cat || 'Spot')}${done ? ' · <i class="fa-solid fa-check" aria-hidden="true"></i> Visited' : ''}</span></span>` +
+            (origin ? `<span class="v6-spot-dist">${fmtDist(it.d)}</span>` : '') +
+            `</button>`;
+    }
+    // UX-B-28 (batch 26): append the next page of rows, then a "Show 50 more" button while rows remain.
+    function renderSpotRows(list, n) {
+        const items = list._items || [];
+        const old = list.querySelector('.v6-spots-more'); if (old) old.remove();
+        const from = list._shown || 0, to = Math.min(items.length, from + n);
+        list.insertAdjacentHTML('beforeend', items.slice(from, to).map((it, k) => spotRowHtml(it, from + k, list._origin)).join(''));
+        list._shown = to;
+        const left = items.length - to;
+        if (left > 0) {
+            list.insertAdjacentHTML('beforeend', left > SPOTS_PAGE ? `<button type="button" class="v6-spots-more">Show ${SPOTS_PAGE} more <span>· ${left} not shown yet</span></button>` : `<button type="button" class="v6-spots-more">Show the last ${left}</button>`);
+        }
+        const st = $('v6SpotsStatus');
+        if (st) st.textContent = left > 0 ? `Showing ${to} of ${items.length} spots` : (from > 0 ? `Showing all ${items.length} spots` : '');
+        return from;
     }
     window.v6OpenSpotsList = (spots, title) => openSpotsSheet({ spots, title });   // UX-B-27 (batch 15)
     function closeSpotsSheet() {
@@ -952,7 +1166,7 @@
         if (!sel || !has('switchUserSessionViaSettings')) return;
         if (![...sel.options].some(o => o.value === user)) sel.add(new Option(user, user));
         sel.value = user;
-        switchUserSessionViaSettings();       // keeps the existing confirm + reload flow
+        switchUserSessionViaSettings();       // UX-A-23 (batch 25): switches at once with an Undo snackbar (was confirm + result modal)
     }
     window.v6ToggleRename = function (force) {
         const panel = $('v6RenamePanel');
@@ -1195,6 +1409,9 @@
     window.v6Confirm = ({ title, body, action = 'Confirm', cancel = 'Cancel', danger = false }) =>
         openDialog({ title, body, action, cancel, danger, tone: danger ? 'danger' : 'warn' });
     window.v6Toast = (msg, ms, tone) => toast(msg, ms, tone);
+    // UX-E-01 (batch 33, 23 Dec 2026): a toast with one action (e.g. a failed star write → Retry)
+    window.v6ToastAction = (msg, ms, tone, label, fn) => toast(msg, ms, tone, label && fn ? { label, fn } : undefined);
+    window.v6HideToastIf = re => { const m = document.querySelector('#v6Toast .v6-toast-msg'); if (m && re.test(m.textContent || '')) hideToast(); };   // UX-E-01 (batch 33)
     // UX-A-08 (batch 14): the settings confirm and the GPS "blocked" dialog join the same queue, and a red
     // (destructive) settings confirm opens with focus on Cancel.
     function hookDialogQueue() {
@@ -1550,12 +1767,26 @@
 
         // Search
         const si = $('v6SearchInput');
-        si.addEventListener('input', () => { updateSearchMode(); hideSearchMsg(); });
+        si.addEventListener('input', () => { updateSearchMode(); hideSearchMsg(); showSuggest(); });
+        // UX-C-31 (batch 30): suggestions on focus; ↓ enters the list; Escape / leaving the field closes it
+        si.setAttribute('aria-controls', 'v6Suggest'); si.setAttribute('aria-expanded', 'false');
+        si.addEventListener('focus', () => { clearTimeout(_sugT); if (_sugQuiet) { _sugQuiet = false; return; } _sugT = setTimeout(showSuggest, 60); });
+        si.addEventListener('blur', e => { const el = $('v6Suggest'); if (!(el && el.contains(e.relatedTarget))) _sugT = setTimeout(hideSuggest, 120); });
+        si.addEventListener('keydown', e => {
+            const el = $('v6Suggest');
+            if (e.key === 'ArrowDown' && el && !el.classList.contains('hidden')) { const b = el.querySelector('button'); if (b) { e.preventDefault(); b.focus(); } }
+            else if (e.key === 'Escape' && el && !el.classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); hideSuggest(); }
+        });
         // UX-C-22: clear button + the placeholder names the current scope
         const sc = $('v6SearchClear');
         if (sc) sc.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); si.value = ''; updateSearchMode(); hideSearchMsg(); si.focus(); });
         // isComposing: Enter that confirms a Japanese/Chinese keyboard candidate must not submit (UX-C-01)
         si.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submitSearch(); } });
+        // UX-A-24 (batch 25): visible Search button runs the same submit as Return
+        const sg = $('v6SearchGo');
+        if (sg) sg.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); submitSearch(); });
+        const ita = $('v6ItdAvatar');
+        if (ita) ita.addEventListener('click', e => { e.stopPropagation(); $('v6Hub').classList.contains('hidden') ? openHub(ita) : closeHub(); });
 
         // Avatar hub
         $('v6AvatarBtn').addEventListener('click', e => { e.stopPropagation(); $('v6Hub').classList.contains('hidden') ? openHub() : closeHub(); });
@@ -1576,7 +1807,15 @@
         });
         $('v6SpotsOverlay').addEventListener('click', closeSpotsSheet);
         $('v6SpotsSheetClose').addEventListener('click', closeSpotsSheet);
-        $('v6SpotsList').addEventListener('click', e => { const r = e.target.closest('.v6-spot-row'); if (r) pickSpot(+r.dataset.i); });
+        $('v6SpotsList').addEventListener('click', e => {
+            const more = e.target.closest('.v6-spots-more');
+            if (more) {   // UX-B-28 (batch 26): next page; focus moves to the first new row
+                const list = $('v6SpotsList'), first = renderSpotRows(list, SPOTS_PAGE);
+                const row = list.querySelector(`.v6-spot-row[data-i="${first}"]`); if (row) row.focus({ preventScroll: false });
+                return;
+            }
+            const r = e.target.closest('.v6-spot-row'); if (r) pickSpot(+r.dataset.i);
+        });
 
         // Profile sheet
         $('v6ProfileList').addEventListener('click', e => { const r = e.target.closest('.v6-prof-row'); if (r) switchTo(r.dataset.user); });

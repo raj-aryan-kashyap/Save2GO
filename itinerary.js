@@ -2384,7 +2384,7 @@ function openSpotTrayFromItinerary(spotObj) {
 
     let _distStr;
     if (!_hasCoords) {
-        _distStr = 'Missing Location';
+        _distStr = (typeof S2G_NO_LOCATION === 'string') ? S2G_NO_LOCATION : 'No location saved';   // UX-B-13 (batch 26): was "Missing Location"
     } else if (!gpsStatusCachedBool) {
         _distStr = "<i class='fa-solid fa-location-dot mr-1'></i>GPS Off";
     } else if (typeof calculateDistance === 'function') {

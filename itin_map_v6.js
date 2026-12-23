@@ -242,7 +242,10 @@
         const style = { done: { color: '#5f6a80', weight: 3, opacity: 0.85 },
                         next: { color: '#8b7cf6', weight: 4, opacity: 1 },
                         up:   { color: '#8b7cf6', weight: 3, opacity: 0.85, dashArray: '1 8' },
-                        overdue: { color: '#fbbf24', weight: 3, opacity: 0.85, dashArray: '1 8' } }[kind];
+                        // UX-B-20 (batch 26, 23 Dec 2026): overdue legs get their own shape, not just amber.
+                        // Before: up and overdue were both dotted '1 8' (same in greyscale). Now: overdue is dash-dot
+                        // ('10 6 1 6', round caps) plus an amber direction arrow on every overdue leg; up stays dotted, next solid.
+                        overdue: { color: '#fbbf24', weight: 3, opacity: 0.9, dashArray: '10 6 1 6' } }[kind];
         let pts = [pa, pb];
         if (dist > LONG_LEG_KM) {
             // Long legs (train / flight): a thin arc instead of a line across the country
@@ -264,7 +267,7 @@
         layer.addLayer(line);
         if (enterAnim && line._path) line._path.style.animationDelay = `${Math.min(legNo, 15) * 60 + 80}ms`;
         // Direction arrow on the next leg (and every 3rd upcoming leg)
-        if (kind === 'next' || (kind === 'up' && legNo % 3 === 0)) {
+        if (kind === 'next' || kind === 'overdue' || (kind === 'up' && legNo % 3 === 0)) {   // UX-B-20 (batch 26): + every overdue leg
             const A = map.latLngToLayerPoint(pts[Math.floor((pts.length - 1) / 2)]);
             const B = map.latLngToLayerPoint(pts[Math.min(pts.length - 1, Math.floor((pts.length - 1) / 2) + 1)]);
             if (A.distanceTo(B) > 0 && map.latLngToLayerPoint(pa).distanceTo(map.latLngToLayerPoint(pb)) > 70) {
@@ -330,13 +333,21 @@
         if (!s) return '';
         const mins = s.start ? Math.round((s.start - c.now) / 60000) : null;
         if (s.state === 'now') return `Now · until ${fmtTime(s.end)}`;
-        if (s.state === 'overdue') return `Was due ${fmtTime(s.start)}`;
+        // UX-B-20 (batch 26, 23 Dec 2026): the words carry the state, not only the colour. Before: "Was due 14:00"
+        // (amber) next to "Up next · in 25 min" (violet). Now: "Overdue · 25 min" (minutes past the planned start)
+        // with a warning icon, and "Up next" with an arrow icon (stateIcon below).
+        if (s.state === 'overdue') { const late = s.start ? Math.max(1, Math.round((c.now - s.start) / 60000)) : null; return late ? `Overdue · ${fmtDur(late)}` : 'Overdue'; }
         if (s.state === 'next') return c.when === 'today' && mins != null ? `Up next · ${rel(mins)}` : c.when === 'future' ? `${c.doneCount || s.idx > 0 ? 'Next' : 'First'} stop · ${fmtDay(c.day)}` : 'Up next';
         if (s.state === 'done') return 'Done';
         if (s.state === 'skipped') return 'Skipped';
         if (s.state === 'missed') return 'Not done';
         if (c.when === 'today' && mins != null && mins > 0) return rel(mins);
         return '';
+    }
+    // UX-B-20 (batch 26): a shape cue for each live state, used before the state words in the bar, day sheet and card.
+    function stateIcon(st) {
+        const ic = { next: 'fa-arrow-right', overdue: 'fa-triangle-exclamation', now: 'fa-circle-play', done: 'fa-check', skipped: 'fa-forward' }[st];
+        return ic ? `<i class="fa-solid ${ic} v6-st-ico" aria-hidden="true"></i>` : '';
     }
     function updateBar() {
         const bar = $('v6DayBar'); if (!bar) return;
@@ -360,10 +371,11 @@
         } else if (overdue.length) { top = `${overdue.length} ${overdue.length === 1 ? 'stop' : 'stops'} overdue`; main = `${overdue[0].n} · ${overdue[0].name}`; sub = 'Mark done or skip'; }
         else { top = 'All stops done'; main = `${c.title} · Day ${c.dayNo}`; }
         const tone = nx && nx.state === 'now' ? 'is-now' : (!nx && overdue.length) ? 'is-warn' : '';
+        const topIco = !total || c.when === 'past' ? '' : nx ? stateIcon(nx.state) : overdue.length ? stateIcon('overdue') : '';
         const walkHtml = walk ? `<span class="v6-db-walk"><i class="fa-solid ${walk.long ? 'fa-route' : 'fa-person-walking'}" aria-hidden="true"></i>${esc(walk.text)}<span class="v6-db-from"> ${esc(walk.from)}</span></span>` : '';
         // Walk first (the actionable value), the time range after it: at 390 px the range is what gets cut, not "from stop 4".
         const subHtml = (sub || walkHtml) ? `<div class="v6-db-sub">${walkHtml}${sub && walkHtml ? '<span aria-hidden="true"> · </span>' : ''}${sub ? `<span>${esc(sub)}</span>` : ''}</div>` : '';
-        bar.innerHTML = `<div class="v6-db-main"><div class="v6-db-top ${tone}">${esc(top)}</div><div class="v6-db-name">${esc(main)}</div>${subHtml}</div>` +
+        bar.innerHTML = `<div class="v6-db-main"><div class="v6-db-top ${tone}">${topIco}${esc(top)}</div><div class="v6-db-name">${esc(main)}</div>${subHtml}</div>` +
             `<div class="v6-db-side"><span class="v6-db-count" aria-hidden="true">${c.doneCount}/${total}</span><i class="fa-solid fa-chevron-up" aria-hidden="true"></i></div>`;
         const subTxt = [walk ? `${walk.text} ${walk.from}` : '', sub].filter(Boolean).join(', ');
         bar.setAttribute('aria-label', `${top}. ${main}.${subTxt ? ' ' + subTxt + '.' : ''} ${c.doneCount} of ${total} done. Open day plan`);
@@ -414,7 +426,7 @@
                 <span class="v6-ip v6-ip--${s.state} v6-ip--static"><span class="v6-ip-dot">${s.state === 'done' ? '<i class="fa-solid fa-check"></i>' : s.state === 'skipped' ? '<i class="fa-solid fa-forward"></i>' : s.n}</span></span>
                 <span class="v6-row-main"><span class="v6-row-title">${esc(s.name)}</span>
                   <span class="v6-row-sub">${s.start ? fmtTime(s.start) + (s.end ? '–' + fmtTime(s.end) : '') : 'No time set'}${s.anchored ? ' · fixed time' : ''}${!s.hasLoc ? ' · no location' : ''}</span></span>
-                <span class="v6-ds-state is-${s.state}">${esc(stateText(c, s))}</span>
+                <span class="v6-ds-state is-${s.state}">${stateText(c, s) ? stateIcon(s.state) : ''}${esc(stateText(c, s))}</span>
               </button>`).join('') + `</div>`;
             if (noLoc) h += `<div class="v6-fhint">${noLoc} ${noLoc === 1 ? 'stop has' : 'stops have'} no location and ${noLoc === 1 ? 'isn\'t' : 'aren\'t'} on the map.</div>`;
         }
@@ -443,8 +455,15 @@
         let i = cardIdx + dir;
         while (c.items[i] && !c.items[i].hasLoc) i += dir;
         const s = c.items[i]; if (!s) return;
+        // UX-B-25 (batch 26, 23 Dec 2026): one camera move per step. Before: panTo(stop) started, then the card's
+        // selected-pin pan (map.js) fired 60 ms later from a mid-animation position, so the camera jumped about
+        // (stop 4 landed dead centre, stop 5 above the card) and rapid taps queued moves. Now: any running move is
+        // stopped, and the selected-pin code pans once to put the stop in the middle of the strip above the card
+        // (a jump under Reduce Motion). The saved view is untouched while stepping (batch 7 rule), so closing the
+        // card returns to the view from before the first stop was opened.
         const map = G.map();
-        if (map) map.panTo([s.lat, s.lon], { animate: !reduceMotion });
+        if (map) { try { map.stop(); } catch (_) {} }
+        window._s2gSelPinCentre = true;
         openStop(i);
     }
     function injectCardContext() {
@@ -456,6 +475,8 @@
         const s = c && c.items.find(x => String(x.it.rowid) === String(rowid));
         if (!c || !s) { if (box) box.remove(); tray.classList.remove('v6-day-farcard'); cardIdx = null; return; }
         cardIdx = s.idx;
+        // UX-B-25 (batch 26): ‹ › are disabled when no stop with a location exists that way, and say why.
+        const hasPrev = c.items.slice(0, s.idx).some(x => x.hasLoc), hasNext = c.items.slice(s.idx + 1).some(x => x.hasLoc);
         if (!box) {
             box = document.createElement('div'); box.id = 'trayDayCtx'; box.className = 'v6-dctx';
             const facts = front.querySelector('.v6-spot-facts');
@@ -479,9 +500,9 @@
         }
         box.innerHTML = `
           <div class="v6-dctx-head"><span>Stop ${s.n} of ${c.items.length} · Day ${c.dayNo}</span>
-            <span class="v6-dctx-nav"><button data-dir="-1" aria-label="Previous stop" ${s.idx === 0 ? 'disabled' : ''}><i class="fa-solid fa-chevron-left"></i></button>
-            <button data-dir="1" aria-label="Next stop" ${s.idx === c.items.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-chevron-right"></i></button></span></div>
-          <div class="v6-dctx-chips"><span class="v6-dctx-chip is-time">${esc(timeChip)}</span>${st && st !== timeChip ? `<span class="v6-dctx-chip is-${s.state}">${esc(st)}</span>` : ''}${s.anchored ? '<span class="v6-dctx-chip">Fixed time</span>' : ''}</div>
+            <span class="v6-dctx-nav"><button data-dir="-1" aria-label="${hasPrev ? 'Previous stop' : 'No earlier stops on the map'}" ${hasPrev ? '' : 'disabled'}><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+            <button data-dir="1" aria-label="${hasNext ? 'Next stop' : 'No later stops on the map'}" ${hasNext ? '' : 'disabled'}><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button></span></div>
+          <div class="v6-dctx-chips"><span class="v6-dctx-chip is-time">${esc(timeChip)}</span>${st && st !== timeChip ? `<span class="v6-dctx-chip is-${s.state}">${stateIcon(s.state)}${esc(st)}</span>` : ''}${s.anchored ? '<span class="v6-dctx-chip">Fixed time</span>' : ''}</div>
           ${travel ? `<div class="v6-dctx-travel"><i class="fa-solid fa-person-walking"></i>${esc(travel)}</div>` : ''}
           ${s.it._reason && !s.done ? `<div class="v6-dctx-why"><i class="fa-solid fa-lightbulb"></i><span>${esc(s.it._reason.split(' · ').filter(p => !/walk$|transit$|train or car$|from /.test(p)).join(' · ') || s.it._reason)}</span></div>` : ''}
           <button class="v6-dctx-skip" data-skip="1">${s.skipped ? '<i class="fa-solid fa-rotate-left"></i> Undo skip' : '<i class="fa-solid fa-forward"></i> Skip this stop'}</button>`;

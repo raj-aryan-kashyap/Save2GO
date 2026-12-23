@@ -412,6 +412,41 @@ let _ssCache     = {};        // { [normKey]: { _v, filterName, tags, savedAt } 
 let _ssActiveIds = new Set(); // IDs of currently active filters (OR union logic)
 let _ssBusy      = false;     // debounce — prevent double-submit
 
+// UX-C-14 (batch 28, 23 Dec 2026): saved-search names follow the sentence-case house style.
+// Before: every word was capitalised and the rest lowercased ("rooftop bar" → "Rooftop Bar", "MoMA" → "Moma"),
+// cut at 22 chars mid-word. Now: the user's own words, only the first letter raised ("Rooftop bar", "MoMA
+// shop"), cut at a word boundary with "…" (24 chars). Stored names are never rewritten: _ssDisplayName shows
+// old auto-made Title Case names in sentence case, and names the user typed (rename) stay exactly as typed.
+const _SS_NAME_MAX = 24;
+function _ssCapFirst(s) { const a = Array.from(String(s || '')); if (a.length) a[0] = a[0].toUpperCase(); return a.join(''); }
+function _ssCutWords(s, max) {
+    const a = Array.from(String(s || '').trim().replace(/\s+/g, ' '));
+    if (a.length <= max) return a.join('');
+    const head = a.slice(0, max - 1).join(''), sp = head.lastIndexOf(' ');
+    return (sp >= Math.floor(max / 2) ? head.slice(0, sp) : head).replace(/[\s,.;:–-]+$/, '') + '…';
+}
+function _ssQueryLabel(q) { return _ssCutWords(_ssCapFirst(String(q || '').trim()), _SS_NAME_MAX); }
+// "Seine Riverside Walks" → "Seine riverside walks"; keeps acronyms / mixed case (NYC, MoMA) and any word
+// the user typed with a capital in the query.
+function _ssSentence(name, query) {
+    const typed = new Set(String(query || '').split(/\s+/).filter(w => /[A-Z]/.test(w)));
+    return _ssCapFirst(String(name || '').split(' ').map((w, i) => (i > 0 && /^[A-Z][a-z’']+$/.test(w) && !typed.has(w)) ? w.toLowerCase() : w).join(' '));
+}
+// Old generators (kept only to recognise names they made)
+function _ssLegacyKwName(q) { return String(q || '').split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ').slice(0, 22); }
+function _ssLegacyP1Name(q) { return String(q || '').trim().split(/\s+/).filter(w => w.length > 1).slice(0, 3).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' '); }
+function _ssDisplayName(f) {
+    if (!f) return '';
+    const n = String(f.name || '');
+    if (f.userNamed) return n;                                   // typed by the user in Saved searches
+    if (f.source === 'keyword') return (f.query && n === _ssLegacyKwName(f.query)) ? _ssQueryLabel(f.query) : n;
+    if (f.query && (n === _ssLegacyP1Name(f.query) || (typeof _ssCache === 'object' && Object.values(_ssCache).some(c => c && c.filterName === n))))
+        return _ssSentence(n, f.query);                           // auto-made AI name
+    return n;
+}
+window._ssDisplayName = _ssDisplayName;
+window._ssQueryLabel = _ssQueryLabel;
+
 // UX-C-30 (17 Dec 2026): AI search can be cancelled, times out and skips the network offline.
 // Before: neither the spell check nor the Gemini call had a timeout or AbortController, so a
 // slow network left the sheet on "Checking spelling…" / "AI is refining…" indefinitely.
@@ -792,7 +827,7 @@ async function _ssPhase2AI(rawQuery, filterId, normKey) {
 
         // Update filter object
         _ssFilters[filterIdx] = Object.assign({}, _ssFilters[filterIdx], {
-            name         : data.filterName,
+            name         : _ssSentence(data.filterName, rawQuery),   // UX-C-14 (batch 28): sentence case
             tags         : p2Tags,
             matchedRowIds: p2MatchedRowIds,
             source       : 'ai',
@@ -890,7 +925,7 @@ async function submitSmartSearch() {
             const filterId = existIdx >= 0 ? _ssFilters[existIdx].id : ('cf_' + Date.now());
             const filterObj = {
                 id           : filterId,
-                name         : cached.filterName,
+                name         : _ssSentence(cached.filterName, finalQuery),   // UX-C-14 (batch 28)
                 tags         : cachedTags,
                 matchedRowIds,
                 query        : finalQuery,
@@ -939,11 +974,11 @@ async function submitSmartSearch() {
         const existIdx = _ssFilters.findIndex(f => _ssNormalise(f.query || '') === normKey);
         const filterId = existIdx >= 0 ? _ssFilters[existIdx].id : ('cf_' + Date.now());
         // Derive a friendly name from the (corrected) query for Phase 1
-        const p1Name = finalQuery.trim().split(/\s+/)
+        // UX-C-14 (batch 28, 23 Dec 2026): first three words as typed, sentence case (was Title Case)
+        const p1Name = _ssCapFirst(finalQuery.trim().split(/\s+/)
             .filter(w => w.length > 1)
             .slice(0, 3)
-            .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-            .join(' ') || finalQuery.slice(0, 25);
+            .join(' ')) || _ssQueryLabel(finalQuery);
 
         const filterObj = {
             id           : filterId,
@@ -1546,11 +1581,8 @@ function submitKeywordSearch() {
     setTimeout(() => {
         const matchedRowIds = _kwRunSearch(raw);
 
-        // Friendly chip label: title-case the query, max 22 chars
-        const chipLabel = raw.split(/\s+/)
-            .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-            .join(' ')
-            .slice(0, 22);
+        // UX-C-14 (batch 28, 23 Dec 2026): the user's words in sentence case, cut at a word with "…" (was Title Case, 22 chars)
+        const chipLabel = _ssQueryLabel(raw);
 
         // Upsert by normalised query so re-submitting the same term refreshes it
         const normKey  = _kwNorm(raw);

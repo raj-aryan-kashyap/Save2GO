@@ -237,3 +237,90 @@
     // Exposed for QA and for future code that opens layers without DOM changes
     window.v6Back = { stepBack, check, openLayers: () => openLayers().map(o => o.el.id || o.el.className), state: () => ({ armed, suppressPop, consumable: consumable() }) };
 })();
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UX-A-36 (batch 25, 23 Dec 2026): return people to where they left off after a reload, an update reload or
+   an iOS eviction. Before: every cold start opened on Map (activeTabID = 'map'), so a trip day had to be found again.
+   Now: one key, s2g_resume_v1 = {tab, tripId, day, scroll, user, ts}, saved on tab / trip / day change, every 4 s
+   while something changed, and when the app is hidden. On launch, within 12 h and for the same profile, the tab,
+   the open trip and day and the list scroll come back. Only lightweight UI state: never a sheet or dialog.
+   A shared-trip link (#trip=…) wins over the restore. A trip deleted meanwhile falls back to the trips list.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function () {
+    'use strict';
+    const KEY = 's2g_resume_v1', MAX_AGE = 12 * 60 * 60 * 1000;
+    const g = n => { try { return window.eval(n); } catch (_) { return undefined; } };
+    const $ = id => document.getElementById(id);
+    let restoring = true, last = '';
+    function scroller(st) {
+        if (st.tab === 'list') return $('gesture-touch-container');
+        if (st.tab === 'itinerary') return st.tripId ? $('itineraryTimelineScrollContainer') : $('itineraryMasterListScroll');
+        return null;
+    }
+    function current() {
+        const tab = g('activeTabID') || 'map';
+        const dv = $('itineraryDetailView');
+        const inTrip = tab === 'itinerary' && dv && !dv.classList.contains('hidden');
+        const st = { tab, tripId: inTrip ? (g('activeItineraryId') || null) : null, day: inTrip ? (g('activeItineraryDayTracker') || 0) : 0, user: g('currentUser') || '' };
+        const sc = scroller(st); st.scroll = sc ? Math.round(sc.scrollTop) : 0;
+        return st;
+    }
+    function save() {
+        if (restoring) return;
+        try {
+            const st = current();
+            const sig = JSON.stringify(st);
+            if (sig === last) return;
+            last = sig; st.ts = Date.now();
+            localStorage.setItem(KEY, JSON.stringify(st));
+        } catch (_) { /* storage full: resume is a nicety, never an error */ }
+    }
+    window.s2gResumeSave = save;
+    function read() {
+        try {
+            const st = JSON.parse(localStorage.getItem(KEY) || 'null');
+            if (!st || !st.ts || Date.now() - st.ts > MAX_AGE) return null;
+            return st;
+        } catch (_) { return null; }
+    }
+    window.s2gResumeRead = read;
+    const ready = () => {
+        const ld = $('mapCanvasWarmupLoader'), lm = $('userModal');
+        const loaderGone = !ld || ld.style.display === 'none' || ld.classList.contains('hidden') || getComputedStyle(ld).opacity === '0' || getComputedStyle(ld).display === 'none';
+        return loaderGone && (!lm || lm.classList.contains('hidden')) && typeof window.switchMasterMenuDashboardTab === 'function';
+    };
+    function restore() {
+        const st = read();
+        if (!st || st.tab === 'map' || /^#trip=/.test(location.hash) || st.user !== (g('currentUser') || '')) { restoring = false; return; }
+        let tries = 0;
+        const t = setInterval(() => {
+            if (++tries > 60) { clearInterval(t); restoring = false; return; }   // 18 s: give up quietly, stay where we are
+            if (!ready()) return;
+            if (g('activeTabID') !== st.tab) window.switchMasterMenuDashboardTab(st.tab);
+            if (st.tab === 'itinerary' && st.tripId) {
+                const list = g('savedItineraries') || [];
+                const it = list.find(i => i && i.id === st.tripId);
+                if (!it) { if (tries < 40) return; }   // trips may still be loading; after ~12 s fall back to the trips list
+                else if (typeof window.v6OpenTripDay === 'function') window.v6OpenTripDay(st.tripId, Math.min(Math.max(0, st.day | 0), Math.max(0, (it.days || []).length - 1)));
+            }
+            clearInterval(t);
+            setTimeout(() => {
+                const sc = scroller(current());
+                if (sc && st.scroll && (!st.tripId || g('activeItineraryId') === st.tripId)) sc.scrollTop = st.scroll;
+                restoring = false; save();
+            }, 450);
+        }, 300);
+    }
+    function hook() {
+        ['switchMasterMenuDashboardTab', 'openItineraryDetailView', 'closeItineraryDetailView', 'v6OpenTripDay'].forEach(n => {
+            const o = window[n]; if (typeof o !== 'function' || o.__resume) return;
+            window[n] = function () { const r = o.apply(this, arguments); setTimeout(save, 50); return r; };
+            window[n].__resume = true;
+        });
+        setInterval(save, 4000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
+        window.addEventListener('pagehide', save);
+        restore();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(hook, 0)); else setTimeout(hook, 0);
+})();

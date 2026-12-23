@@ -7,7 +7,7 @@ Companion to `USER_FLOWS.md`. That file says **what the app does**; this file sa
 
 The code baseline is the same as v1 (service worker `save2go-v5-r37`).
 
-**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. Batch 5, 18 Dec 2026, `save2go-v5-r44`: UX-A-01 (GPS errors no longer block the map), UX-B-06 (readable route errors), UX-B-11 (approximate pins marked), UX-F-04 (44 px itinerary targets), UX-E-08 (Maps link check in Add a spot). Batch 22, 21 Dec 2026, `save2go-v5-r62`: UX-F-14 (New trip works loading, failed and offline), UX-F-26 (share rows say what's included; booking codes off by default), UX-F-31 (gap-day badge, no skipped "Up next", no borrowed weather), UX-F-34 ("New trip in Paris" from Add to trip), UX-F-38 (2 calendar alarms a day by default). Batch 21, 21 Dec 2026, `save2go-v5-r61`: UX-E-05 (saves confirmed by name with Show), UX-E-12 (44 px chips, whole sort pill opens the picker), UX-E-22 (readable AI Assist text), UX-E-30 (warning before saving a spot twice), UX-E-31 (one-tap Mark visited in the list). Batch 20, 21 Dec 2026, `save2go-v5-r60`: UX-D-14 (44 px targets in weather, sky and planner), UX-D-23 (real best windows, honest cloud and footnote, "No forecast yet"), UX-D-30 (verdict sentence leads Tonight's sky), UX-D-31 (planner nights = sunset to sunrise, named as nights), UX-D-32 (choose which saved place to remove, Undo, storage-full message). Batch 19, 21 Dec 2026, `save2go-v5-r59`: UX-D-09 (legend drawn from the canvas colours, one band table), UX-D-12 (overlay times on the place's clock with zone tag), UX-D-20 (planner accepts common coordinate formats, one search in flight), UX-D-26 (sources credited on every sky/weather surface, visible map credit), UX-D-38 (plain sky words with tap-to-explain). Batch 18, 21 Dec 2026, `save2go-v5-r58`: UX-C-15 (AI status icons, Retry AI, Keyword search on 0), UX-C-17 (a new search replaces, Keep both), UX-C-18 (Undo for every clear, stacked 8 s snacks), UX-C-27 (trip search on the Itinerary tab), UX-C-35 (query visible with Edit). Batch 17, 21 Dec 2026, `save2go-v5-r57`: UX-C-05 (spoken search mode), UX-C-06 (no AI offer offline), UX-C-21 (paused chips explain and offer Turn day off), UX-C-24 (13 px sheet text), UX-C-29 (keyword counts in your city). Batch 16, 21 Dec 2026, `save2go-v5-r56`: UX-B-22 (Reduce Motion on the map), UX-B-29 (named, dated saved routes), UX-B-31 (offline and failing-tiles cue), UX-B-37 (one distance formatter), UX-B-38 (recenter fallback to the trip city). Batch 15, 21 Dec 2026, `save2go-v5-r55`: UX-B-05 (no duplicate "Directions"; route pickers), UX-B-19 (day bar walk time first, 13 px), UX-B-26 ("Show on map" and Back to tasks), UX-B-27 (cluster tap fits or lists), UX-B-32 (empty-map first-run card, "0 spots here · Show all"). Batch 14, 21 Dec 2026, `save2go-v5-r54`: UX-A-05 (one sync path with a result for pull and boot), UX-A-08 (danger contrast, dialog queue), UX-A-27 (real location states and blocked steps, part), UX-A-28 (waiting trip changes everywhere, per profile), UX-A-37 (Privacy and data screen). Batch 13, 21 Dec 2026, `save2go-v5-r53`: UX-A-03 (launch loader text, Continue anyway, Leaflet error state), UX-A-11 (account menu state, count and focus), UX-A-15 (toast tone, duration, position, announcements), UX-A-21 (profile helper, no double submit, load states), UX-A-35 (global error log and toast, Copy support info). Batch 12, 18 Dec 2026, `save2go-v5-r52`: UX-F-10 (audible form steps and errors), UX-F-15 (honest trip sync wording), UX-F-16 (outcome names for re-do actions), UX-F-30 (no empty trip form; trimmed first-run card), UX-A-33 (task reasons and distinct empty states). Batch 11, 18 Dec 2026, `save2go-v5-r51`: UX-E-07 (inline Add-a-spot validation), UX-E-09 (existing city/category chips and spelling match), UX-E-10 (neutral 44 px close), UX-E-32 (row sub-line keeps its states), UX-E-34 (Newest first sort and New pill). Batch 10, 18 Dec 2026, `save2go-v5-r50`: UX-D-06 (sky gauge text alternative), UX-D-13 (weather/currency dialogs and tabs), UX-D-16 (blank result explained, offline rate kept), UX-D-22 (holiday badge named, stops, visible), UX-D-36 (currency formatting, "12,50" accepted). Batch 9, 18 Dec 2026, `save2go-v5-r49`: UX-C-03 (chip names match label and role), UX-C-04 (44 px chip targets), UX-C-28 (hidden done spots counted, "Show done spots"), UX-C-33 (sheet search closes the keyboard), UX-C-34 (keyword search skips links and status). Batch 8, 18 Dec 2026, `save2go-v5-r48`: UX-B-08 (44 px map controls, route clear undo), UX-B-09 (compass states and announcements), UX-B-12 ("Closed today" copy, chip, 4 s bubble), UX-B-15 (map style menu), UX-B-16 (info pill labels and 44 px targets). Batch 7, 18 Dec 2026, `save2go-v5-r47`: UX-B-01 (selected pin stays visible), UX-C-10 (filter sheet keeps focus, spoken count), UX-D-05 (weather and sky load/error with Try again), UX-D-15 (convert-to-local chip, real rate date), UX-C-20 (empty states with a way out). Batch 6, 18 Dec 2026, `save2go-v5-r45`: real walking routes (UX-B-06 follow-up, register B-11) and the no-exact-location bubble with Add location (UX-B-11 follow-up). First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Batch 4, 18 Dec 2026, `save2go-v5-r43`: UX-D-01 + UX-D-25 + UX-D-02 (stargazing planner cards), UX-C-02 (Filters chip always visible), UX-D-10 (sky overlay no longer blocks the map), UX-E-04 (plain AI error messages), UX-A-26 (refresh on resume / network back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
+**Change tracking:** fixed items are marked ☑ (done) or ◐ (part done) with a **Status** line. `UX_CHANGELOG.md` records each change as before → after, with measurements, screenshots in `ux-changes/`, files changed and tests. Batch 5, 18 Dec 2026, `save2go-v5-r44`: UX-A-01 (GPS errors no longer block the map), UX-B-06 (readable route errors), UX-B-11 (approximate pins marked), UX-F-04 (44 px itinerary targets), UX-E-08 (Maps link check in Add a spot). Batch 33, 23 Dec 2026, `save2go-v5-r73`: UX-E-01 (honest star/visited writes: queue, row state, Retry), UX-E-18 (Refresh button, pull progress and result), UX-E-19 (day plan keeps every stop and its numbers), UX-E-20 ("Automatic · by area", one group-label pattern), UX-E-23 (real dim Submit, inline hint). Batch 32, 23 Dec 2026, `save2go-v5-r72`: UX-D-21 (Undo for removing a saved sky place), UX-D-24 (readable hour labels, "2 days ago", no dead grabber), UX-D-28 (rain chance on every chip, one rain sentence), UX-D-34 (one "as of" helper with Retry everywhere), UX-D-37 (calculated moonrise and moonset). Batch 31, 23 Dec 2026, `save2go-v5-r71`: UX-D-07 (sky controls as a V6 sheet with real switches), UX-D-08 (radius in the sheet, fetch on release, "Colours" hides colour only), UX-D-11 (failed areas left out, counted status, Retry missing, alerts), UX-D-18 (one night format in trigger and calendar, day states, focus return), UX-D-19 ("Stargazing planner", sentence case). Batch 30, 23 Dec 2026, `save2go-v5-r70`: UX-C-13 (AI privacy note + Learn more, examples from own spots), UX-C-31 (suggestions under the empty header field), UX-C-32 (Recent last 8 vs starred Saved, no silent loss), UX-C-36 ("Filters from last time" at launch), UX-C-37 (empty library: one line instead of chips). Batch 29, 23 Dec 2026, `save2go-v5-r69`: UX-C-16 (tag states by icon and shape, 40 px tags), UX-C-19 (one filter count, Starred counts), UX-C-23 (snack clears the sheet footer and keyboard), UX-C-25 (legacy panel copy removed, 12 px), UX-C-26 (one day number, "N stops · M shown"). Batch 28, 23 Dec 2026, `save2go-v5-r68`: UX-C-07 (header search snack with count and Undo), UX-C-09 ("No spots match" footer, text Clear all), UX-C-11 (real switches, whole-row tap, ✓ knob), UX-C-12 (radio-group search type, arrow keys), UX-C-14 (sentence-case search names). Batch 27, 23 Dec 2026, `save2go-v5-r67`: UX-B-07 (choosable alternative routes), UX-B-10 (44 px pins, pixel fan-out, accessible pins), UX-B-23 (one haptic helper), UX-B-33 (long names readable), UX-B-34 (names on pins at zoom ≥ 16). Batch 26, 23 Dec 2026, `save2go-v5-r66`: UX-B-13 (one "No location saved", no invented "Global", "No weather"), UX-B-14 (visited spots keep their actions, ✓ pin), UX-B-20 (dash-dot overdue legs, "Overdue · 25 min" with icon), UX-B-25 (one camera move per stop step), UX-B-28 (spots sheet lists all, "Show 50 more"). Batch 25, 23 Dec 2026, `save2go-v5-r65`: UX-A-18 (44 px task check and bell, no nested buttons, Undo), UX-A-23 (one-tap profile switch with Undo), UX-A-24 (hub avatar inside trips, Search button), UX-A-34 (z-index tokens, toasts wait for dialogs), UX-A-36 (reopen where you left off, 12 h). Batch 24, 23 Dec 2026, `save2go-v5-r64`: UX-A-09 (safe-area insets, part: device check open), UX-A-13 (Settings in 4 groups, admin purge hidden), UX-A-14 (sentence-case copy), UX-A-16 (Undo pauses, 44 px action), UX-A-20 (global Reduce Motion). Batch 23, 22 Dec 2026, `save2go-v5-r63`: decisions applied — UX-A-35 (Report a problem by email draft), UX-D-30/UX-D-09 (cloud caps the sky score, "Hidden" band), UX-A-21 (offline profiles queued and synced; 2-character names), UX-B-37 (Distance units: Automatic / km / mi), UX-B-22 (no in-app Reduce Motion switch, by decision), UX-A-25 (no tile caching, by decision), UX-D-09 (colour-blind-safe single-hue sky colours). Batch 22, 21 Dec 2026, `save2go-v5-r62`: UX-F-14 (New trip works loading, failed and offline), UX-F-26 (share rows say what's included; booking codes off by default), UX-F-31 (gap-day badge, no skipped "Up next", no borrowed weather), UX-F-34 ("New trip in Paris" from Add to trip), UX-F-38 (2 calendar alarms a day by default). Batch 21, 21 Dec 2026, `save2go-v5-r61`: UX-E-05 (saves confirmed by name with Show), UX-E-12 (44 px chips, whole sort pill opens the picker), UX-E-22 (readable AI Assist text), UX-E-30 (warning before saving a spot twice), UX-E-31 (one-tap Mark visited in the list). Batch 20, 21 Dec 2026, `save2go-v5-r60`: UX-D-14 (44 px targets in weather, sky and planner), UX-D-23 (real best windows, honest cloud and footnote, "No forecast yet"), UX-D-30 (verdict sentence leads Tonight's sky), UX-D-31 (planner nights = sunset to sunrise, named as nights), UX-D-32 (choose which saved place to remove, Undo, storage-full message). Batch 19, 21 Dec 2026, `save2go-v5-r59`: UX-D-09 (legend drawn from the canvas colours, one band table), UX-D-12 (overlay times on the place's clock with zone tag), UX-D-20 (planner accepts common coordinate formats, one search in flight), UX-D-26 (sources credited on every sky/weather surface, visible map credit), UX-D-38 (plain sky words with tap-to-explain). Batch 18, 21 Dec 2026, `save2go-v5-r58`: UX-C-15 (AI status icons, Retry AI, Keyword search on 0), UX-C-17 (a new search replaces, Keep both), UX-C-18 (Undo for every clear, stacked 8 s snacks), UX-C-27 (trip search on the Itinerary tab), UX-C-35 (query visible with Edit). Batch 17, 21 Dec 2026, `save2go-v5-r57`: UX-C-05 (spoken search mode), UX-C-06 (no AI offer offline), UX-C-21 (paused chips explain and offer Turn day off), UX-C-24 (13 px sheet text), UX-C-29 (keyword counts in your city). Batch 16, 21 Dec 2026, `save2go-v5-r56`: UX-B-22 (Reduce Motion on the map), UX-B-29 (named, dated saved routes), UX-B-31 (offline and failing-tiles cue), UX-B-37 (one distance formatter), UX-B-38 (recenter fallback to the trip city). Batch 15, 21 Dec 2026, `save2go-v5-r55`: UX-B-05 (no duplicate "Directions"; route pickers), UX-B-19 (day bar walk time first, 13 px), UX-B-26 ("Show on map" and Back to tasks), UX-B-27 (cluster tap fits or lists), UX-B-32 (empty-map first-run card, "0 spots here · Show all"). Batch 14, 21 Dec 2026, `save2go-v5-r54`: UX-A-05 (one sync path with a result for pull and boot), UX-A-08 (danger contrast, dialog queue), UX-A-27 (real location states and blocked steps, part), UX-A-28 (waiting trip changes everywhere, per profile), UX-A-37 (Privacy and data screen). Batch 13, 21 Dec 2026, `save2go-v5-r53`: UX-A-03 (launch loader text, Continue anyway, Leaflet error state), UX-A-11 (account menu state, count and focus), UX-A-15 (toast tone, duration, position, announcements), UX-A-21 (profile helper, no double submit, load states), UX-A-35 (global error log and toast, Copy support info). Batch 12, 18 Dec 2026, `save2go-v5-r52`: UX-F-10 (audible form steps and errors), UX-F-15 (honest trip sync wording), UX-F-16 (outcome names for re-do actions), UX-F-30 (no empty trip form; trimmed first-run card), UX-A-33 (task reasons and distinct empty states). Batch 11, 18 Dec 2026, `save2go-v5-r51`: UX-E-07 (inline Add-a-spot validation), UX-E-09 (existing city/category chips and spelling match), UX-E-10 (neutral 44 px close), UX-E-32 (row sub-line keeps its states), UX-E-34 (Newest first sort and New pill). Batch 10, 18 Dec 2026, `save2go-v5-r50`: UX-D-06 (sky gauge text alternative), UX-D-13 (weather/currency dialogs and tabs), UX-D-16 (blank result explained, offline rate kept), UX-D-22 (holiday badge named, stops, visible), UX-D-36 (currency formatting, "12,50" accepted). Batch 9, 18 Dec 2026, `save2go-v5-r49`: UX-C-03 (chip names match label and role), UX-C-04 (44 px chip targets), UX-C-28 (hidden done spots counted, "Show done spots"), UX-C-33 (sheet search closes the keyboard), UX-C-34 (keyword search skips links and status). Batch 8, 18 Dec 2026, `save2go-v5-r48`: UX-B-08 (44 px map controls, route clear undo), UX-B-09 (compass states and announcements), UX-B-12 ("Closed today" copy, chip, 4 s bubble), UX-B-15 (map style menu), UX-B-16 (info pill labels and 44 px targets). Batch 7, 18 Dec 2026, `save2go-v5-r47`: UX-B-01 (selected pin stays visible), UX-C-10 (filter sheet keeps focus, spoken count), UX-D-05 (weather and sky load/error with Try again), UX-D-15 (convert-to-local chip, real rate date), UX-C-20 (empty states with a way out). Batch 6, 18 Dec 2026, `save2go-v5-r45`: real walking routes (UX-B-06 follow-up, register B-11) and the no-exact-location bubble with Add location (UX-B-11 follow-up). First batch, 17 Dec 2026, service worker `save2go-v5-r38`: UX-0-01, UX-0-02, UX-A-10 (contrast and tabs), UX-E-02 (AI Assist exit), UX-F-33 (phone Back). Batch 4, 18 Dec 2026, `save2go-v5-r43`: UX-D-01 + UX-D-25 + UX-D-02 (stargazing planner cards), UX-C-02 (Filters chip always visible), UX-D-10 (sky overlay no longer blocks the map), UX-E-04 (plain AI error messages), UX-A-26 (refresh on resume / network back). Change 10, 18 Dec 2026, `save2go-v5-r42`: UX-E-14 (spot-row spoken labels) and register I-05 (move-guidance ✕). Third batch, 17 Dec 2026, `save2go-v5-r41`: the 7 part-done items finished (UX-A-17, UX-E-13, UX-F-05, UX-B-18, UX-E-06, UX-C-22, UX-D-17) plus UX-D-03, UX-D-04, UX-F-01, UX-B-03, UX-A-04. Second batch, 17 Dec 2026, `save2go-v5-r39`: UX-0-03 + UX-A-19 (zoom, 16 px inputs on iOS), UX-C-01 (keep the search text), UX-C-30 (AI search cancel and timeout), UX-E-17 (empty-library states), UX-A-06 (honest log out).
 
 ## How to read this backlog
 
@@ -1708,7 +1708,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: Pre-launch checklist (UXH-76) contrast pass; open each of the four dialog systems and compare size, radius, padding side by side (RUI-48); trigger two dialogs in a row.
 - Severity review: keep Medium. Nielsen 2 (cosmetic-to-minor, but wide).
 
-### ☐ UX-A-09 · Move overlay chrome out from under the status bar and home indicator (verify on device)
+### ◐ UX-A-09 · Move overlay chrome out from under the status bar and home indicator (verify on device)
+- **Status:** Part done 23 Dec 2026 (batch 24). `viewport-fit=cover`; header padding `12px + safe-top` and height `108px + safe-top`; tab bar `max(76px, 56px + safe-bottom)` with the inset as padding; 15 rules that floated above the bar or under the header now use `--v6-nav-h` / `--v6-safe-top`. No insets: layout identical (nav 704–780). Simulated 47/34 px: search 59 px from the top, tab icons 29 px above the home indicator. Not checked on a real iPhone (UX-B-35). UX_CHANGELOG.md, batch 24, change 1.
 - Severity: Medium
 - Lens: Conventions
 - Principle: Familiarity
@@ -1838,7 +1839,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: Invisible-trigger checklist does not apply; test the dismiss persistence, the in-app-browser case (open the link from Messages/Instagram), and a forced update with a focused input; MI Feedback Design Checklist "success brief and non-blocking".
 - Severity review: keep Low. Nielsen 2; the lost-input case can be raised to Medium if it reproduces.
 
-### ☐ UX-A-13 · Keep Settings small, and remove the admin purge from the consumer sheet
+### ☑ UX-A-13 · Keep Settings small, and remove the admin purge from the consumer sheet
+- **Status:** Done 23 Dec 2026 (batch 24). Settings is 4 groups / 12 rows (was 3 / 13): Map · Location and sync · Help and privacy · On this phone. "Delete online history" is hidden from normal users; it appears only after a 1.5 s press on About or with `?admin=1`, and still asks for the admin password. "Clear itinerary" → "Remove trips from this phone" with confirm and result that say they come back on sync; About shows "Version 6.0.0" only. Open: server purge meaning (A-20), wrong-password closing Settings (A-21), Map tiles row kept. UX_CHANGELOG.md, batch 24, change 2.
 - Severity: Medium
 - Lens: Conventions
 - Principle: Simplicity
@@ -1870,7 +1872,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: element census (SJ-08) of Settings before and after; each remaining row answers "which user job does this serve?" (SJ-25); keyboard and VoiceOver walk through.
 - Severity review: keep Medium. Nielsen 2.
 
-### ☐ UX-A-14 · Align copy to the sentence-case house style and drop internal jargon
+### ☑ UX-A-14 · Align copy to the sentence-case house style and drop internal jargon
+- **Status:** Done 23 Dec 2026 (batch 24). "Up to date", "Offline", "Checking…", "Loading saved spots…"; tab "Saved spots"; "Get the latest spots"; GPS "OK"; "Switched to X"; result titles in sentence case; visible `...` in index.html/aap.js/ui_v6.js 13 → 0. Not done: glossary in the strings workbook. UX_CHANGELOG.md, batch 24, change 3.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Craft
@@ -1935,7 +1938,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: Feedback Accessibility Checklist (aria-live, no colour alone); VoiceOver test with two identical toasts in a row; force an error while a dialog is open; MI Toast checklist rows "must not cover critical UI" and "pause on focus".
 - Severity review: keep Medium. Nielsen 2.
 
-### ☐ UX-A-16 · Keep more than one Undo, and size the snackbar action
+### ☑ UX-A-16 · Keep more than one Undo, and size the snackbar action
+- **Status:** Done 23 Dec 2026 (batches 18 and 24). Batch 18 (UX-C-18): Undo snacks last 8 s and two can stack, so a second remove no longer drops the first Undo. Batch 24: both snacks pause while pressed, hovered or focused and resume with the time left; the action is a visible 59×44 px box (was 30 px + `::after`); position follows the tab bar height. Not done: merging into one "2 removed" snack, deferred server write. UX_CHANGELOG.md, batch 24, change 4.
 - Severity: Low
 - Lens: Interaction
 - Principle: Agency
@@ -2001,7 +2005,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: IOS Quick Diagnostic "native navigation patterns"; keyboard-only walk (Tab never leaves the sheet, Escape closes); open three layers and unwind with Back; focus returns to the avatar after closing a sheet opened from the hub.
 - Severity review: raise to High. Nielsen 3; Back-exit on Android hits every sheet use.
 
-### ☐ UX-A-18 · Enlarge task row controls and fix nested interactive elements
+### ☑ UX-A-18 · Enlarge task row controls and fix nested interactive elements
+- **Status:** Done 23 Dec 2026 (batch 25). Task row is a plain row with three sibling buttons (check · name · bell), 0 nested buttons; check and bell 44×44 (were 26×26 / 36×36), 268 px apart; meta text --v6-text-2; names clamp to 2 lines; "Marked booked · Undo" / "Marked not needed · Undo" snackbars; ticking a task no longer closes the Tasks sheet; hub says "N saved-spot tasks to do". UX_CHANGELOG.md, batch 25, change 1.
 - Fix with: UX-0-05 (cross-cutting)
 - Severity: Medium
 - Lens: Accessibility
@@ -2066,7 +2071,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: grep every `<input>` and `font-size` below 16 px; test in iOS standalone and Safari; keyboard avoidance with the rename panel open.
 - Severity review: keep Medium. Nielsen 2.
 
-### ☐ UX-A-20 · Reduce motion: loop animations and the holiday shake
+### ☑ UX-A-20 · Reduce motion: loop animations and the holiday shake
+- **Status:** Done 23 Dec 2026 (batches 10, 16 and 24). Batch 10 (UX-D-22): holiday shake 3 cycles, none under Reduce Motion, bubble names the holiday. Batch 16 (UX-B-22): map-area loops stop. Batch 24: one global Reduce Motion rule; infinite animations on the map screen 20 → 0 with it applied (sync dot, skeletons, spinners, tickers, sheet slide). UX_CHANGELOG.md, batch 24, change 5.
 - Severity: Low
 - Lens: Accessibility
 - Principle: Craft
@@ -2098,7 +2104,7 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Severity review: keep Low. Nielsen 2.
 
 ### ☑ UX-A-21 · Explain "Profile" in the landing and remove the double-submit trap
-- **Status:** Done 21 Dec 2026 (batch 13). Helper "Your name keeps your trips separate. No password needed."; one in-flight request (4 submits → 1 POST), "Creating…" with spinner and `aria-busy`, field and button disabled; 2 skeleton rows while profiles load with no cache; inline "Couldn't load existing profiles. Check your connection, or create a new one." + Try again; offline note and a warn toast when registration only stayed on the phone; name capped at 30 characters. Open decision: queue the offline registration and retry later (A-11), and a 2-character minimum. UX_CHANGELOG.md, batch 13, change 4.
+- **Status:** Done 21 Dec 2026 (batch 13). Decision 22 Dec 2026 (batch 23): profiles made offline are queued (`s2g_pending_profile`) and sent once when back online after a `get_users` check (a name taken meanwhile is never sent; the user picks a new one); minimum name length 2 user-perceived characters (was 3). UX_CHANGELOG.md, batch 23, changes 3 and 4. Helper "Your name keeps your trips separate. No password needed."; one in-flight request (4 submits → 1 POST), "Creating…" with spinner and `aria-busy`, field and button disabled; 2 skeleton rows while profiles load with no cache; inline "Couldn't load existing profiles. Check your connection, or create a new one." + Try again; offline note and a warn toast when registration only stayed on the phone; name capped at 30 characters. Open decision: queue the offline registration and retry later (A-11), and a 2-character minimum. UX_CHANGELOG.md, batch 13, change 4.
 - Severity: Medium
 - Lens: Interaction
 - Principle: Responsibility
@@ -2163,7 +2169,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: fresh install shows no prompt (permission matrix "never requested"); service-worker cache list no longer includes the unused file (sw.js:29-30) if deleted; read notification strings aloud.
 - Severity review: lower to Low. Nothing reaches users today; the risk is a surprise prompt if someone re-adds the script tag.
 
-### ☐ UX-A-23 · Remove the two-tier mixed result flow after Switch profile
+### ☑ UX-A-23 · Remove the two-tier mixed result flow after Switch profile
+- **Status:** Done 23 Dec 2026 (batch 25). One tap switches (0 modals, was confirm + result modal); snackbar "Switched to Raj · Undo" (8 s) names the previous profile's waiting trip changes; Undo restores profile, open trip and day; same profile is a no-op. Kept: previous-profile search chips/day filter (so Undo can restore them); two-letter initials not added. UX_CHANGELOG.md, batch 25, change 2.
 - Severity: Low
 - Lens: Interaction
 - Principle: Simplicity
@@ -2194,7 +2201,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: switch with the Itinerary tab open, a sheet open and a filter active; Undo restores all three; check two names with the same initial.
 - Severity review: keep Low.
 
-### ☐ UX-A-24 · Treat the hub as the single entry and keep it reachable in trip focus
+### ☑ UX-A-24 · Treat the hub as the single entry and keep it reachable in trip focus
+- **Status:** Done 23 Dec 2026 (batch 25). Trip header carries a 32 px avatar (44 px hit area, sync dot) that opens the same hub: Settings in 2 taps inside a trip; focus returns to the avatar after the sheet closes; a visible Search button (44 px hit area) appears in the search field while there is text. UX_CHANGELOG.md, batch 25, change 3.
 - Severity: Low
 - Lens: Interaction
 - Principle: Flexibility
@@ -2223,7 +2231,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: Trunk test on the trip header (what app, what page, sections, options, where am I, search); open the "…" menu at 360 px; confirm focus returns to "…" after closing the sheet.
 - Severity review: keep Low.
 
-### ☐ UX-A-25 · Cache map tiles around saved spots, or say the map needs a connection
+### ☑ UX-A-25 · Cache map tiles around saved spots, or say the map needs a connection
+- **Status:** Done 22 Dec 2026 (batch 23) by decision. Decision 22 Dec 2026: no tile caching — the OpenStreetMap tile policy forbids bulk download, and the free Stadia Maps / CARTO plans don't allow offline storage. The "say the map needs a connection" half was done in batch 16 (UX-B-31: offline strip "Map tiles may be missing", failing-tiles cue); Settings › Privacy and data now also says "Map images need a connection; they aren't saved for offline use." UX_CHANGELOG.md, batch 23, change 7.
 - Severity: Low
 - Lens: Interaction
 - Principle: Responsibility
@@ -2410,7 +2419,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: Empty-state checklist (RUI-38 template: icon, explanation, action); test each empty case; read the reasons aloud.
 - Not covered by: UX-A-18 (targets and nested controls), UX-A-14 (casing and glossary), UX-A-11 (hub semantics). None address provenance or the empty states.
 
-### ☐ UX-A-34 · Define one overlay stack: a z-index scale and a one-layer-at-a-time rule · *new in v2*
+### ☑ UX-A-34 · Define one overlay stack: a z-index scale and a one-layer-at-a-time rule · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 25). 15 z-index tokens in `:root` (`--z-nav` 490 … `--z-dialog` 4000, `--z-alert-toast` 4002), 0 raw values above 1000 outside the token block (18 Tailwind z-classes and an inline 99999 removed, order kept); a plain toast or snackbar raised under a dialog waits and shows when it closes; one dialog at a time (queue from batch 14); back_v6.js LAYERS still sort by z. UX_CHANGELOG.md, batch 25, change 4.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Craft
@@ -2428,8 +2438,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: Dialog QA with the GPS modal, a confirm and a toast in all orders; DevTools layer view; test on iOS Safari where stacking contexts differ.
 - Not covered by: UX-0-06 (shared sheet behaviour) and UX-0-08 (dialog semantics) cover behaviour and ARIA; UX-A-08 covers the look of dialogs. This is only the layering and queue.
 
-### ◐ UX-A-35 · Catch unexpected errors in one place and give people a way to report a problem · *new in v2*
-- **Status:** Part done 21 Dec 2026 (batch 13). Global `error` / `unhandledrejection` handler in `<head>` keeps the last 20 errors on the phone (`s2g_error_log`, repeats merged as ×N, network rejections logged without a toast) and shows at most one toast a minute ("Something went wrong. Reload if the app stops responding." + Reload); 10 identical errors → 1 entry, 1 toast. Settings › "Copy support info" copies version, build, device id tail, sync state, unsynced count, launch times and last errors (no spot names or coordinates; dialog fallback if the clipboard is blocked). Nothing is sent. Open: "Report a problem" needs a contact address chosen by the owner. UX_CHANGELOG.md, batch 13, change 5.
+### ☑ UX-A-35 · Catch unexpected errors in one place and give people a way to report a problem · *new in v2*
+- **Status:** Done 22 Dec 2026 (batch 23). Decision 22 Dec 2026: reports go to outsidekashyap@gmail.com. Settings › "Report a problem" (next to "Copy support info") opens a `mailto:` draft, subject "Save2Go problem report", body = the same support info (no spot names or locations), URL kept ≤ 1800 characters (oldest error lines dropped with a "N older lines left out" note: 60 extra lines → 1752 chars). The person reviews and sends it in their own mail app; nothing is sent automatically. UX_CHANGELOG.md, batch 23, change 1. Earlier: Part done 21 Dec 2026 (batch 13). Global `error` / `unhandledrejection` handler in `<head>` keeps the last 20 errors on the phone (`s2g_error_log`, repeats merged as ×N, network rejections logged without a toast) and shows at most one toast a minute ("Something went wrong. Reload if the app stops responding." + Reload); 10 identical errors → 1 entry, 1 toast. Settings › "Copy support info" copies version, build, device id tail, sync state, unsynced count, launch times and last errors (no spot names or coordinates; dialog fallback if the clipboard is blocked). Nothing is sent. Open: "Report a problem" needs a contact address chosen by the owner. UX_CHANGELOG.md, batch 13, change 5.
 - Severity: Medium
 - Lens: Content & writing
 - Principle: Responsibility
@@ -2448,7 +2458,8 @@ Flows reference: `USER_FLOWS.md` › Part A. HIG pages used: accessibility.md, a
 - Dev checklist: Error message checklist (DET); throw in a click handler, a timer and a promise; confirm the toast is not duplicated by `v6Toast` rate limits (UX-A-15).
 - Not covered by: UX-A-15 covers toast timing for known messages; UX-A-03 covers the loader failure; UX-A-13 mentions "Copy support info" only as a replacement row. No item installs a global handler.
 
-### ☐ UX-A-36 · Return people to where they left off after a reload, update or eviction · *new in v2*
+### ☑ UX-A-36 · Return people to where they left off after a reload, update or eviction · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 25). One key `s2g_resume_v1` {tab, tripId, day, scroll, user, ts}, saved on tab/trip change, every 4 s if changed and when hidden; restored on launch within 12 h (owner's choice, item said 30 min) for the same profile: tab, trip and day, list scroll (900 px tested). Older → Map; deleted trip → trips list; `#trip=` link wins; sheets and dialogs never restored. UX_CHANGELOG.md, batch 25, change 5.
 - Severity: Low
 - Lens: Interaction
 - Principle: Flexibility
@@ -2722,7 +2733,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: DET Error message checklist (human language, how to fix, preserves work, alternative); trigger invalid link, short link, offline, no-route; confirm 13 px minimum and 4.5:1 for helper text.
 - Severity review: keep High (Nielsen 3; error path of a core map tool). Merge with UX-0-04.
 
-### ☐ UX-B-07 · Alternative routes are drawn identically and cannot be chosen
+### ☑ UX-B-07 · Alternative routes are drawn identically and cannot be chosen
+- **Status:** Done 23 Dec 2026 (batch 27). Alternatives are 4 px grey dashed lines at 60 % under the 6 px pink chosen route; each has a 24 px invisible hit line and an on-line label ("57 min · 4.2 km", 44 px, keyboard button) that chooses it; HUD shows the chosen route's distance/time and "Route 2 of 3" (12 px button that cycles); choice saved and restored. UX_CHANGELOG.md, batch 27, change 1.
 - Severity: Medium
 - Lens: Interaction
 - Principle: Agency
@@ -2815,7 +2827,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: Trigger Audit (state communication row); verify `aria-pressed` toggles on drag; screenshot each state in greyscale.
 - Severity review: raise to High? Keep Medium: failure mode is confusion, not a blocked task, except the no-fix case which UX-B-38 covers.
 
-### ☐ UX-B-10 · Normal pins are 30 px, only 36 px hit, unlabeled, and the fan-out can't separate them
+### ☑ UX-B-10 · Normal pins are 30 px, only 36 px hit, unlabeled, and the fan-out can't separate them
+- **Status:** Done 23 Dec 2026 (batch 27). Pins 30 → 32 px in a 44×44 hit box; clusters 44 px box, 14 px number; fan-out in screen pixels (5 coincident spots 45 px apart, leader lines); pins have role=button, aria-label (name, category, starred, visited) and Enter/Space opens the card. Not done: focus survives a pan (markers still rebuilt on move), list route while the sky overlay is on. UX_CHANGELOG.md, batch 27, change 2.
 - Severity: Medium
 - Lens: Accessibility
 - Principle: Craft
@@ -2910,7 +2923,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: Trigger Audit (disabled/loading states); grep legacy labels; test open-close-open inside 480 ms.
 - Severity review: keep Medium. Nielsen 2.
 
-### ☐ UX-B-13 · Card copy: mixed capitalization and developer wording
+### ☑ UX-B-13 · Card copy: mixed capitalization and developer wording
+- **Status:** Done 23 Dec 2026 (batch 26). One "no location" string (`S2G_NO_LOCATION` = "No location saved") used by `itinerary.js` and `spots_v6.js`; empty city/category no longer show as "General • Global" (badge hidden when both empty); crossed cloud → "No weather"; card toggle "Mark visited" / "Not visited"; "Untitled spot" → "Unnamed spot". UX_CHANGELOG.md, batch 26, change 1.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Craft
@@ -2938,7 +2952,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: grep one constant; read each card state aloud (SJ-51); amber/pink class branch covers both inputs.
 - Severity review: keep Low.
 
-### ☐ UX-B-14 · Done spots: controls are dimmed with no reason
+### ☑ UX-B-14 · Done spots: controls are dimmed with no reason
+- **Status:** Done 23 Dec 2026 (batch 26). Open in Maps, Open link, Details and Star stay tappable at full opacity (were 0.4 + pointer-events none); primary turns outlined; green "✓ Visited" tag gives the reason; visited pin 70 % in colour with a ✓ badge (was 40 % grayscale); list rows say "✓ Visited" instead of 50 % opacity. UX_CHANGELOG.md, batch 26, change 2.
 - Severity: Low
 - Lens: Interaction
 - Principle: Agency
@@ -3122,7 +3137,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: contrast on all three lines; Squint test (WT-23) on the bar; truncation test with 60-char names.
 - Severity review: keep Medium. Merge with UX-0-01.
 
-### ☐ UX-B-20 · Day legs: "up next" vs "overdue" differ only by hue
+### ☑ UX-B-20 · Day legs: "up next" vs "overdue" differ only by hue
+- **Status:** Done 23 Dec 2026 (batch 26). Overdue legs dash-dot `10 6 1 6` (were dotted like "up") with an amber arrow on every overdue leg; state words with icons: "⚠ Overdue · 1 h 11 min" vs "→ Up next · in 9 min" in the day sheet, card chip and day bar; checked in greyscale; ≈ 10:1 / 8:1 contrast. UX_CHANGELOG.md, batch 26, change 3.
 - Severity: Low
 - Lens: Accessibility
 - Principle: Craft
@@ -3175,7 +3191,7 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Severity review: keep Low.
 
 ### ☑ UX-B-22 · Motion in the map area ignores Reduce Motion
-- **Status:** Done 21 Dec 2026 (batch 16). One `prefers-reduced-motion: reduce` block for the map area: compass explore pulse (2.4 s), user-dot offline pulse (1.8 s), proximity ripple (10 s), GPS crosshair pulse, press bounce, lens/pink glow all stop (static ring keeps the "free" cue); FAB satellites only fade (no 0.42 s overshoot); card/tray uses 0.01 ms so its `animationend` close still fires (tested: card hides, + returns). JS: `s2gReduceMotion()` patches Leaflet once, so every setView/panTo/fitBounds/flyTo in any file jumps (flyTo → 1 move event, instant). The compass spin was already removed in batch 8. In-app "Reduce motion" setting (RUI-65) not added. UX_CHANGELOG.md, batch 16, change 1.
+- **Status:** Done 21 Dec 2026 (batch 16). Decision 22 Dec 2026 (batch 23): no in-app Reduce Motion switch — follow the system setting; revisit only if users report motion issues. UX_CHANGELOG.md, batch 23, change 6. One `prefers-reduced-motion: reduce` block for the map area: compass explore pulse (2.4 s), user-dot offline pulse (1.8 s), proximity ripple (10 s), GPS crosshair pulse, press bounce, lens/pink glow all stop (static ring keeps the "free" cue); FAB satellites only fade (no 0.42 s overshoot); card/tray uses 0.01 ms so its `animationend` close still fires (tested: card hides, + returns). JS: `s2gReduceMotion()` patches Leaflet once, so every setView/panTo/fitBounds/flyTo in any file jumps (flyTo → 1 move event, instant). The compass spin was already removed in batch 8. In-app "Reduce motion" setting (RUI-65) not added. UX_CHANGELOG.md, batch 16, change 1.
 - Severity: Medium
 - Lens: Accessibility
 - Principle: Responsibility
@@ -3205,7 +3221,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: RUI Animation checklist (purpose, reduced motion, GPU-only); test tray open/close under `reduce`; confirm nothing loops.
 - Severity review: keep Medium; merge with UX-0-10 (shared block) but keep the Leaflet JS part here.
 
-### ☐ UX-B-23 · Haptics only on one map event, via an API iOS does not provide
+### ☑ UX-B-23 · Haptics only on one map event, via an API iOS does not provide
+- **Status:** Done 23 Dec 2026 (batch 27). One `s2gHaptic()` helper: light on Star, recenter, route shown/chosen; medium on Mark visited; double on route failed; silent where `navigator.vibrate` is missing (iOS), off under Reduce Motion, 120 ms debounce; always on top of visible feedback. UX_CHANGELOG.md, batch 27, change 3.
 - Severity: Low
 - Lens: Interaction
 - Principle: Delight
@@ -3257,7 +3274,8 @@ Flows reference: `USER_FLOWS.md` › Part B. HIG pages used: maps.md, sheets.md,
 - Dev checklist: palette inventory (grep `#ec4899`, `pink-`); greyscale screenshot; one-accent rule documented in the token file.
 - Severity review: keep Low.
 
-### ☐ UX-B-25 · Day mode: stepping stops snaps the camera back (UX angle of B-6)
+### ☑ UX-B-25 · Day mode: stepping stops snaps the camera back (UX angle of B-6)
+- **Status:** Done 23 Dec 2026 (batch 26). Each ‹ › step stops any running move and pans once so the stop sits mid-strip above the card (pin y = 219 px for stops 3, 4, 5 and after 3 rapid taps; before: stop 4 at centre, stop 5 above the card). Per the batch 7 rule the saved view is kept for the stepping session and restored once on close (so close returns to the pre-open view, not stop 5 — the Acceptance line here is superseded by that rule). ‹ › disabled with "No earlier/later stops on the map" when nothing is located that way. UX_CHANGELOG.md, batch 26, change 4.
 - Severity: Low
 - Lens: Interaction
 - Principle: Agency
@@ -3329,7 +3347,8 @@ Companion to `out_B.md` (Item enrichments, not repeated here). New items continu
 - Dev checklist: Trigger Audit rows (state, repeat); test 1 / 2 / 5 coincident spots and 30 spread spots; confirm the list reuses `openSpotsSheet` rather than a second list component.
 - Not covered by: UX-B-10 (pin size, fan-out spacing, colour, labels), which only cross-references this behaviour; B-8 is the fan-out geometry bug.
 
-### ☐ UX-B-28 · The spots-in-view sheet says "N spots" but lists only 150 · *new in v2*
+### ☑ UX-B-28 · The spots-in-view sheet says "N spots" but lists only 150 · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 26). The list renders 50 rows at a time (nearest first) with "Show 50 more · N not shown yet" / "Show the last N" (44 px); the title keeps the true count and every spot is reachable (390 of 390); a status region says "Showing 100 of 390 spots". Boundaries 0/1/50/51/150/151 checked; pickSpot indexes the same array. UX_CHANGELOG.md, batch 26, change 5.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Responsibility
@@ -3428,7 +3447,8 @@ Companion to `out_B.md` (Item enrichments, not repeated here). New items continu
 - Dev checklist: State Design Checklist (empty, loading, partial); run the cold walkthrough as a new user (SJ-54); verify no layout shift when spots load.
 - Not covered by: UX-A-02 (permission at launch), UX-E-08 (link intent inside the add flow), UX-B-04 (FAB labels).
 
-### ☐ UX-B-33 · Long spot names are cut off on the card with no way to read them · *new in v2*
+### ☑ UX-B-33 · Long spot names are cut off on the card with no way to read them · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 27). Card title was one line (`truncate`); now two lines, wraps anywhere, tap/Enter shows the full name when cut off (48 → 72 px for a 69-character name at 360 px); category/city each ≤ 45 % with "…" and full text in `title`; card aria-label includes the name. UX_CHANGELOG.md, batch 27, change 4.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Craft
@@ -3446,7 +3466,8 @@ Companion to `out_B.md` (Item enrichments, not repeated here). New items continu
 - Dev checklist: MI-44 boundary (1, 40, 80, 200 characters); check the card height recalculation for UX-B-01; Il1/O0 check on the title font (WT-54).
 - Not covered by: UX-B-13 (capitalisation and defaults), UX-B-12 (bubble copy).
 
-### ☐ UX-B-34 · Show names on pins when zoomed in, so the map can be read without opening every card · *new in v2*
+### ☑ UX-B-34 · Show names on pins when zoomed in, so the map can be read without opening every card · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 27). At zoom ≥ 16 pins in view get a 12.5 px name label with a dark halo (≤ 18 chars), placed by priority (selected, starred, nearest centre) with collision skipping, max 12, none in sky/day mode; 0 overlaps measured; label pass 0.2 ms with 683 spots. 60 fps on a mid-range phone not measured. UX_CHANGELOG.md, batch 27, change 5.
 - Severity: Medium
 - Lens: Visual & craft
 - Principle: Purpose
@@ -3501,7 +3522,7 @@ Companion to `out_B.md` (Item enrichments, not repeated here). New items continu
 - Not covered by: UX-B-01 mentions landscape only as a worse case of card height; UX-0 items do not cover orientation.
 
 ### ☑ UX-B-37 · One distance formatter, with a space and a unit the user expects · *new in v2*
-- **Status:** Done 21 Dec 2026 (batch 16). One formatter `s2gFmtDistance(meters)` in `aap.js`; the 11 hand-rolled versions in 7 files (`_rteFormatDistance`, ui_v6 `fmtDist`, spots_v6 `kmTxt` + 2 group labels, itin_map_v6 `fmtKm`, 4 in itin_tab_v6, list badge ×2 in aap.js, itinerary.js) now call it. No-break space before the unit, metres rounded to 10 below 995 m, one locale decimal to 9.95 km, whole km with grouping above ("1,240 km", was "1240.0 km"/"3.2km"). Kilometres only: no units setting exists; miles for US/UK is a product decision. UX_CHANGELOG.md, batch 16, change 4.
+- **Status:** Done 21 Dec 2026 (batch 16). Decision 22 Dec 2026 (batch 23): miles added. Settings › "Distance units" Automatic / km / mi (`s2g_distance_units`, default Automatic = mi for US, GB, LR, MM via `Intl.Locale().maximize().region`); the same formatter gives "500 ft" / "2.0 mi"; trip "on foot" total, planner day-trip distances, Saved Spots distance groups and the sky radius label now follow it too. UX_CHANGELOG.md, batch 23, change 5. One formatter `s2gFmtDistance(meters)` in `aap.js`; the 11 hand-rolled versions in 7 files (`_rteFormatDistance`, ui_v6 `fmtDist`, spots_v6 `kmTxt` + 2 group labels, itin_map_v6 `fmtKm`, 4 in itin_tab_v6, list badge ×2 in aap.js, itinerary.js) now call it. No-break space before the unit, metres rounded to 10 below 995 m, one locale decimal to 9.95 km, whole km with grouping above ("1,240 km", was "1240.0 km"/"3.2km"). Kilometres only: no units setting exists; miles for US/UK is a product decision. UX_CHANGELOG.md, batch 16, change 4.
 - Severity: Low
 - Lens: Conventions
 - Principle: Familiarity
@@ -3791,7 +3812,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Mode checklist (loops-modes: necessary, visible, deliberate entry, always-visible escape); test offline; test the action from the inline message after the keyboard closes.
 - Severity review: keep Medium; raise to High if C-01 is not shipped first, because they compound (message lost + text lost).
 
-### ☐ UX-C-07 · Keyword search succeeds with no confirmation except a new chip
+### ☑ UX-C-07 · Keyword search succeeds with no confirmation except a new chip
+- **Status:** Done 23 Dec 2026 (batch 28). Header keyword searches now say what happened where the user is: one snack "“Tower” · 82 of 92 spots in Paris" (or "Updated “…”" for a re-run) with an 8 s Undo that restores the saved searches and on/off state exactly; the new chip scrolls into view and pulses once. When the search replaced others, the batch-18 Keep both snack carries the count instead. Sheet searches keep their banner. UX_CHANGELOG.md, batch 28, change 1.
 - Severity: Low
 - Lens: Interaction
 - Principle: Craft
@@ -3849,7 +3871,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Invisible Trigger Checklist (visible alternative, platform gesture, reliable, undoable); run with notes scrolled mid-way and with the keyboard open.
 - Severity review: keep Medium (convention). Fold into UX-0-06.
 
-### ☐ UX-C-09 · Sheet footer mixes "Done" semantics with "Close" and a disabled-looking Clear all
+### ☑ UX-C-09 · Sheet footer mixes "Done" semantics with "Close" and a disabled-looking Clear all
+- **Status:** Done 23 Dec 2026 (batch 28). At 0 results the footer reads "No spots match" / "No itineraries match", disabled and described by the hint with its fix (text-2, 7.7:1, dashed edge); "Updating…" while AI runs; Clear all is a tertiary text button hidden when nothing is on (was 40 % opacity); tabular numerals. × stays the only dismiss besides overlay/Escape. UX_CHANGELOG.md, batch 28, change 2.
 - Severity: Low
 - Lens: Conventions
 - Principle: Simplicity
@@ -3909,7 +3932,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: RUI accessibility testing checklist (keyboard only, screen reader, focus visible); axe 0 issues; verify with an external keyboard on iPad Safari that Tab never leaves the sheet.
 - Severity review: keep High (Nielsen 3).
 
-### ☐ UX-C-11 · Switches are `aria-pressed` buttons, 44×26 px, and only colour/knob-position differ
+### ☑ UX-C-11 · Switches are `aria-pressed` buttons, 44×26 px, and only colour/knob-position differ
+- **Status:** Done 23 Dec 2026 (batch 28). Filter-sheet switches are `role="switch"` + `aria-checked`; the whole row (52/68 px) toggles; a ✓ in the on knob and a 3:1 off edge (#7d869a) mean state is not colour alone; the ✓ and edge apply to every `.v6-switch` in the app. Itinerary-tab name "Starred itineraries only". UX_CHANGELOG.md, batch 28, change 3.
 - Severity: Low
 - Lens: Accessibility
 - Principle: Craft
@@ -3937,7 +3961,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Trigger Audit rows 1–3; VoiceOver reads "Starred only, switch, on"; 44 px row height measured.
 - Severity review: keep Low; raise to Medium only if "Hide done" is kept as is (C-28 makes it Medium).
 
-### ☐ UX-C-12 · AI / Keyword segmented control uses `role=tab` and mixes icon with text
+### ☑ UX-C-12 · AI / Keyword segmented control uses `role=tab` and mixes icon with text
+- **Status:** Done 23 Dec 2026 (batch 28). Search type is a `radiogroup` of two `radio`s with roving tabindex; arrows/Home/End switch mode; focus stays on the control (the 30 ms jump to the field is gone); 44 px hit area from batch 16 kept. UX_CHANGELOG.md, batch 28, change 4.
 - Severity: Low
 - Lens: Conventions
 - Principle: Familiarity
@@ -3965,7 +3990,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Loop and Mode Checklist rows (visible, deliberate entry, ≤3); VoiceOver "AI search, radio, 1 of 2, selected".
 - Severity review: keep Low.
 
-### ☐ UX-C-13 · AI panel gives no hint of what is sent where, and no examples beyond one placeholder
+### ☑ UX-C-13 · AI panel gives no hint of what is sent where, and no examples beyond one placeholder
+- **Status:** Done 23 Dec 2026 (batch 30). AI panel note: "AI search sends only the words you type to LanguageTool and Google Gemini, not your spots. Keyword search stays on this phone. Learn more" (opens Settings › Privacy and data, which now also says spots are never sent); first 3 AI searches or until ×, then a "What's sent?" link. Verified in the harness: the AI POST carries only {action, input}. 3 tappable examples from the user's data while the field is empty (fill + run). UX_CHANGELOG.md, batch 30, change 1.
 - Severity: Medium → **High** (skill review)
 - Lens: Content & writing
 - Principle: Responsibility
@@ -3996,7 +4022,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: IOS Permission/pre-permission pattern (value first, then data handling); copy read aloud (SJ-51); verify via DevTools which hosts receive text.
 - Severity review: raise Medium to High for the disclosure part: third-party transmission without notice (Nielsen 3; the skill treats data transparency as non-negotiable, LUX-70).
 
-### ☐ UX-C-14 · Saved-search names are forced to Title Case, against the sentence-case house style
+### ☑ UX-C-14 · Saved-search names are forced to Title Case, against the sentence-case house style
+- **Status:** Done 23 Dec 2026 (batch 28). New names use the user's words with the first letter raised ("Rooftop bar", "MoMA shop"), cut at a word with "…" at 24 chars; AI names sentence-cased on creation; messages quote the words as typed. Stored names are not rewritten: old auto-made Title Case names display in sentence case, renamed ones stay exactly as typed (`userNamed`). UX_CHANGELOG.md, batch 28, change 5.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Craft
@@ -4057,7 +4084,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: DET Error message checklist (what, how, no blame, preserve work, alternative path); MI Feedback Accessibility Checklist; throttle to Slow 3G and Offline in DevTools and capture every banner state.
 - Severity review: keep Medium; raise to High if C-30 (no timeout) is confirmed on a phone.
 
-### ☐ UX-C-16 · AI result tags: state expressed by dashed border and a "+ " prefix; counts at 12 px grey
+### ☑ UX-C-16 · AI result tags: state expressed by dashed border and a "+ " prefix; counts at 12 px grey
+- **Status:** Done 23 Dec 2026 (batch 29). On tags show a check icon + fill, off tags a plus icon + solid #7d869a border (4.85:1; was dashed grey with "+ " in the text), off tags with 0 matches are faded (45 %), icon-less, aria-disabled and not tappable; zero cities/categories use the same faded look. Tag chips 34 → 40 px, gaps 6 → 8 px, long tags wrap; counts stay text-2 (7.7:1, batch 17). The last-tag guard is an inline status note instead of a snack. UX_CHANGELOG.md, batch 29, change 1.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Craft
@@ -4145,7 +4173,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Swiss-cheese layers (constraint, feedback, undo); Undo available for the full display (MI-84); VoiceOver announces the snack text.
 - Severity review: keep Medium. Tie to UX-0-07.
 
-### ☐ UX-C-19 · "Clear all (N)" count disagrees with the header badge
+### ☑ UX-C-19 · "Clear all (N)" count disagrees with the header badge
+- **Status:** Done 23 Dec 2026 (batch 29). The Filters badge and "Clear all (N)" both come from `v6ActiveFilterCount()`. Decision: Starred counts (it changes results and Clear all clears it), replacing batch 9's badge rule. Paris + Starred: "1" vs "(2)" → "2"/"(2)"; equal in 7 tested combinations incl. the Itinerary tab. Badge white on #6d5ae6 = 4.93:1, tabular figures. UX_CHANGELOG.md, batch 29, change 2.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Craft
@@ -4267,7 +4296,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Keyboard checklist (keyboard matches input, submit label, autocapitalization, avoidance); test on a real iPhone for zoom; contrast of placeholder.
 - Severity review: raise to Medium (iOS zoom on focus is a shipped-defect class). Keep Low for the clear button alone.
 
-### ☐ UX-C-23 · Snackbar: 5 s Undo, overlaps the sheet footer and uses a dark-violet action on light grey
+### ☑ UX-C-23 · Snackbar: 5 s Undo, overlaps the sheet footer and uses a dark-violet action on light grey
+- **Status:** Done 23 Dec 2026 (batch 29). Already done earlier: 8 s Undo and stacking (batch 18), pause on hold/focus and 59×44 px Undo (batch 24), waits for dialogs (batch 25); action #534ab7 on #e6e9ef = 5.70:1. Added: the snack sits 12 px above the top-most open sheet footer and above the on-screen keyboard (was fixed at 96 px: a 60 px taller footer was covered; now 12 px clear). UX_CHANGELOG.md, batch 29, change 3.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Craft
@@ -4325,7 +4355,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: contrast scan on the sheet in all states (default, AI result, saved view, days view); grayscale and blur test; 200 % zoom pass.
 - Severity review: keep Medium.
 
-### ☐ UX-C-25 · Legacy "AI Smart Search" panel strings still in index.html at 10 px
+### ☑ UX-C-25 · Legacy "AI Smart Search" panel strings still in index.html at 10 px
+- **Status:** Done 23 Dec 2026 (batch 29). Grep showed `aiAssistFilterInput`, `kwSearchInput` and the other panel ids are still used by smart_search.js / filter_v6.js / ui_v6.js, so the panel was migrated, not deleted: the "AI Smart Search" / "Keyword Search" titles and both 10 px hints removed, the 9 remaining 9–11 px classes raised to 12 px (0 left). Keyword search through `#kwSearchInput` still saves a search. UX_CHANGELOG.md, batch 29, change 4.
 - Fix with: UX-0-04 (cross-cutting)
 - Severity: Low
 - Lens: Content & writing
@@ -4352,7 +4383,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: grep all callers of `kwSearchInput`, `aiAssistFilterInput`, `submitKeywordSearch`, `submitSmartSearch`; run the keyword + AI header flows after change; bump the service-worker cache version.
 - Severity review: lower to Low (already Low); no user impact. Do it opportunistically.
 
-### ☐ UX-C-26 · Filter Day / days view: day count text and numbering are inconsistent with the map
+### ☑ UX-C-26 · Filter Day / days view: day count text and numbering are inconsistent with the map
+- **Status:** Done 23 Dec 2026 (batch 29). One visible day number (suggested days skipped) in the sheet row, snacks, days view and chip: "Day 2" vs "Day 1" → "Day 1" everywhere. Row sub-line "9 spots · tap to change" → "9 stops · 0 shown · tap to change" when Starred / Hide done hide stops; "No stops yet", "1 stop". Days view dates are local (no UTC day-before shift), same locale as the chip. UX_CHANGELOG.md, batch 29, change 5.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Craft
@@ -4459,7 +4491,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Microinteractions Trigger Audit "activation during loading disabled or queued; slow connection"; State Transition Map (cancel and retry paths); Offline + Slow 3G + airplane-mode run.
 - Not covered by: UX-C-15 (banner copy and retry button, assumes the failure arrives), UX-E-02 (AI Assist add-spot progress, a different engine), UX-A-04 (app-wide offline indicator).
 
-### ☐ UX-C-31 · Show suggestions when the search field is focused and empty · *new in v2*
+### ☑ UX-C-31 · Show suggestions when the search field is focused and empty · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 30). Focusing the empty header field opens a panel: Saved, then Recent searches (max 5 × 44 px rows, 3 on short screens), first-use "Try" rows from the user's data (< 5 searches), "Clear recent searches" with Undo; tap turns a search on (replace + Keep both) and closes the keyboard; typing filters; ↓/↑/Escape. UX_CHANGELOG.md, batch 30, change 2.
 - Severity: Medium
 - Lens: Interaction
 - Principle: Familiarity
@@ -4477,7 +4510,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Trigger Audit (reachable one-handed, double-tap safe); keyboard avoidance (IOS-28); privacy: history clear works.
 - Not covered by: UX-C-13 (examples inside the sheet AI panel only), UX-C-22 (placeholder/clear button), UX-C-01 (failed-search recovery).
 
-### ☐ UX-C-32 · Separate "recent" from "saved" so auto-saved searches stop piling up · *new in v2*
+### ☑ UX-C-32 · Separate "recent" from "saved" so auto-saved searches stop piling up · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 30). Searches are Recent by default (last 8, newest first; a search that is on never drops) and Saved only by star or rename. 12 searches → 8 Recent + starred kept. Nothing deleted silently: dropped searches go to a per-profile bin (max 30) with inline Undo and "Bring back N"; Clear recent and unstar have Undo. Migration: storage untouched, renamed entries count as Saved. UX_CHANGELOG.md, batch 30, change 3.
 - Severity: Medium
 - Lens: Interaction
 - Principle: Simplicity
@@ -4551,7 +4585,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Microinteractions State checklist "input preserved"; VoiceOver reads the query once; test a 120-char sentence at 360 px.
 - Not covered by: UX-C-01 (failed search keeps text), UX-C-13 (disclosure), UX-C-15 (banner states); this is the success path.
 
-### ☐ UX-C-36 · Tell the user when filters from a previous session are still active at launch · *new in v2*
+### ☑ UX-C-36 · Tell the user when filters from a previous session are still active at launch · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 30). At launch, once the spots load, a snack under the header: "Filters from last time: Paris · 390 of 683 spots" + Clear (→ Filters cleared · Undo); nothing when no filter is on; same set at most 3 launches. The "12 of 40" subtitle on the Spots pill was not added (the snack carries the count). UX_CHANGELOG.md, batch 30, change 4.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Responsibility
@@ -4568,7 +4603,8 @@ Flows reference: `USER_FLOWS.md` › Part C. HIG pages used: Read (local): searc
 - Dev checklist: Cold-start test with each persisted filter; check no layout shift under the header (TD-76 CLS).
 - Not covered by: UX-C-19 (counts), UX-C-28 (done spots), UX-A-03 (launch loader).
 
-### ☐ UX-C-37 · Do not show filter chips that cannot do anything on an empty library · *new in v2*
+### ☑ UX-C-37 · Do not show filter chips that cannot do anything on an empty library · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 30). With the load finished, 0 spots and no filter on, the chip row is one line "Add your first spot with the + button"; chips stay whenever a filter is on and return as soon as a spot exists (150 ms fade). UX_CHANGELOG.md, batch 30, change 5.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Purpose
@@ -4802,7 +4838,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Accessibility Checklist row "labels on images", "reduce motion" (ios-hig); `grep "font-size=\"7\""` in index.html returns none; run VoiceOver and confirm the gauge is announced once.
 - Severity review: keep Medium (Nielsen 2; the same number is also printed as text, so access exists, but the redundant 6 px label and unannounced SVG add noise).
 
-### ☐ UX-D-07 · Make the sky-overlay controls a real V6 sheet, with switch semantics
+### ☑ UX-D-07 · Make the sky-overlay controls a real V6 sheet, with switch semantics
+- **Status:** Done 23 Dec 2026 (batch 31). The side drawer is now a `.v6-sheet` bottom sheet (`role=dialog`, `aria-modal`), closed by backdrop, 44 px close, Escape and phone Back (Escape did nothing before); switches reuse the batch 28 component (`role=switch` + `aria-checked`, ✓ knob, whole 66 px row toggles; were 40×20 with no role); no text under 12 px (was a 9 px uppercase caption, 11 px legend); focus moves in and back to the sky bar (now keyboard-reachable). No `top:108px` drawer CSS remains. UX_CHANGELOG.md, batch 31, change 1.
 - Severity: Medium
 - Lens: Conventions
 - Principle: Familiarity
@@ -4828,7 +4865,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Trigger Audit checklist rows "five states distinct", "found in 5 s"; keyboard Tab/Space/Esc pass; confirm no `top:108px` drawer remains in CSS after conversion.
 - Severity review: keep Medium.
 
-### ☐ UX-D-08 · Put the radius control and a real "overlay on/off" in one place
+### ☑ UX-D-08 · Put the radius control and a real "overlay on/off" in one place
+- **Status:** Done 23 Dec 2026 (batch 31). Search radius row in the overlay sheet (2 taps from the map), synced with Tonight's sky; label and "Checks 37 areas within 300 km · uses more mobile data" update on `input`, one grid fetch on `change` (6 drag steps = 0 calls, release = 1 grid of 37); pan/zoom no longer refetches unless the centre or radius changes; radius persists (`s2g_sky_radius`); disabled offline with a reason. "Colour layer" (turned the overlay off) → "Colours" (hides colour only, persists); Colours and Score labels can't both be off. UX_CHANGELOG.md, batch 31, change 2.
 - Severity: Medium
 - Lens: Interaction
 - Principle: Simplicity
@@ -4856,7 +4894,7 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Severity review: keep Medium.
 
 ### ☑ UX-D-09 · Make the overlay legend match what is drawn
-- **Status:** Done 21 Dec 2026 (batch 19). One `SG_BANDS` table (80/60/40/20, Excellent…Very poor) for sheet, legend bar and controls legend; swatches and the bar gradient are drawn from the canvas colour function at band midpoints (5/5 match, contrast 3.11–6.84:1 on #121826; before: hand-picked hues and 90/70/50/30 bands). Score labels stay on by default but the choice persists (`s2g_sky_labels`, `role=switch`). Daylight dimming noted under the legend. The single-hue ramp is left for a product decision. UX_CHANGELOG.md, batch 19, change 1.
+- **Status:** Done 21 Dec 2026 (batch 19). Decision 22 Dec 2026 (batch 23): colour-blind-safe single-hue ramp, dim → bright (Hidden #5f6589 … Excellent #e6e9ff, every swatch ≥ 3:1 on #161c28, text tints ≥ 4.5:1), new band "Hidden" (0–10), applied through `_sgScoreToRgb` to legend, overlay, gauge, planner and saved-place cards. UX_CHANGELOG.md, batch 23, changes 2 and 8. One `SG_BANDS` table (80/60/40/20, Excellent…Very poor) for sheet, legend bar and controls legend; swatches and the bar gradient are drawn from the canvas colour function at band midpoints (5/5 match, contrast 3.11–6.84:1 on #121826; before: hand-picked hues and 90/70/50/30 bands). Score labels stay on by default but the choice persists (`s2g_sky_labels`, `role=switch`). Daylight dimming noted under the legend. The single-hue ramp is left for a product decision. UX_CHANGELOG.md, batch 19, change 1.
 - Severity: Medium
 - Lens: Visual & craft
 - Principle: Craft
@@ -4909,7 +4947,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Trigger Audit row "activation during loading is disabled or queued"; test with labels on at zoom 5, 9, 15; confirm `pointer-events` computed value is `none` on `#sg-heat-canvas`.
 - Severity review: keep High; raise to Critical only if the device check confirms the map cannot be panned (Apple skill: unusable on some devices = Critical).
 
-### ☐ UX-D-11 · Show overlay load failures and partial data honestly
+### ☑ UX-D-11 · Show overlay load failures and partial data honestly
+- **Status:** Done 23 Dec 2026 (batch 31). Failed grid points are left out instead of scored with default weather (stub with 9 of 27 failing: 27 fake blobs → 18 real); counted status "Loading sky data · 5 of 27" until done (was a fixed 4 s timer); partial "Sky data for 18 of 27 areas · Retry missing" (retries only the 9 missing); total failure / 429 / offline are `role=alert` lines with Retry in the sky bar and no blobs; success shows "updated HH:MM" in the sheet only. Snackbar only when the bar is off screen (it covered the bar's Retry). Tested with a stubbed fetch, not the real API. UX_CHANGELOG.md, batch 31, change 3.
 - Severity: Medium
 - Lens: Interaction
 - Principle: Responsibility
@@ -5103,7 +5142,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Keyboard input checklist (ios-hig `keyboard-input.md`): keyboard type, submit label, autocapitalize off, accessory; confirm `font-size:16px` computed on both inputs.
 - Severity review: keep Low.
 
-### ☐ UX-D-18 · Make the stargazing date picker consistent with its trigger
+### ☑ UX-D-18 · Make the stargazing date picker consistent with its trigger
+- **Status:** Done 23 Dec 2026 (batch 31). Trigger, calendar footer and conditions header share one format ("Night of Mon 28 Dec"; trigger caption "Up to 16 nights ahead"); calendar uses the place's today and stops at the last forecast day; past nights dim, nights beyond the forecast dashed, nights 8–16 dotted, with a key line and spoken states; focus lands on the new "Change night" button (was the panel). UX_CHANGELOG.md, batch 31, change 4.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Familiarity
@@ -5131,7 +5171,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: State Design checklist (all states: today, selected, past, no forecast, less reliable); VoiceOver reads "Friday 14 December, selected, less reliable forecast".
 - Severity review: keep Low.
 
-### ☐ UX-D-19 · Sentence-case and consistent naming across the planner
+### ☑ UX-D-19 · Sentence-case and consistent naming across the planner
+- **Status:** Done 23 Dec 2026 (batch 31). One name "Stargazing planner" (Tonight's sky row + header; was "Plan a stargazing trip" / "Location Planner"); 9 Title Case strings fixed ("Saved places", "Full moon tonight", "Next new moon", "Sky events, next 7 nights", "What to wear", moon phase names, "(peak)"); jargon/format fixes ("faint galaxies", "peak 14 Dec", "Thu 7 Jan"); harness scan leaves only proper nouns. UX_CHANGELOG.md, batch 31, change 5.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Familiarity
@@ -5187,7 +5228,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: unit tests for the five formats + 5 invalid; Form validation heuristics (UXH-88: errors inline, not modal); double-tap Go sends one request.
 - Severity review: keep Medium.
 
-### ☐ UX-D-21 · Add Undo to deleting a saved stargazing place
+### ☑ UX-D-21 · Add Undo to deleting a saved stargazing place
+- **Status:** Done 23 Dec 2026 (batch 32). Removing a saved place (trash or the result's "Saved" toggle) shows "Removed Matera · Undo" (8 s); Undo restores the same object with its cached forecast at the same index, no refetch (5 of 5, one at 4.9 s); two rapid deletes both undo in order; the shown-result check compares lat and lon; restoring past 10 places shows an error instead of dropping one. UX_CHANGELOG.md, batch 32, change 1.
 - Severity: Medium → **Low** (skill review)
 - Lens: Interaction
 - Principle: Agency
@@ -5272,7 +5314,8 @@ Flows reference: `USER_FLOWS.md` › Part D. HIG pages used: Read and cited from
 - Dev checklist: Feedback audit "content" group; run the numbers through `_sgBestWindow` with the 5 fixtures; compare footnote text to `_sgHourScore` weights.
 - Severity review: keep Medium for the sheet labels; split the itinerary wrong-day weather (D-I1) out as High because it shows a different day's weather as the trip day's (cross-area with F).
 
-### ☐ UX-D-24 · Weather sheet loading and layout polish (keep the structure)
+### ☑ UX-D-24 · Weather sheet loading and layout polish (keep the structure)
+- **Status:** Done 23 Dec 2026 (batch 32). Stamp "Updated 2 days ago" (was "2880 mins ago") at 12.5 px text-2; hour labels 12 px text-2 (7.4:1, were 11.5 px text-3); "Feels like" and UV advice text-2; the do-nothing 40×4 grabber removed, `overscroll-behavior: contain`; strip has an edge fade, is focusable and labelled, chips have spoken labels and tabular figures. UX_CHANGELOG.md, batch 32, change 2.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Craft
@@ -5366,7 +5409,8 @@ Companion to `out_D.md` (Item enrichments, not repeated here). New items continu
 - Dev checklist: cultural-ux Quick Reference (units, dates, numbers); test locales `en-US`, `en-GB`, `de-DE`, `ja-JP`, `ar`; grep for `'en-US'`, `AM'` and `°C` literals.
 - Not covered by: UX-D-12 (zone and 24 h UTC on the overlay), UX-D-36 (currency formatting), UX-B-37 (distances), UX-D-16 (comma decimals in the converter input).
 
-### ☐ UX-D-28 · Hourly strip: hidden 0 % rain at 8 px, and no "rain soon" summary · *new in v2*
+### ☑ UX-D-28 · Hourly strip: hidden 0 % rain at 8 px, and no "rain soon" summary · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 32). Every chip prints its chance ("0%" 12 px text-3, "—" when missing; 0 transparent nodes, was 20 of 24); ≥ 40 % gets a drop icon and tint; a 14 px sentence above the strip matched 6 fixtures ("Rain soon: likely from 2 PM (70%)", "Rain likely all day", "Showers likely around 3 PM", rain tomorrow only, "Rain forecast unavailable", "Dry for the next 24 h"). 5-user umbrella test not run. UX_CHANGELOG.md, batch 32, change 3.
 - Severity: Low
 - Lens: Visual & craft
 - Principle: Purpose
@@ -5404,7 +5448,7 @@ Companion to `out_D.md` (Item enrichments, not repeated here). New items continu
 - Not covered by: UX-0-11 (increase contrast and light appearance), UX-D-07 (overlay controls sheet), UX-D-09 (legend).
 
 ### ☑ UX-D-30 · Lead Tonight's sky with a verdict sentence and one reason, then the numbers · *new in v2*
-- **Status:** Done 21 Dec 2026 (batch 20). A 16 px verdict sentence leads the card (`_sgSkyVerdict`: band + window + weakest factor; overcast/rain override; "No dark hours tonight"); chips behind "Details"; Conditions describe the first hour of the best window; refresh changes only the text (150 ms fade, polite announcement). Checked with 9 fixtures. The "Try Thursday (82)" hint needs planner data and was not added. UX_CHANGELOG.md, batch 20, change 3.
+- **Status:** Done 21 Dec 2026 (batch 20). Decision 22 Dec 2026 (batch 23): cloud is a ceiling (≥ 95% → ≤ 10 "Hidden", ≥ 80% → ≤ 20, ≥ 60% → ≤ 40) in every score, and the sentence takes its word from the gauge's band, so they can't disagree (100% cloud: 70 "Good" + "Stars hidden" → 10 "Hidden" + "Stars hidden tonight"). UX_CHANGELOG.md, batch 23, change 2. A 16 px verdict sentence leads the card (`_sgSkyVerdict`: band + window + weakest factor; overcast/rain override; "No dark hours tonight"); chips behind "Details"; Conditions describe the first hour of the best window; refresh changes only the text (150 ms fade, polite announcement). Checked with 9 fixtures. The "Try Thursday (82)" hint needs planner data and was not added. UX_CHANGELOG.md, batch 20, change 3.
 - Severity: Medium
 - Lens: Content & writing
 - Principle: Purpose
@@ -5482,7 +5526,8 @@ Companion to `out_D.md` (Item enrichments, not repeated here). New items continu
 - Dev checklist: Share flow under 10 s (IOS-87); test cancel; make sure the text contains no precise location.
 - Not covered by: UX-D-30 (the verdict sentence itself); no existing item covers sharing from Part D.
 
-### ☐ UX-D-34 · One "as of" pattern for every cached or polled number · *new in v2*
+### ☑ UX-D-34 · One "as of" pattern for every cached or polled number · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 32). One helper `s2gAsOf` / `s2gAgo` (just now → min → h to 48 h → days → date) used by the weather sheet header (with Retry on failure), Tonight's sky (reopen now refreshes), weather pill tooltip and name, currency rate line, sky overlay sheet and saved-place cards; state changes announced once, the 60 s tick is silent. App sync line (Part A) not changed. UX_CHANGELOG.md, batch 32, change 4.
 - Severity: Medium
 - Lens: Content & writing
 - Principle: Responsibility
@@ -5540,7 +5585,8 @@ Companion to `out_D.md` (Item enrichments, not repeated here). New items continu
 - Dev checklist: error message checklist (DET-62); test KWD, JPY, INR (lakh grouping appears via `en-IN`), TND; compare against `Intl` output for 10 pairs.
 - Not covered by: UX-D-16 (blank result, stale rate, announcements), UX-D-15 (header pair), UX-D-17 (picker panel); UX-D-27 covers weather units and times only.
 
-### ☐ UX-D-37 · Show moonrise and moonset as estimates, or leave them out · *new in v2*
+### ☑ UX-D-37 · Show moonrise and moonset as estimates, or leave them out · *new in v2*
+- **Status:** Done 23 Dec 2026 (batch 32). Moonrise and moonset are now calculated (Meeus lunar series, no network) on the place's clock, within 1.6–2.7 min of PyEphem for 6 dates and cities; "Up all night" / "Not up tonight" in words; the "+12 h" rule is gone. Not fed into the sky score (left for a separate decision). UX_CHANGELOG.md, batch 32, change 5.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Responsibility
@@ -5625,7 +5671,8 @@ Estimates from the code and docs, not from device testing. Each skill's own scor
 ## Part E — Saved Spots, add spot, AI Assist
 Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local cache with grep) undo-and-redo.md, entering-data.md, generative-ai.md, alerts.md, loading.md, progress-indicators.md, writing.md, feedback.md, sheets.md, menus.md, toggles.md, modality.md, buttons.md, color.md, accessibility.md (grep only; size/contrast numbers via the skill distillation), typography.md and lists-and-tables.md (skill distillation / skimmed)..
 
-### ☐ UX-E-01 · Make status writes honest: show saving/failed state and stop offering Undo as proof of success
+### ☑ UX-E-01 · Make status writes honest: show saving/failed state and stop offering Undo as proof of success
+- **Status:** Done 23 Dec 2026 (batch 33). Star/visited POST is now `cors` and its `{result}` is read; changes go to `compass_cache` + a last-wins queue `s2g_spot_writes` in the same tick; rows show "Syncing" / "Will sync when online" / "Not saved", header line counts waiting/failed changes with Retry, a failed write gets a sticky toast with Retry; queue flushes on `online`, return to the app, launch and before a sync; offline snack adds "Saved on this phone · will sync when online"; Undo kept. Offline reload keeps the star (tested). Live cors write to the deployed script not verified. UX_CHANGELOG.md, batch 33, change 1.
 - Severity: High
 - Lens: Interaction
 - Principle: Responsibility
@@ -6164,7 +6211,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: Quick Diagnostic MI row 8 (learnable without help); force `[]`, error, 11 s hang and cached-offline; check all three reachable.
 - Severity review: raise to High. Nielsen 3: a first-run dead end hits every new user.
 
-### ☐ UX-E-18 · Pull-to-refresh is touch-only and gives no progress or result
+### ☑ UX-E-18 · Pull-to-refresh is touch-only and gives no progress or result
+- **Status:** Done 23 Dec 2026 (batch 33). Batch 14 already ran the pull through "Sync now" with a result toast; now a 44 px Refresh button in the Saved spots header, "Pull to refresh" → "Release to refresh" at 70 px, indicator held at 40 px with a spinner until the sync answers (min 500 ms) then "Updated just now" / "Couldn't refresh" / "You're offline"; 13 px #a3abbb (was 11 px #475569); status line "Updated 14:05". UX_CHANGELOG.md, batch 33, change 2.
 - Severity: Low
 - Lens: Interaction
 - Principle: Flexibility
@@ -6194,7 +6242,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: MI-82 spec list; test fast flick, slow pull, release at 30 px; check indicator contrast 4.5:1.
 - Severity review: keep Low.
 
-### ☐ UX-E-19 · Day mode silently renumbers and hides stops
+### ☑ UX-E-19 · Day mode silently renumbers and hides stops
+- **Status:** Done 23 Dec 2026 (batch 33). Day mode shows every plan stop with the plan's numbers regardless of Hide done / Starred only (Test_1 Day 2: 0 → 8 rows, 1–8), notes how many filters would hide and why, counts missing stops, names the day when empty, tinted band, 44 px "Show all spots", "Plan order" label instead of the dimmed sort. UX_CHANGELOG.md, batch 33, change 3.
 - Severity: Low → **Medium** (skill review)
 - Lens: Content & writing
 - Principle: Simplicity
@@ -6224,7 +6273,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: MI Quick Diagnostic row 6 (mode visible, escape); compare numbering against the Itinerary tab for the same day.
 - Severity review: raise to Medium. A wrong stop number in a trip plan is a data-integrity error in the user's eyes, not a label nit.
 
-### ☐ UX-E-20 · Sort and group naming: "Smart order" is opaque and group labels are mixed
+### ☑ UX-E-20 · Sort and group naming: "Smart order" is opaque and group labels are mixed
+- **Status:** Done 23 Dec 2026 (batch 33). "Smart order" → "Automatic" with "· by area" / "· nearest first" in the meta line; "A–Z" → "Name"; group labels "Elsewhere", "Around the centre", "X · 50 km away", "Further away"; counts as a quiet badge and in the section name. UX_CHANGELOG.md, batch 33, change 4.
 - Severity: Low
 - Lens: Content & writing
 - Principle: Familiarity
@@ -6309,7 +6359,8 @@ Flows reference: `USER_FLOWS.md` › Part E. HIG pages used: (read from local ca
 - Dev checklist: web-typography Quick Diagnostic rows (body ≥ 16 px, hierarchy, 200 % zoom); compute contrast of each text node; Submit visible with keyboard open.
 - Severity review: keep Medium.
 
-### ☐ UX-E-23 · Submit is only visually disabled; the empty-state error is a warning glyph banner
+### ☑ UX-E-23 · Submit is only visually disabled; the empty-state error is a warning glyph banner
+- **Status:** Done 23 Dec 2026 (batch 33). Submit gets `aria-disabled` in sync with the text (no more pointer-events:none); an empty Submit shows the inline hint "Paste a link or describe a place first." (13 px, info icon, role=status) and focuses the text box instead of the red "⚠ Please paste…" banner; 0 requests sent. UX_CHANGELOG.md, batch 33, change 5.
 - Severity: Low
 - Lens: Accessibility
 - Principle: Craft

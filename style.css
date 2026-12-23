@@ -1635,6 +1635,27 @@ body {
    ui_v6.js mirrors their state into the new controls.
    ═══════════════════════════════════════════════════════════════════════════ */
 :root {
+    /* UX-A-34 (batch 25, 23 Dec 2026): ONE overlay stack. Every layer above the map takes its z-index from these
+       tokens, lowest first. Rules: opening a sheet closes the hub; one dialog at a time (queue in ui_v6.js); a plain
+       toast or snackbar raised while a dialog is open waits until it closes; warn/error toasts sit above dialogs.
+       Leaflet panes (200–1000) live inside the map's own stacking context and are not part of this scale.
+       Before: unrelated raw numbers from 490 to 100001 (toast 2000 sat under dialogs at 100000). */
+    --z-nav:            490;    /* bottom tab bar (Tailwind class z-[490]) */
+    --z-sheet:          900;    /* .v6-sheet-overlay; sheet = +1 */
+    --z-hub:            990;    /* account hub backdrop; hub = +1 */
+    --z-drawer:         999;    /* Profile, Tasks, Settings drawers (z-[999]) */
+    --z-sheet-raised:   1000;   /* a sheet opened from a drawer (Privacy, sky calendar, 10-place limit); +1 for its panel */
+    --z-sheet-raised-2: 1050;   /* time picker over a raised sheet */
+    --z-toast:          2000;
+    --z-snack:          2100;
+    --z-modal:          3000;   /* full-screen modals: add spot, AI assist, landing, trip wizard, date picker */
+    --z-shared:         3500;   /* shared-trip read-only view */
+    --z-popover:        3600;   /* recalc bubble and spot context menu (backdrop = token, panel = +1/+2/+3) */
+    --z-blocking:       3800;   /* blocking loaders and the note overlay */
+    --z-launch:         3900;   /* launch loader */
+    --z-dialog:         4000;   /* confirm / result / GPS / thematic dialogs and v6Dialog; result = +1 */
+    --z-alert-toast:    4002;   /* warn / error toasts (may explain the dialog) */
+
     --v6-accent:        #8b7cf6;
     --v6-accent-soft:   rgba(139, 124, 246, 0.16);
     --v6-accent-line:   rgba(139, 124, 246, 0.55);
@@ -1815,9 +1836,9 @@ body:not(.v6-tab-map) #v6SpotsPill { display: none !important; }
 body.v6-fab-open .v6-spots-pill { opacity: 0; pointer-events: none; }
 
 /* ── Account hub popover ───────────────────────────────────────────────────── */
-.v6-hub-backdrop { position: fixed; inset: 0; z-index: 990; }
+.v6-hub-backdrop { position: fixed; inset: 0; z-index: var(--z-hub); }
 .v6-hub {
-    position: fixed; top: 62px; right: 12px; z-index: 991;
+    position: fixed; top: 62px; right: 12px; z-index: calc(var(--z-hub) + 1);
     width: min(300px, calc(100vw - 24px));
     background: var(--v6-surface-solid); border: 1px solid var(--v6-line);
     border-radius: 16px; padding: 6px;
@@ -1857,10 +1878,10 @@ body.v6-fab-open .v6-spots-pill { opacity: 0; pointer-events: none; }
 @keyframes v6Spin { to { transform: rotate(360deg); } }
 
 /* ── Spots sheet ───────────────────────────────────────────────────────────── */
-.v6-sheet-overlay { position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, 0.45); }
+.v6-sheet-overlay { position: fixed; inset: 0; z-index: var(--z-sheet); background: rgba(0, 0, 0, 0.45); }
 .v6-sheet-overlay.hidden { display: none; }
 .v6-sheet {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 901;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: calc(var(--z-sheet) + 1);
     max-width: 28rem; margin: 0 auto; max-height: 72vh;
     display: flex; flex-direction: column;
     background: var(--v6-sheet); border: 1px solid var(--v6-line); border-bottom: 0;
@@ -1962,7 +1983,7 @@ body.v6-syncing .v6-avatar::after {
 }
 @keyframes v6Pulse { 50% { opacity: 0.35; } }
 .v6-toast {
-    position: fixed; left: 50%; top: 116px; z-index: 2000;
+    position: fixed; left: 50%; top: 116px; z-index: var(--z-toast);
     transform: translate(-50%, -8px); opacity: 0; pointer-events: none;
     max-width: calc(100vw - 32px);
     background: var(--v6-surface-solid); border: 1px solid var(--v6-line);
@@ -1985,7 +2006,7 @@ body.v6-syncing .v6-avatar::after {
 .v6-toast-msg { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .v6-toast.is-interactive { padding-top: 0; padding-bottom: 0; padding-right: 0; min-height: 44px; }
 .v6-toast.is-interactive.is-on { pointer-events: auto; }
-.v6-toast[data-tone="warn"], .v6-toast[data-tone="error"] { z-index: 100001; }
+.v6-toast[data-tone="warn"], .v6-toast[data-tone="error"] { z-index: var(--z-alert-toast); }
 .v6-toast-act { flex: none; min-height: 44px; padding: 0 10px; font: inherit; font-weight: 600; color: #c4b8ff; background: none; border: 0; }
 .v6-toast-x { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--v6-text-2); background: none; border: 0; }
 .v6-toast-act:focus-visible, .v6-toast-x:focus-visible { outline: 2px solid #7d869a; outline-offset: -4px; border-radius: 10px; }
@@ -2124,20 +2145,31 @@ button.v6-row:active, .v6-prof-row:active { background: rgba(255, 255, 255, 0.04
 .v6-task-row.is-done { opacity: 1; } /* UX-0-01: was opacity .5 (meta ~2.6:1); done state = line-through + muted name below */
 .v6-task-row.is-done .v6-task-name { color: var(--v6-text-2); }
 .v6-task-row.is-done .v6-task-name { text-decoration: line-through; }
+/* UX-A-18 (batch 25, 23 Dec 2026): 44×44 check and bell hit areas, the row is a plain container with three
+   sibling buttons, meta text --v6-text-2. Before: 26×26 check and 36×36 bell inside a role=button row. */
+.v6-task-row { gap: 4px !important; padding: 4px 0 !important; cursor: default !important; }
 .v6-task-check {
-    width: 26px; height: 26px; border-radius: 50%; flex: none;
-    border: 2px solid #4a5468; color: transparent; font-size: 11px;
+    width: 44px; height: 44px; flex: none; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center; background: none;
+}
+.v6-task-circle {
+    width: 26px; height: 26px; border-radius: 50%;
+    border: 2px solid #7d869a; color: transparent; font-size: 11px;
     display: flex; align-items: center; justify-content: center;
 }
-.v6-task-check.is-on { background: #1d9e75; border-color: #1d9e75; color: #fff; }
-.v6-task-main { flex: 1; min-width: 0; }
-.v6-task-name { font-size: 14.5px; font-weight: 500; color: var(--v6-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v6-task-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12.5px; color: var(--v6-text-3); min-width: 0; }
+.v6-task-check.is-on .v6-task-circle { background: #1d9e75; border-color: #1d9e75; color: #fff; }
+.v6-task-check:focus-visible, .v6-task-main:focus-visible, .v6-task-mute:focus-visible { outline: 2px solid #7d869a; outline-offset: -2px; }
+.v6-task-main { flex: 1; min-width: 0; text-align: left; min-height: 44px; padding: 6px 4px; border-radius: 10px; background: none; color: inherit; cursor: pointer; }
+.v6-task-main:active { background: rgba(255, 255, 255, 0.03); }
+.v6-task-row:active { background: none; } /* UX-A-18 (batch 25): the row is no longer a button; only .v6-task-main shows a press state */
+/* UX-A-18 (batch 25): long names clamp to 2 lines instead of 1, so the name is never cut short. */
+.v6-task-name { font-size: 14.5px; font-weight: 500; color: var(--v6-text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.v6-task-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12.5px; color: var(--v6-text-2); min-width: 0; } /* UX-A-18 (batch 25): was --v6-text-3 */
 .v6-task-meta span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v6-task-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .v6-task-dot.is-urgent { background: #ef9f27; }
 .v6-task-dot.is-normal { background: #5f6a80; }
-.v6-task-mute { width: 36px; height: 36px; border-radius: 10px; color: var(--v6-text-3); font-size: 13px; flex: none; display: flex; align-items: center; justify-content: center; }
+.v6-task-mute { width: 44px; height: 44px; border-radius: 12px; /* UX-A-18 (batch 25): was 36×36 */ color: var(--v6-text-3); font-size: 13px; flex: none; display: flex; align-items: center; justify-content: center; }
 .v6-task-mute:active { background: rgba(255, 255, 255, 0.05); }
 
 /* ── Dialogs: plain titles, Cancel + one action, red only when destructive ── */
@@ -2184,10 +2216,17 @@ button.v6-row:active, .v6-prof-row:active { background: rgba(255, 255, 255, 0.04
 .v6-wx-temp { font-size: 34px; font-weight: 500; color: var(--v6-text); line-height: 1.1; }
 .v6-wx-cond { font-size: 15px; color: var(--v6-text-2); display: inline-flex !important; align-items: center; gap: 6px; }
 .v6-wx-cond * { font-size: 15px !important; font-style: normal !important; color: inherit !important; }
-.v6-wx-meta { font-size: 12.5px; color: var(--v6-text-3); }
+.v6-wx-meta { font-size: 12.5px; color: var(--v6-text-2); }   /* UX-D-24 (batch 32): "Feels like" carries information; was text-3 (4.0:1) */
 .v6-wx-meta #wdFeelsLine:not(.hidden) { display: inline; }
-#wdSyncStatus { display: inline !important; font-size: 12.5px !important; color: var(--v6-text-3) !important; font-weight: 400 !important; margin: 0 !important; }
-#wdSyncStatus i { font-size: 10px !important; margin-right: 4px; color: var(--v6-text-3) !important; }
+/* UX-D-34 (batch 32, 23 Dec 2026): shared as-of line (.v6-asof): 12.5 px text-2 (was text-3 / 9 px emerald);
+   stale state amber with a Retry text button whose hit area is 44 px tall. */
+#wdSyncStatus { display: inline !important; font-size: 12.5px !important; color: var(--v6-text-2) !important; font-weight: 400 !important; margin: 0 !important; }
+#wdSyncStatus i { font-size: 10px !important; margin-right: 4px; color: var(--v6-text-2) !important; }
+.v6-asof { font-size: 12.5px; color: var(--v6-text-2); font-variant-numeric: tabular-nums; }
+#wdSyncStatus.is-stale, #wdSyncStatus.is-stale i { color: #fcd34d !important; }
+.v6-asof-retry { position: relative; background: none; border: 0; padding: 0 2px; margin-left: 6px; font: inherit; font-weight: 600; color: var(--v6-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.v6-asof-retry::after { content: ""; position: absolute; left: -10px; right: -10px; top: 50%; height: 44px; transform: translateY(-50%); }
+.v6-asof-retry:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; border-radius: 4px; }
 .v6-sh-title { font-size: 18px; font-weight: 500; color: var(--v6-text); margin-top: 2px; }
 .v6-wx-tabs { padding: 0 16px 12px; border-bottom: 1px solid var(--v6-line); }
 .v6-seg-btn.wd-tab-active-wx, .v6-seg-btn.wd-tab-active-sg { background: #262c44 !important; color: #e6e4ff !important; box-shadow: inset 0 0 0 1px var(--v6-accent-line) !important; }
@@ -2210,9 +2249,25 @@ button.v6-row:active, .v6-prof-row:active { background: rgba(255, 255, 255, 0.04
     border-radius: 12px !important; box-shadow: none !important;
 }
 .v6-hours span { text-transform: none !important; letter-spacing: 0 !important; font-weight: 500 !important; }
-.v6-hours span:first-child { font-size: 11.5px !important; color: var(--v6-text-3) !important; }
+/* UX-D-24 (batch 32, 23 Dec 2026): hour labels carry information → 12 px text-2 (7.7:1). Was 11.5 px text-3 (4.0:1). */
+.v6-hours span:first-child { font-size: 12px !important; color: var(--v6-text-2) !important; }
 .v6-hours span:nth-of-type(2) { font-size: 14px !important; color: var(--v6-text) !important; }
 .v6-hours span:nth-of-type(3) { font-size: 11px !important; }
+/* UX-D-28 / UX-D-24 (batch 32, 23 Dec 2026): weather sheet hourly chips. Every chip prints its rain chance
+   (12 px text-3 when dry, never transparent); ≥ 40 % gets a drop icon + blue tint; tabular figures; edge fade
+   shows the strip scrolls; focus ring on the focusable strip. */
+.v6-hr { display: flex; flex-direction: column; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.v6-hours .v6-hr span.v6-hr-rain { font-size: 12px !important; color: var(--v6-text-3) !important; display: inline-flex; align-items: center; gap: 3px; }
+.v6-hr.is-wet { background: rgba(96,165,250,0.12) !important; border-color: rgba(96,165,250,0.45) !important; }
+.v6-hours .v6-hr.is-wet span.v6-hr-rain { color: #93c5fd !important; font-weight: 600 !important; }
+.v6-hr.is-wet .v6-hr-rain i { font-size: 10px; }
+#wdForecastStrip { -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); mask-image: linear-gradient(90deg, #000 86%, transparent); padding-right: 28px; scroll-padding-right: 28px; }
+#wdForecastStrip:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; border-radius: 12px; }
+.v6-wx-rainsum { font-size: 14px; color: var(--v6-text); margin: 0 0 10px; line-height: 1.35; }
+.v6-wx-rainsum:empty { display: none; }
+#weatherDrawerSheet { overscroll-behavior: contain; }
+.v6-wx-head-top { padding-top: 14px; }
+#wdUvAdvice { color: var(--v6-text-2); }   /* UX-D-24 (batch 32): UV advice is information, not decoration */
 
 /* Tonight's sky score */
 .v6-sky-score { display: flex; align-items: center; gap: 14px; padding: 14px; margin-top: 14px; }
@@ -2295,9 +2350,11 @@ button.v6-row:active, .v6-prof-row:active { background: rgba(255, 255, 255, 0.04
 }
 #sgHeatLegendPill > div > i.fa-sliders, #sgHeatLegendPill > div > .w-px { display: none !important; }
 #sgHeatLegendPill > div > span { font-size: 11.5px !important; text-transform: none !important; letter-spacing: 0 !important; font-weight: 500 !important; }
-#sgHeatLegendPill > div > span:nth-of-type(1) { order: 3; color: #b9b2fa !important; }  /* Best */
-#sgHeatLegendPill > div > span:nth-of-type(2) { order: 1; color: #f09595 !important; }  /* Poor */
-#sgHeatLegendPill > div > .w-3 { order: 2; flex: 1; height: 6px !important; width: auto !important; min-width: 60px; background: linear-gradient(90deg, #dc2626, #f97316, #fbbf24, #34d399, #a78bfa) !important; }
+/* UX-D-09 follow-up (batch 23, 22 Dec 2026): end labels in the same single-hue family as the ramp (were violet / red),
+   bar fallback = the ramp (aap.js redraws it from _sgScoreToRgb). Both labels ≥ 4.5:1 on the pill. */
+#sgHeatLegendPill > div > span:nth-of-type(1) { order: 3; color: #e6e9ff !important; }  /* Excellent (bright end) */
+#sgHeatLegendPill > div > span:nth-of-type(2) { order: 1; color: #a3abbb !important; }  /* Hidden (dim end) */
+#sgHeatLegendPill > div > .w-3 { order: 2; flex: 1; height: 8px !important; width: auto !important; min-width: 60px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(255,255,255,0.18); background: linear-gradient(90deg, #5f6589, #7277bf, #8a8fdd, #a6aaee, #c5c8f9, #e6e9ff) !important; }
 #sgHeatLegendPill .v6-skybar-head { order: 0; width: 100%; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--v6-text); }
 .v6-skybar-head > span:first-child i { color: #b9b2fa; font-size: 11px; }
 .v6-skybar-note { flex: 1; font-size: 11.5px; color: var(--v6-warn); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
@@ -2310,26 +2367,39 @@ button.v6-row:active, .v6-prof-row:active { background: rgba(255, 255, 255, 0.04
 body.v6-sky-on #v6SpotsPill { display: none !important; }
 body.v6-sky-day #sg-heat-canvas { opacity: 0.28 !important; }
 
-/* Sky overlay settings → bottom sheet */
-#sgHeatControlsBackdrop { top: 0 !important; background: rgba(0, 0, 0, 0.45) !important; backdrop-filter: none !important; z-index: 900 !important; }
-#sgHeatControlsDrawer {
-    top: auto !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; max-width: 28rem; margin: 0 auto;
-    max-height: 75vh; overflow-y: auto; transform: none !important; z-index: 901 !important;
-    background: var(--v6-sheet) !important; border: 1px solid var(--v6-line) !important; border-bottom: 0 !important;
-    border-radius: 20px 20px 0 0 !important; box-shadow: 0 -12px 40px rgba(0,0,0,0.45) !important;
-    animation: v6SheetUp 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-#sgHeatControlsDrawer.hidden { display: none !important; }
-#sgHeatControlsDrawer * { text-transform: none !important; letter-spacing: 0 !important; }
-#sgHeatControlsDrawer span, #sgHeatControlsDrawer p { font-size: 13px !important; }
-#sgHeatControlsDrawer p { color: var(--v6-text-3) !important; font-weight: 500 !important; }
-#sgHeatControlsDrawer .font-black { font-weight: 500 !important; }
-#sgHeatControlsDrawer > div:first-child .text-\[13px\] { font-size: 17px !important; }
-#sgHeatControlsDrawer .w-3.h-3 { box-shadow: none !important; }
-#sgHeatControlsDrawer button.rounded-xl.bg-slate-800 { background: #1b2130 !important; border: 0 !important; border-radius: 50% !important; }
-#sgLayerVisBtn, #sgLabelsBtn { background: #2a3243 !important; }
-#sgLayerVisBtn.bg-violet-600, #sgLabelsBtn.bg-emerald-600 { background: var(--v6-accent-fill) !important; }
-#sgHeatControlsDrawer button[onclick="sgTurnOffHeatmap()"] { background: transparent !important; border: 1px solid var(--v6-line) !important; color: #f09595 !important; height: 44px; font-size: 14px !important; font-weight: 500 !important; }
+/* Sky overlay settings → bottom sheet
+   UX-D-07 / UX-D-08 (batch 31, 23 Dec 2026): a plain .v6-sheet now (z-index tokens from .v6-sheet; batch 25).
+   Before: a legacy side drawer restyled here with !important overrides, 40×20 toggles. Closed = parked below the
+   screen and hidden from focus/AT (visibility), so Tab cannot reach it. */
+.sg-ctl-sheet { max-height: 88dvh; }
+.sg-ctl-sheet:not(.is-open) { visibility: hidden; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0.28s; }
+.sg-ctl-body { overflow-y: auto; padding: 4px 16px 16px; overscroll-behavior: contain; }
+.sg-ctl-body > .v6-gl:first-of-type { margin-top: 12px; }
+.sg-ctl-legend { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.sg-ctl-legend span { font-size: 13px !important; color: var(--v6-text) !important; }
+.sg-ctl-legend span span { color: var(--v6-text-3) !important; }
+.sg-ctl-sheet .sg-legend-note { font-size: 12.5px; padding: 0 4px; }
+.sg-ctl-sheet .v6-row-sub { font-size: 12.5px; color: var(--v6-text-3); }
+.sg-ctl-note { margin: 8px 4px 0; font-size: 12.5px; color: var(--v6-text-2); }
+.sg-ctl-note[hidden] { display: none; }
+.sg-ctl-sheet .v6-row-stack .v6-range { margin: 10px 0 6px; min-height: 44px; }
+.sg-ctl-sheet .v6-range:disabled { opacity: 0.45; }
+.sg-ctl-off { width: 100%; min-height: 48px; margin-top: 20px; border-radius: 14px; border: 1px solid var(--v6-line); background: transparent;
+    color: #f09595; font-size: 14.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.sg-ctl-off:focus-visible, .sg-ovl-retry:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+.sg-ctl-sheet .v6-sheet-close { width: 44px; height: 44px; margin-right: -6px; }
+@media (prefers-reduced-motion: reduce) { .sg-ctl-sheet, .sg-ctl-sheet:not(.is-open) { transition: none !important; } }
+/* UX-D-11 (batch 31): overlay status (bar + sheet). Icon + words + colour for failures; Retry is a 44 px target. */
+.sg-ovl-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--v6-text-2); }
+.sg-ovl-status[hidden] { display: none !important; }
+.sg-ovl-status .sg-ovl-msg { flex: 1 1 auto; min-width: 0; }
+.sg-ovl-status.is-alert { color: #f5c26b; }
+.sg-ovl-status.is-alert i { margin-right: 2px; }
+.sg-ovl-retry { position: relative; flex: none; min-height: 32px; padding: 0 12px; border-radius: 999px; background: #1f2537; border: 1px solid #7d869a;
+    color: var(--v6-text); font-size: 12.5px; font-weight: 500; }
+.sg-ovl-retry::after { content: ''; position: absolute; inset: -6px -2px; }
+#sgOverlayStatusSheet { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #1b2130; border: 1px solid var(--v6-line); }
+#sgHeatLegendPill #sgOverlayStatusBar { order: 6; width: 100%; font-size: 12px; padding-top: 2px; }
 
 /* Trip planner (full screen) */
 #sgPlannerPanel { background: var(--v6-sheet) !important; }
@@ -2415,7 +2485,7 @@ body.v6-sky-day #sg-heat-canvas { opacity: 0.28 !important; }
    V6 — Error popups, alerts, confirms, tooltips and banners
    ═══════════════════════════════════════════════════════════════════════════ */
 /* Shared dialog card (new v6 dialog + GPS + itinerary confirm) */
-.v6-dialog-wrap { position: fixed; inset: 0; z-index: 100000; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.v6-dialog-wrap { position: fixed; inset: 0; z-index: var(--z-dialog); background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; padding: 24px; }
 .v6-dialog-wrap.hidden { display: none; }
 .v6-dialog,
 #gpsInstructionsOverlayModal > div,
@@ -2459,8 +2529,8 @@ body.v6-sky-day #sg-heat-canvas { opacity: 0.28 !important; }
    Now: all at 100000 (ui_v6.js queues them so only one shows), pressed = scale 0.97 + darker fill,
    disabled = 40 % with the reason in text, the card scrolls inside the screen height.
    Order everywhere: action on top, Cancel under it (full-width stack, the app's existing pattern). */
-#settingsConfirmModal, #settingsPurgeModal, #settingsResultModal, #gpsInstructionsOverlayModal, #thematicConfirmModal { z-index: 100000 !important; }
-#settingsResultModal { z-index: 100001 !important; }
+#settingsConfirmModal, #settingsPurgeModal, #settingsResultModal, #gpsInstructionsOverlayModal, #thematicConfirmModal { z-index: var(--z-dialog) !important; }
+#settingsResultModal { z-index: calc(var(--z-dialog) + 1) !important; }
 .v6-dialog, #gpsInstructionsOverlayModal > div, #thematicConfirmBox,
 #settingsConfirmModal > div, #settingsPurgeModal > div, #settingsResultModal > div { max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain; }
 #v6DlgAction, #gpsModalPrimaryBtn, #thematicConfirmActionBtn, #sConfirmActionBtn, #sPurgeActionBtn, #sResultOkBtn { transition: transform 0.1s ease, background-color 0.1s ease; white-space: normal; line-height: 1.25; }
@@ -2478,8 +2548,8 @@ body.v6-sky-day #sg-heat-canvas { opacity: 0.28 !important; }
 .v6-gps-note:empty { display: none; }
 
 /* UX-A-37 (batch 14): Privacy and data sheet */
-#v6PrivacyOverlay { z-index: 1000; }   /* above the Settings sheet it opens from (z 999) */
-.v6-privacy { max-height: 88dvh; display: flex; flex-direction: column; z-index: 1001; }
+#v6PrivacyOverlay { z-index: var(--z-sheet-raised); }   /* above the Settings sheet it opens from (z 999) */
+.v6-privacy { max-height: 88dvh; display: flex; flex-direction: column; z-index: calc(var(--z-sheet-raised) + 1); }
 .v6-privacy .v6-sheet-close { width: 44px; height: 44px; margin-right: -6px; }
 .v6-privacy .v6-sheet-title { font-size: 17px; font-weight: 500; margin: 0; }
 .v6-privacy-body { overflow-y: auto; padding: 4px 16px calc(20px + env(safe-area-inset-bottom)); }
@@ -2702,7 +2772,7 @@ body.v6-sky-day #sg-heat-canvas { opacity: 0.28 !important; }
 
 /* Snackbar with Undo */
 .v6-snack {
-    position: fixed; left: 50%; bottom: 96px; z-index: 2100; transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+    position: fixed; left: 50%; bottom: 96px; z-index: var(--z-snack); transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
     width: min(420px, calc(100vw - 24px)); display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px;
     background: #e6e9ef; color: #121826; border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.45);
     font-size: 13.5px; font-weight: 500; transition: opacity .2s ease, transform .2s ease;
@@ -3030,7 +3100,7 @@ body.v6-fab-open .v6-daybar { opacity: 0; pointer-events: none; }
 .v6-row.is-disabled { opacity: 0.45; }
 
 /* shared trip viewer */
-.v6-shared { position: fixed; inset: 0; z-index: 99990; background: rgba(0,0,0,0.6); display: flex; align-items: flex-end; justify-content: center; }
+.v6-shared { position: fixed; inset: 0; z-index: var(--z-shared); background: rgba(0,0,0,0.6); display: flex; align-items: flex-end; justify-content: center; }
 .v6-shared.hidden { display: none; }
 .v6-shared-in { width: 100%; max-width: 28rem; max-height: 92vh; display: flex; flex-direction: column; background: var(--v6-sheet); border: 1px solid var(--v6-line); border-radius: 20px 20px 0 0; color: var(--v6-text); }
 .v6-shared-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 16px 10px; border-bottom: 1px solid var(--v6-line); }
@@ -3242,7 +3312,7 @@ body.v6-trip-focus #globalFloatingActionPlusButton, body.v6-trip-focus .fab-sate
 .v6-tf .v6-ffoot #v6TfNext { flex: 1; } .v6-tf .v6-ffoot #v6TfBack { flex: 0 0 auto; }
 
 /* Stargazing planner date sheet (aap.js _sgpOpenCalendar) — above the planner (995) */
-.v6-sgcal-ov { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0); display: flex; align-items: flex-end; justify-content: center; transition: background 0.2s ease; }
+.v6-sgcal-ov { position: fixed; inset: 0; z-index: var(--z-sheet-raised); background: rgba(0,0,0,0); display: flex; align-items: flex-end; justify-content: center; transition: background 0.2s ease; }
 .v6-sgcal-ov.is-open { background: rgba(0,0,0,0.55); }
 .v6-sgcal { width: 100%; max-width: 28rem; background: var(--v6-sheet); border: 1px solid var(--v6-line); border-bottom: 0; border-radius: 20px 20px 0 0; color: var(--v6-text);
     transform: translateY(100%); transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); padding-bottom: env(safe-area-inset-bottom); max-height: 88vh; display: flex; flex-direction: column; }
@@ -3381,6 +3451,19 @@ button, a, label, select, [role="button"], .v6-chip, .v6-fchip { touch-action: m
 .v6-search-clear::after, .v6-fclear::after { content: ''; position: absolute; inset: -6px; }   /* 44 px hit area */
 #v6SearchInput:placeholder-shown ~ .v6-search-clear, #v6FInput:placeholder-shown ~ .v6-fclear { display: none; }
 .v6-search-clear:focus-visible, .v6-fclear:focus-visible { outline: 2px solid var(--v6-accent); }
+/* UX-A-24 (batch 25, 23 Dec 2026): visible Search button (32 px look, 44 px hit area), only while there is text.
+   Before: the search ran only from the keyboard's Return key. */
+.v6-search-go { flex: none; width: 32px; height: 32px; margin-right: -6px; border: 0; border-radius: 10px; position: relative;
+    background: var(--v6-accent-fill); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+.v6-search-go::after { content: ''; position: absolute; inset: -6px; }
+#v6SearchInput:placeholder-shown ~ .v6-search-go { display: none; }
+.v6-search-go:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+/* UX-A-24 (batch 25): compact avatar in the trip header (32 px look, 44 px hit area), opens the account hub. */
+.v6-itd-ava { position: relative; flex: none; width: 32px; height: 32px; border-radius: 50%; background: #262c44; border: 1px solid var(--v6-line);
+    color: #d6d1ff; font-size: 12px; font-weight: 500; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+.v6-itd-ava::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+.v6-itd-ava .v6-avatar-dot { width: 9px; height: 9px; right: -1px; bottom: -1px; }
+.v6-itd-ava:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
 
 /* ── UX-D-17 (17 Dec 2026): currency picker — readable rows, 16 px search, 44 px close, sections ── */
 #cdPickerPanelTitle { font-size: 13px !important; text-transform: none !important; letter-spacing: 0 !important; font-weight: 500 !important; color: var(--v6-text-2) !important; }
@@ -3961,7 +4044,7 @@ body.v6-sky-on .leaflet-top.leaflet-left { top: 168px; }
 .v6-seg-btn { position: relative; height: 38px; }
 .v6-seg-btn::after { content: ''; position: absolute; inset: -3px 0; }          /* 38 + 2×3 = 44, stays inside the 3 px track padding */
 .v6-switch::after { content: ''; position: absolute; inset: -10px 0; }           /* 26 → 46 tall; the row itself is not tappable */
-#sgLayerVisBtn::after, #sgLabelsBtn::after { content: ''; position: absolute; inset: -12px -2px; }   /* 40×20 → 44×44 */
+/* UX-D-07 (batch 31): sky switches are .v6-switch rows now (the whole row toggles); old 40×20 hit-area rule removed */
 .v6-cal-d { height: 44px; }
 #sgPlannerPanel button[onclick="_sgpClosePlanner()"] { position: relative; }
 #sgPlannerPanel button[onclick="_sgpClosePlanner()"]::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; }
@@ -3992,7 +4075,7 @@ body.v6-sky-on .leaflet-top.leaflet-left { top: 168px; }
 .v6-sg-to { font-size: 12px; color: var(--v6-text-3); margin-top: -3px; }
 
 /* ── UX-D-32 (batch 20): "keep 10 places" chooser (same look as the date sheet) ── */
-.sgp-limit-ov { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0); display: flex; align-items: flex-end; justify-content: center; transition: background 0.2s ease; }
+.sgp-limit-ov { position: fixed; inset: 0; z-index: var(--z-sheet-raised); background: rgba(0,0,0,0); display: flex; align-items: flex-end; justify-content: center; transition: background 0.2s ease; }
 .sgp-limit-ov.is-open { background: rgba(0,0,0,0.55); }
 .sgp-limit-ov.is-open .v6-sgcal { transform: none; }
 .sgp-limit-list { padding: 4px 16px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
@@ -4056,3 +4139,302 @@ body.v6-sky-on .leaflet-top.leaflet-left { top: 168px; }
 /* UX-F-26 / UX-F-38 (batch 22): share sheet switch row + reminders choice */
 .v6-share-rem { gap: 8px; }
 .v6-share-rem .v6-seg-btn { height: 44px; font-size: 13px; }
+
+/* ═══ Batch 24 (23 Dec 2026) ═══════════════════════════════════════════════ */
+/* UX-A-09 (batch 24, 23 Dec 2026): overlay chrome clears the status bar and the home indicator.
+   Before: no viewport-fit=cover, header padding a fixed 12 px, nav a fixed 76 px with nothing for the
+   home indicator, and every floating control hard-coded to the 76 px bar (92/96/100/124/168 px).
+   Now: one set of tokens. --v6-safe-* read env() (0 on Android and in a browser tab, so the look there is
+   unchanged); --v6-nav-h is max(76 px, 56 px + bottom inset) with the inset as bottom padding, so tab
+   icons sit above the home indicator; everything that floated above the bar or under the header moves
+   with the tokens. Tests override --v6-safe-top/bottom to simulate a notch; a real iPhone check is UX-B-35. */
+:root {
+    --v6-safe-top: env(safe-area-inset-top, 0px);
+    --v6-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --v6-safe-left: env(safe-area-inset-left, 0px);
+    --v6-safe-right: env(safe-area-inset-right, 0px);
+    --v6-nav-h: max(76px, calc(56px + var(--v6-safe-bottom)));
+}
+#masterGlobalControlHeaderDeck {
+    height: calc(108px + var(--v6-safe-top)) !important;
+    padding: calc(12px + var(--v6-safe-top)) calc(12px + var(--v6-safe-right)) 0 calc(12px + var(--v6-safe-left)) !important;
+}
+#masterGlobalNavigationBarDeck {
+    height: var(--v6-nav-h) !important;
+    padding-bottom: var(--v6-safe-bottom) !important;
+    padding-left: calc(8px + var(--v6-safe-left)) !important; padding-right: calc(8px + var(--v6-safe-right)) !important;
+}
+.view-panel { top: calc(108px + var(--v6-safe-top)); bottom: var(--v6-nav-h); }
+#sgSpotHUD { bottom: var(--v6-nav-h) !important; }
+/* above the bar: was 92 / 96 / 100 px = 76 + 16 / 20 / 24 */
+.v6-spots-pill, .v6-daybar, .v6-firstrun { bottom: calc(var(--v6-nav-h) + 16px); }
+#sgHeatLegendPill { bottom: calc(var(--v6-nav-h) + 16px) !important; }
+body.v6-day-on #sgHeatLegendPill { bottom: calc(var(--v6-nav-h) + 84px) !important; }
+#globalFloatingActionPlusButton, #mapNavigationShortcutsStack.bottom-24 { bottom: calc(var(--v6-nav-h) + 20px); }
+#holidayNotifierWrapper { bottom: calc(var(--v6-nav-h) + 80px); }
+.fab-satellite { bottom: calc(var(--v6-nav-h) + 24px); }
+.v6-snack { bottom: calc(var(--v6-nav-h) + 20px); }
+/* under the header: was 116 / 124 / 168 px */
+#v6LegacyHudColumn, #mapNavigationShortcutsStack, #hiddenPinsAlertBanner { top: calc(124px + var(--v6-safe-top)) !important; }
+.v6-info-pill { top: calc(124px + var(--v6-safe-top)); }
+.v6-toast { top: calc(116px + var(--v6-safe-top)); }
+#rteInfoHUD { top: calc(168px + var(--v6-safe-top)) !important; }
+.v6-rte-restore, .leaflet-top.leaflet-left, body.v6-sky-on .leaflet-top.leaflet-left { top: calc(168px + var(--v6-safe-top)); }
+.v6-snack.is-top { top: calc(var(--v6-safe-top) + 104px); }
+
+/* UX-A-16 (batch 24, 23 Dec 2026): the Undo action is a real 44 px box (was 30 px + an invisible ::after),
+   and a held / focused snackbar shows it is paused. */
+.v6-snack-btn { min-height: 44px; min-width: 44px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; }
+.v6-snack-btn::after { content: none; }
+.v6-snack-btn:focus-visible { outline: 2px solid #534ab7; outline-offset: 1px; }
+.v6-snack { padding-top: 4px !important; padding-bottom: 4px !important; }
+
+/* UX-A-20 (batch 24, 23 Dec 2026): one global Reduce Motion rule (TD-35) on top of the local blocks.
+   Before: 20+ loops still ran with Reduce Motion on (sync dot pulse, skeleton pulse, spinners, tickers,
+   launch bar, AI rings, sheet slide). Now: every animation runs once at ~0 ms (so animationend handlers
+   still fire) and transitions are instant; states stay readable from text, not motion. The holiday shake
+   already stopped after 3 cycles and was off under Reduce Motion (batch 10, UX-D-22). */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+        transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+    }
+    body.v6-syncing .v6-avatar-dot { opacity: 1; }
+}
+
+
+/* ══ UX-A-34 (batch 25, 23 Dec 2026): layers that used raw Tailwind z-[9999…99999] classes in index.html now take
+   their place in the token scale (relative order kept; numbers no longer above 4002). ══ */
+#quickAddModal, #aiAssistNotepadModal, #userModal, #itineraryWizardModalTray, #itinCalendarModal { z-index: var(--z-modal); }
+#customTimePickerModal { z-index: var(--z-sheet-raised-2); }
+#recalcResultBubbleBackdrop { z-index: var(--z-popover); }
+#recalcResultBubble { z-index: calc(var(--z-popover) + 1); }
+#spotContextMenuBackdrop { z-index: calc(var(--z-popover) + 2); }
+#spotContextMenu { z-index: calc(var(--z-popover) + 3); }
+#noteExpandedOverlayHUD, #buildingItineraryLoaderPopup, #globalToastSpeechBubbleHUD { z-index: var(--z-blocking); }
+#mapCanvasWarmupLoader { z-index: var(--z-launch) !important; }
+
+/* ═══ Batch 26 (23 Dec 2026) · Map tab: spot card, day mode, spots-in-view sheet ═══ */
+/* UX-B-14: visited pins — 70 % in full colour + ✓ badge (was 40 % + grayscale) */
+.custom-map-cube.is-visited { opacity: 0.7; }
+.v6-visited-badge {
+    position: absolute; top: -5px; right: -5px; width: 16px; height: 16px; border-radius: 8px; z-index: 2;
+    background: #10b981; color: #052e1c; border: 1.5px solid #020617; font-size: 8px;
+    display: flex; align-items: center; justify-content: center; pointer-events: none;
+}
+/* UX-B-14: visited card — actions stay live; only weight drops (primary becomes outlined) */
+#mapDetailTrayHUD.is-visited #trayActionBtn:not([aria-disabled="true"]) {
+    background: var(--v6-surface-solid) !important; color: var(--v6-text) !important; border: 1px solid var(--v6-line) !important;
+}
+#mapDetailTrayHUD.is-visited #trayDoneToggleBtn { color: var(--v6-text) !important; }
+#trayVisitedBadge i { font-size: 10px; margin-right: 2px; }
+/* UX-B-13: "No weather" fact text in --v6-text-2 (the chip rule already sets it) */
+#trayWeatherBadge span { white-space: nowrap; }
+/* UX-B-20: overdue leg marker + state icons */
+.v6-leg-arrow--overdue { background: #fbbf24; color: #1c1917; border-radius: 50%; box-shadow: 0 0 0 2px #12162a; }
+.v6-st-ico { font-size: 0.9em; margin-right: 5px; }
+/* UX-B-28: "Show 50 more" at the end of the spots-in-view list (44 px target) */
+.v6-spots-more {
+    width: 100%; min-height: 44px; margin-top: 8px; border-radius: 12px; border: 1px solid var(--v6-line);
+    background: var(--v6-surface-solid); color: var(--v6-text); font-size: 14px; font-weight: 500;
+}
+.v6-spots-more span { color: var(--v6-text-2); font-weight: 400; }
+.v6-spots-more:focus-visible, .v6-spot-row:focus-visible { outline: 2px solid #7d869a; outline-offset: -2px; }
+.v6-spot-row.is-visited .v6-spot-name { color: var(--v6-text-2); }
+.v6-spot-row.is-visited .v6-spot-meta i.fa-check { color: var(--v6-ok); }
+
+/* ═══ Batch 27 (23 Dec 2026) · Map tab: routes, pins, labels, card names ═══ */
+/* UX-B-10: 32 px pin visual centred in a 44 px hit box (was 30 px in 36 px); cluster number 14 px in a 44 px box */
+.v6-pin { outline: none; }
+.v6-pin-box { position: relative; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
+.v6-pin-in { position: relative; width: 32px; height: 32px; }
+.v6-pin-in .custom-map-cube { width: 32px !important; height: 32px !important; margin: 0 !important; font-size: 14px !important; }
+.v6-pin:focus-visible .custom-map-cube { outline: 2px solid #7d869a; outline-offset: 3px; }
+.v6-pin-in .custom-map-cube { transition: transform 0.1s ease-out; }
+.v6-pin:active .custom-map-cube { transform: scale(0.97); }
+.cluster-map-cube { width: 36px !important; height: 36px !important; margin: 4px !important; font-size: 14px !important; font-weight: 600 !important; }
+@media (prefers-reduced-motion: reduce) { .v6-pin-in .custom-map-cube { transition: none; } }
+#v6SelPin { width: 32px; height: 32px; }
+#v6SelPin .custom-map-cube { width: 32px !important; height: 32px !important; margin: 0 !important; }
+
+/* UX-B-34: names beside pins at zoom ≥ 16 (placement + collision in map.js _s2gLabelPins) */
+.v6-pin-lbl {
+    position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
+    font: 600 12.5px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f1f5f9; padding: 0 3px;
+    text-shadow: 0 0 2px #0b0f19, 0 0 2px #0b0f19, 0 0 3px #0b0f19, 0 1px 3px #000;   /* 2 px dark halo */
+}
+.v6-pin-lbl--r { left: 41px; }
+.v6-pin-lbl--l { right: 41px; }
+.v6-pin-lbl.is-visited { opacity: 0.6; }
+.v6-pin-lbl.is-fading { animation: v6PinLblIn 0.15s ease-out; }
+@keyframes v6PinLblIn { from { opacity: 0; } }
+body.v6-sky-on .v6-pin-lbl, body.v6-day-on .v6-pin-lbl { display: none; }
+
+/* UX-B-07: alternative routes — label on the line (44 px target) and "Route 1 of 3" HUD button */
+.leaflet-pane path.v6-rte-hit { cursor: pointer; }
+.v6-rte-alt-wrap { width: auto !important; height: auto !important; }
+.v6-rte-alt-wrap:focus-visible .v6-rte-alt-lbl { outline: 2px solid #7d869a; outline-offset: 2px; }
+.v6-rte-alt-lbl {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    background: rgba(22, 28, 40, 0.94); border: 1px dashed #94a3b8; color: #e2e8f0; font: 500 12.5px/1.2 system-ui, -apple-system, sans-serif;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+}
+.v6-rte-alt-lbl i { font-size: 11px; color: #94a3b8; }
+.v6-rte-alt-lbl::after { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }
+.v6-rte-alt-btn {
+    position: relative; height: 28px; padding: 0 9px; border-radius: 9px; background: #1e293b; border: 1px solid #334155;
+    color: #cbd5e1; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.v6-rte-alt-btn.hidden { display: none; }
+.v6-rte-alt-btn::after { content: ''; position: absolute; left: -2px; right: -2px; top: 50%; height: 44px; transform: translateY(-50%); }
+.v6-rte-alt-btn:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+
+/* UX-B-33: long names — wrap anywhere, tap to show all; category/city each capped at 45 % */
+.v6-title-clamp { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    line-height: 1.3; overflow-wrap: anywhere; word-break: break-word; }
+.v6-title-clamp.is-clipped { cursor: pointer; }
+.v6-title-clamp.is-expanded { -webkit-line-clamp: unset; display: block; max-height: 40vh; overflow-y: auto; }
+.v6-title-clamp:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; border-radius: 4px; }
+.v6-spot-meta [id$="CityBadge"] { max-width: 100%; min-width: 0; }
+.v6-spot-meta [id$="CityBadge"] .v6-badge-part { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* ── Batch 28 (23 Dec 2026): search and filter sheet ─────────────────────────────────────────────── */
+/* UX-C-11: switches. role="switch" + aria-checked styled like the old aria-pressed ones; the off track gets a
+   3:1 edge (#7d869a on #161c28, was #343d52 ≈ 1.6:1) and the on knob carries a ✓, so state is shape + colour.
+   The whole filter-sheet row toggles its switch. Applied to every .v6-switch for consistency. */
+.v6-switch { border-color: #7d869a !important; }
+.v6-switch[aria-checked="true"] { background: var(--v6-accent-fill) !important; border-color: var(--v6-accent) !important; }
+.v6-switch[aria-checked="true"] > span { transform: translateX(18px) !important; background: #fff !important; }
+.v6-switch > span::before { content: ''; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 700 11px/1 system-ui, sans-serif; color: var(--v6-accent-fill); }
+.v6-switch[aria-checked="true"] > span::before, .v6-switch[aria-pressed="true"] > span::before { content: '✓'; }
+.v6-row-switch { cursor: pointer; min-height: 52px; }
+.v6-switch:focus-visible { outline: 2px solid #7d869a; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .v6-switch, .v6-switch > span { transition: none !important; } }
+/* UX-C-12: radio-group segments keep the 44 px hit area from batch 16; visible focus ring */
+.v6-fmode .v6-seg-btn:focus-visible { outline: 2px solid #7d869a; outline-offset: 1px; }
+/* UX-C-09: footer. "No spots match" disabled state stays readable (text-2 on sheet, dashed edge, not 40 % opacity);
+   Clear all is a text (tertiary) button; counts use tabular numerals so the label doesn't jitter. */
+.v6-ffoot #v6FShow { font-variant-numeric: tabular-nums; }
+.v6-ffoot #v6FShow[disabled] { opacity: 1; background: transparent !important; color: var(--v6-text-2) !important;
+    border: 1px dashed #7d869a !important; box-shadow: none !important; cursor: default; }
+.v6-ffoot #v6FClear { background: transparent !important; border-color: transparent !important; color: var(--v6-text) ; text-decoration: underline; text-underline-offset: 3px; }
+.v6-ffoot #v6FClear[hidden] { display: none; }
+/* UX-C-07: the chip a header search just added pulses once */
+@media (prefers-reduced-motion: no-preference) {
+    .v6-chip.is-pulse { animation: v6ChipPulse 0.8s ease-out 1; }
+    @keyframes v6ChipPulse { 0% { box-shadow: 0 0 0 0 rgba(139, 124, 255, 0.7); } 100% { box-shadow: 0 0 0 10px rgba(139, 124, 255, 0); } }
+}
+@media (prefers-reduced-motion: reduce) { .v6-chip.is-pulse { outline: 2px solid #7d869a; outline-offset: 2px; } }
+
+/* UX-C-16 (batch 29, 23 Dec 2026): filter chip states readable without colour.
+   Before: off = dashed 1 px grey border + "+ " in the text; 0 matches looked the same; tag chips 34 px, 6 px gaps.
+   Now: on = check icon + filled; off = plus icon + solid #7d869a border (3:1 on the sheet); 0 = 45 % opacity,
+   solid border, no icon (AI tags also aria-disabled). Tag chips 40 px with 8 px gaps and may wrap to 2 lines. */
+.v6-fchip.is-dim { border-style: solid; border-color: #7d869a; color: var(--v6-text-2); }
+.v6-fchip.is-zero { border-style: solid; opacity: 0.45; color: var(--v6-text-2); }
+.v6-fchip.is-zero[aria-disabled="true"]:active { transform: none; }
+.v6-fchips.v6-ftags { gap: 8px; }
+.v6-ftags .v6-fchip { min-height: 40px; height: auto; white-space: normal; text-align: left; line-height: 1.25; padding-top: 4px; padding-bottom: 4px; }
+.v6-ftags .v6-fchip i { font-size: 11px; flex: none; }
+.v6-ftags .v6-fchip.is-on i { color: #b9b2fa; }
+
+.v6-chip .v6-chip-count { font-variant-numeric: tabular-nums; }   /* UX-C-19 (batch 29): 9 → 10 does not shift the chip; white on #6d5ae6 = 4.93:1 */
+
+/* ═══ Batch 30 (23 Dec 2026): search — AI privacy note, examples, Saved vs Recent, suggestions, empty library ═══ */
+/* UX-C-13: privacy note under the AI field (text-2 on surface ≈ 7:1), Learn more link, ×, and example chips */
+.v6-fprivacy { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 8px 4px 8px 12px; border-radius: 10px;
+    background: var(--v6-surface-solid); border: 1px solid var(--v6-line); color: var(--v6-text-2); font-size: 13px; line-height: 1.45; }
+.v6-fprivacy > i { margin-top: 3px; font-size: 12px; color: #b9b2fa; flex: none; }
+.v6-fprivacy > span { flex: 1; min-width: 0; }
+.v6-fprivacy .v6-flink { margin: -12px 0 -14px -4px; vertical-align: baseline; }
+.v6-fprivacy-x { position: relative; flex: none; width: 32px; height: 32px; margin: -4px 0; border-radius: 8px; color: var(--v6-text-2); background: transparent; border: 0; }
+.v6-fprivacy-x::after { content: ''; position: absolute; inset: -6px; }
+.v6-fwhat { margin: -12px 0 -14px 0; gap: 4px; }
+.v6-fexamples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.v6-fexamples.hidden { display: none; }
+.v6-fexamples-lbl { font-size: 12.5px; color: var(--v6-text-3); margin: 0 2px 0 4px; }
+.v6-fexample { min-height: 40px; height: auto; white-space: normal; text-align: left; border-style: solid; border-color: #7d869a; }
+.v6-fexample::after { content: ''; position: absolute; left: 0; right: 0; top: -2px; bottom: -2px; }
+/* UX-C-32: Save / Saved star (shape + word, not colour alone) */
+.v6-fsave { flex: none; gap: 4px; margin-left: auto; }
+.v6-fsave.is-on, .v6-fpin.is-on { color: #fcd34d; }
+.v6-fmsg .v6-fsave { margin-top: -10px; margin-bottom: -12px; }
+/* UX-C-31: suggestions panel under the header (44 px rows) */
+.v6-suggest { position: fixed; left: 12px; right: 12px; max-width: 28rem; margin: 0 auto; z-index: 521; padding: 4px;
+    background: var(--v6-surface-solid); border: 1px solid #7d869a; border-radius: 14px; box-shadow: var(--v6-shadow); }
+.v6-suggest.hidden { display: none; }
+.v6-suggest-gl { font-size: 12px; font-weight: 500; color: var(--v6-text-3); padding: 8px 10px 2px; }
+.v6-suggest-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--v6-text); font-size: 14.5px; text-align: left; }
+.v6-suggest-row > i { width: 16px; text-align: center; color: var(--v6-text-2); font-size: 13px; flex: none; }
+.v6-suggest-row .fa-star { color: #fcd34d; }
+.v6-suggest-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v6-suggest-n { flex: none; font-size: 12.5px; color: var(--v6-text-2); font-variant-numeric: tabular-nums; }
+.v6-suggest-row .v6-suggest-src { font-size: 11px; color: var(--v6-text-3); }
+.v6-suggest-row:active, .v6-suggest-row:hover { background: #222a3d; }
+.v6-suggest-row:focus-visible { outline: 2px solid var(--v6-accent); outline-offset: -2px; }
+.v6-suggest-clear { color: var(--v6-text-2); font-size: 13.5px; border-top: 1px solid var(--v6-line); border-radius: 0 0 10px 10px; margin-top: 4px; }
+/* UX-C-37: empty library line in place of the chips */
+#v6ChipRow.is-empty { overflow: hidden; }
+.v6-chips-empty { display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0; padding: 0 4px; font-size: 13.5px; color: var(--v6-text-2); white-space: nowrap; }
+.v6-chips-empty i { color: #b9b2fa; }
+@media (prefers-reduced-motion: no-preference) {
+    .v6-suggest:not(.hidden) { animation: v6SugIn .15s ease-out; }
+    #v6ChipRow.is-in > * { animation: v6SugIn .15s ease-out; }
+    .v6-fexamples:not(.hidden) { animation: v6SugIn .15s ease-out; }
+}
+@keyframes v6SugIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* ── Batch 31 (23 Dec 2026): stargazing calendar ───────────────────────────────────────────────────
+   UX-D-18: two reasons for "can't pick" look different (shape, not only colour): past nights are dimmest,
+   nights beyond the forecast get a dashed ring; nights 8–16 carry a dot ("less reliable"). A key explains them. */
+.v6-sgcal .v6-cal-d { position: relative; }
+.v6-sgcal .v6-cal-d.is-past { color: #3d4559; }   /* same as before; beyond-forecast nights are now lighter + dashed */
+.v6-sgcal .v6-cal-d.is-beyond { color: #6b7389; outline: 1px dashed #4a5368; outline-offset: -5px; }
+.v6-sgcal .v6-cal-d.is-lessrel::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #8c95a8; }
+.v6-sgcal .v6-cal-d.is-lessrel.is-on::after { background: #fff; }
+.v6-cal-key { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 2px 2px; font-size: 12px; color: var(--v6-text-3); }
+.v6-cal-key span { display: inline-flex; align-items: center; gap: 6px; }
+.v6-cal-key i { display: inline-block; flex: none; }
+.v6-cal-key .k-dot { width: 4px; height: 4px; border-radius: 50%; background: #8c95a8; }
+.v6-cal-key .k-dash { width: 14px; height: 14px; border-radius: 4px; outline: 1px dashed #4a5368; outline-offset: -1px; }
+.v6-cal-key .k-past { font-style: normal; font-size: 12px; color: #3d4559; width: 14px; text-align: center; }
+#sgpDateBtn:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Batch 33 (23 Dec 2026) · Saved spots: honest writes, refresh, day plan, sort names, AI Submit
+   ════════════════════════════════════════════════════════════════════════════ */
+/* UX-E-01 + UX-E-18: status line under "Saved spots" and a 44 px Refresh button */
+.v6-sl-sync { font-size: 12px; color: var(--v6-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -6px; line-height: 16px; }
+.v6-sl-sync:empty { display: none; }
+.v6-sl-sync.is-warn { color: var(--v6-warn); }
+.v6-sl-sync .v6-linkbtn { font-size: 12px; position: relative; }
+.v6-sl-sync .v6-linkbtn::after { content: ''; position: absolute; inset: -14px -10px; }
+.v6-sl-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.v6-sl-refresh { width: 44px; height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--v6-text-2); font-size: 15px; -webkit-tap-highlight-color: transparent; }
+.v6-sl-refresh:hover { background: rgba(255,255,255,0.05); }
+.v6-sl-refresh:focus-visible { outline: 2px solid #7d869a; outline-offset: -2px; }
+.v6-sl-refresh.is-busy i { animation: v6Spin 0.9s linear infinite; }
+.v6-sl-sub .is-pend { color: #b9b2fa; }
+#pullToRefreshIndicatorHUD { gap: 8px; font-size: 13px !important; font-weight: 500 !important; letter-spacing: 0 !important; color: var(--v6-text-2) !important; background: transparent !important; }
+#pullToRefreshIndicatorHUD.is-busy { transition: none; }
+/* UX-E-19: day plan band is tinted, "Plan order" replaces the dimmed sort, "Show all spots" is 44 px */
+.v6-sl-head.is-day .v6-sl-sortsel { display: none; }
+.v6-sl-planlbl { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; background: rgba(109,90,230,0.16); color: #d6d1ff; font-size: 13px; }
+.v6-sl-planlbl[hidden] { display: none; }
+.v6-sl-day { background: rgba(109,90,230,0.12); border: 1px solid rgba(109,90,230,0.35); border-radius: 12px; padding: 8px 8px 8px 12px; }
+.v6-sl-day .v6-btn { height: 44px !important; }
+.v6-sl-daynote { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--v6-text-2); margin: 0 4px 8px; line-height: 1.4; }
+.v6-sl-daynote i { margin-top: 3px; color: var(--v6-text-3); }
+.v6-sl-daynote.is-warn i { color: var(--v6-warn); }
+/* UX-E-20: group count as a quiet badge */
+.v6-sl-count { flex: none; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px; background: #1a2030; color: var(--v6-text-2); font-size: 12px; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; justify-content: center; }
+.v6-sl-sech { align-items: center; }
+/* UX-E-23: empty-Submit hint (13 px text-2, info icon) and a real dim state */
+.v6-ai-emptyhint { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--v6-text-2); margin: 0; }
+.v6-ai-emptyhint[hidden] { display: none; }
+#aiAssistSubmitBtn[aria-disabled="true"] { cursor: default; }
+#aiAssistSubmitBtn:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .v6-sl-refresh.is-busy i, #pullToRefreshIndicatorHUD .v6-spin { animation: none; } }

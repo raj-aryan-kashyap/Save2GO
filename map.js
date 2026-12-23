@@ -6,6 +6,26 @@
 // flyTo becomes setView. Read live, so turning the setting on/off applies without a reload. Gestures are untouched.
 const S2G_REDUCE_MQ = (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)')) || { matches: false };
 function s2gReduceMotion() { return !!S2G_REDUCE_MQ.matches; }
+
+// UX-B-23 (batch 27, 23 Dec 2026): one small haptic helper, used consistently.
+// Before: navigator.vibrate(12) only on the "You're here" pulse (and a note long-press).
+// Now: s2gHaptic('light' | 'medium' | 'error') on Star, Mark visited, recenter, route shown / route choice and
+// route failed. Always an extra on top of visible feedback; silent where navigator.vibrate does not exist
+// (e.g. iPhone Safari / installed iOS app), skipped under Reduce Motion, and debounced (120 ms) so double taps
+// don't buzz twice. Returns true only when a vibration was actually requested.
+const _S2G_HAPTIC = { light: 10, medium: 20, error: [16, 60, 16] };
+let _s2gHapticAt = 0;
+function s2gHaptic(type) {
+    try {
+        if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+        if (s2gReduceMotion()) return false;
+        const now = Date.now();
+        if (now - _s2gHapticAt < 120) return false;
+        _s2gHapticAt = now;
+        return !!navigator.vibrate(_S2G_HAPTIC[type] || _S2G_HAPTIC.light);
+    } catch (_) { return false; }
+}
+window.s2gHaptic = s2gHaptic;
 (function patchLeafletForReducedMotion() {
     if (typeof L === 'undefined' || !L.Map || L.Map.prototype._s2gReducePatched) return;
     const P = L.Map.prototype;
@@ -1054,6 +1074,7 @@ function startLiveHardwareGPSTracking() {
                     leafletMapInstance.setView([userLat, userLon], leafletMapInstance.getZoom());
                     if (_compassAwaitingFix) {
                         _compassAwaitingFix = false; _compassAnnounce('Centered on you');   // UX-B-09
+                        s2gHaptic('light');                                                 // UX-B-23 (batch 27)
                         _cmpClearFallbackTimer();                                           // UX-B-38 (batch 16)
                         if (typeof window.v6Snack === 'function') window.v6Snack('Centered on you', null, null, 2500);
                     }
@@ -1287,7 +1308,7 @@ function _playYouAreHerePulse() {
     let live = document.getElementById('v6HereLive');
     if (!live) { live = document.createElement('div'); live.id = 'v6HereLive'; live.className = 'sr-only'; live.setAttribute('aria-live', 'polite'); document.body.appendChild(live); }
     live.textContent = ''; setTimeout(() => { live.textContent = "You're already at your location"; }, 50);
-    if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
+    s2gHaptic('light');   // UX-B-23 (batch 27): via the shared helper (was a bare navigator.vibrate(12))
     window._youAreHereTimer = setTimeout(() => {
         if (window._youAreHereMarker) { leafletMapInstance.removeLayer(window._youAreHereMarker); window._youAreHereMarker = null; }
     }, 2200);
@@ -1390,6 +1411,7 @@ function triggerRecenterToGpsHardwareAction(event) {
     // the "You're here" pulse). The press scale above stays; the state change itself is the feedback.
     if (!alreadyHere && cachedUserCoords && leafletMapInstance) {
         _compassAnnounce('Centered on you');
+        s2gHaptic('light');   // UX-B-23 (batch 27): light tick on recenter (extra to the live text + camera move)
     } else if (!cachedUserCoords) {
         // No fix yet: lock the camera so the first fix centres the map, and say we are looking.
         isCameraLocked = true;
@@ -1858,6 +1880,7 @@ function plotDynamicMarkersOnCanvasMap() {
     }
     // ── End badge map setup ───────────────────────────────────────────────────
 
+    _s2gPinList = [];   // UX-B-34 (batch 27): pins drawn in this pass, for the name labels
     structuredClustersArray.forEach(cluster => {
         const clusterSize = cluster.spots.length;
 
@@ -1872,10 +1895,20 @@ function plotDynamicMarkersOnCanvasMap() {
             }
         } else {
             if (currentZoom >= 15) {
+                // UX-B-10 (batch 27, 23 Dec 2026): fan-out in screen pixels. Before: fixed 0.00018°/0.00022° offsets
+                // = 4–10 px at zoom 15–16, so 30 px pins still sat on top of each other. Now: a ring whose radius
+                // keeps ≥ 44 px between neighbouring pin centres at any zoom (r = 22 / sin(π/n), min 30 px), with a
+                // thin leader line from the shared point to each pin so the group reads as one place.
+                const _ringR = Math.max(30, 22 / Math.sin(Math.PI / clusterSize)) + 1;
+                const _ctr   = cluster.centerPx;
+                const _lead  = cluster.leadLatLng;
                 cluster.spots.forEach((spot, index) => {
-                    const angle     = (index / clusterSize) * Math.PI * 2;
-                    const latOffset = Math.sin(angle) * 0.00018;
-                    const lonOffset = Math.cos(angle) * 0.00022;
+                    const angle     = (index / clusterSize) * Math.PI * 2 - Math.PI / 2;
+                    const _base     = _resolveSpotCoords(spot);
+                    const _to       = leafletMapInstance.layerPointToLatLng(L.point(_ctr.x + Math.cos(angle) * _ringR, _ctr.y + Math.sin(angle) * _ringR));
+                    const latOffset = _base ? _to.lat - _base.lat : 0;
+                    const lonOffset = _base ? _to.lng - _base.lon : 0;
+                    L.polyline([[_lead.lat, _lead.lng], [_to.lat, _to.lng]], { color: '#94a3b8', weight: 1.5, opacity: 0.75, interactive: false }).addTo(mapMarkersLayerGroup);
                     renderSingleMarkerElement(spot, latOffset, lonOffset,
                         _itinBadgeMap.get(String(spot.rowid)) || null);
                     // Record the fanned-out position so the path ends where the pin is
@@ -1892,8 +1925,9 @@ function plotDynamicMarkersOnCanvasMap() {
                             [cluster.leadLatLng.lat, cluster.leadLatLng.lng]);
                     }
                 });
+                // UX-B-10 (batch 27): 44 px box (was 40) around the 36 px disc; number 12 → 14 px (style.css)
                 const clusterHTML = `<div class="cluster-map-cube">${clusterSize}</div>`;
-                const clusterIcon = L.divIcon({ html: clusterHTML, className: '', iconSize: [40, 40], iconAnchor: [20, 20] });
+                const clusterIcon = L.divIcon({ html: clusterHTML, className: '', iconSize: [44, 44], iconAnchor: [22, 22] });
                 const clusterMarker = L.marker([cluster.leadLatLng.lat, cluster.leadLatLng.lng], { icon: clusterIcon });
                 // UX-B-27 (batch 15, 21 Dec 2026): a cluster tap shows its members.
                 // Before: setView(lead point, zoom + 2) — it zoomed to one member, not all, and spots sharing one
@@ -1939,6 +1973,8 @@ function plotDynamicMarkersOnCanvasMap() {
         mk.on('add', () => { const el = mk.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', mk.options.title + '. Open list'); } });
         mapMarkersLayerGroup.addLayer(mk);
     });
+
+    _s2gLabelPins(currentZoom);   // UX-B-34 (batch 27)
 
     // ── Draw itinerary path (after markers so coord collection is complete) ───
     // Single polyline in timeline order → one continuous dash rhythm, no
@@ -1999,8 +2035,10 @@ function renderSingleMarkerElement(spot, latOffset, lonOffset, itinBadge = null)
             stateClasses = "!border-amber-500 shadow-[0_0_12px_rgba(245,158,11,0.7)]";
         }
     }
+    // UX-B-14 (batch 26, 23 Dec 2026): Before: a visited pin was 40 % opacity + grayscale (hard to find).
+    // Now: 70 % opacity in full colour plus a green ✓ badge (shape cue, not colour alone).
     if (isDone) {
-        stateClasses += " opacity-40 grayscale";
+        stateClasses += " is-visited";
     }
 
     // Build optional itinerary order badge (number or green check for done spots)
@@ -2015,11 +2053,15 @@ function renderSingleMarkerElement(spot, latOffset, lonOffset, itinBadge = null)
     // UX-B-11 (18 Dec 2026): spots placed at their city centre (no coordinates saved) look different —
     // dashed hollow pin + "~" badge — instead of looking exactly located.
     const _approx = !_s2gHasRealCoords(spot);
-    const iconHTML = `<div style="position:relative;display:inline-block;width:36px;height:36px;">` +
+    // UX-B-10 (batch 27, 23 Dec 2026): Before: 30 px cube in a 36 px box, no role or spoken name beyond `title`.
+    // Now: 32 px cube centred in a 44 px hit box; role="button", keyboard focus (Enter opens the card) and an
+    // aria-label "Name, category, starred, visited". The title (tooltip) stays the name.
+    const iconHTML = `<div class="v6-pin-box"><div class="v6-pin-in">` +
         `<div class="custom-map-cube ${baseThemeClasses} ${stateClasses}${_approx ? ' is-approx' : ''}"><i class="fa-solid ${categoryIconClass}"></i></div>` +
         (_approx ? `<div class="v6-approx-badge" aria-hidden="true">~</div>` : '') +
-        `${_badgeHTML}</div>`;
-    const customMarkerIcon = L.divIcon({ html: iconHTML, className: '', iconSize: [36, 36], iconAnchor: [18, 18] });
+        (isDone && !itinBadge && !_approx ? `<div class="v6-visited-badge" aria-hidden="true"><i class="fa-solid fa-check"></i></div>` : '') +
+        `${_badgeHTML}</div></div>`;
+    const customMarkerIcon = L.divIcon({ html: iconHTML, className: 'v6-pin', iconSize: [44, 44], iconAnchor: [22, 22] });
     
     // Use _resolveSpotCoords so spots with missing database coordinates fall back
     // to the cached city-centre.  parseFloat(spot.latitude) would produce NaN for
@@ -2031,7 +2073,7 @@ function renderSingleMarkerElement(spot, latOffset, lonOffset, itinBadge = null)
     // Starred pins get a large zIndexOffset so they always render on top of
     // non-starred pins when spots overlap or are fanned out from a cluster.
     const leafMarker = L.marker([finalLat, finalLon], { icon: customMarkerIcon, zIndexOffset: isStarred ? 1000 : 0,
-        title: _approx ? `${spot.spot_name || 'Spot'} (approximate: ${spot.city || 'city'} centre)` : (spot.spot_name || '') });
+        title: (_approx ? `${spot.spot_name || 'Spot'} (approximate: ${spot.city || 'city'} centre)` : (spot.spot_name || '')) + (isDone ? ' (visited)' : '') });
 
     leafMarker.on('click', (event) => {
         L.DomEvent.stopPropagation(event);
@@ -2039,7 +2081,81 @@ function renderSingleMarkerElement(spot, latOffset, lonOffset, itinBadge = null)
     });
     if (spot.rowid != null) _s2gMarkerByRow.set(String(spot.rowid), leafMarker);
     mapMarkersLayerGroup.addLayer(leafMarker);
+    const _el = leafMarker.getElement && leafMarker.getElement();
+    if (_el) {
+        const _bits = [spot.spot_name || 'Unnamed spot', String(spot.category || '').trim(), isStarred ? 'starred' : '', isDone ? 'visited' : '', _approx ? 'approximate location' : ''].filter(Boolean);
+        _el.setAttribute('role', 'button');
+        _el.setAttribute('aria-label', _bits.join(', '));
+        // Enter / Space open the card (keydown, so it does not depend on the deprecated keypress keyCode).
+        _el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); leafMarker.fire('click'); } });
+    }
+    _s2gPinList.push({ mk: leafMarker, spot, starred: isStarred, done: isDone });   // UX-B-34
 }
+
+// ═══ UX-B-34 (batch 27, 23 Dec 2026): names on pins when zoomed in ═══════════════════════════════
+// Before: a pin was an icon only; telling the museum from the café meant opening each card.
+// Now: at zoom ≥ 16 the pins in view get their name (12.5 px, one line, ≤ 18 characters + "…") to the right
+// (or left if the right is taken), with a dark halo. Collision rule: labels are placed in priority order —
+// selected, starred, then nearest the map centre — and any label that would overlap a pin or an earlier label
+// is skipped; at most 12. Only pins inside the view are measured (cheap with ~680 spots: the pass is
+// skipped below zoom 16, in sky mode and in day mode, which has its own labels). Labels are decoration
+// (aria-hidden): the name is already the pin's accessible name. They fade in over 150 ms (none with Reduce Motion).
+let _s2gPinList = [];
+const _S2G_LBL_ZOOM = 16, _S2G_LBL_MAX = 12, _S2G_LBL_CHARS = 18;
+let _s2gLblCtx = null;
+function _s2gLblWidth(t) {
+    try {
+        if (!_s2gLblCtx) { _s2gLblCtx = document.createElement('canvas').getContext('2d'); }
+        _s2gLblCtx.font = '600 12.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+        return Math.ceil(_s2gLblCtx.measureText(t).width) + 10;
+    } catch (_) { return t.length * 7 + 10; }
+}
+function _s2gLabelPins(zoom) {
+    const pins = _s2gPinList;
+    if (!leafletMapInstance || !pins.length) return 0;
+    if (zoom < _S2G_LBL_ZOOM || document.body.classList.contains('v6-sky-on') || document.body.classList.contains('v6-day-on')) return 0;
+    const size = leafletMapInstance.getSize();
+    const ctr = L.point(size.x / 2, size.y / 2);
+    const selRow = (typeof _s2gSelSpot !== 'undefined' && _s2gSelSpot && _s2gSelSpot.rowid != null) ? String(_s2gSelSpot.rowid) : null;
+    const inView = [];
+    for (const p of pins) {
+        const pt = leafletMapInstance.latLngToContainerPoint(p.mk.getLatLng());
+        if (pt.x < -20 || pt.y < -20 || pt.x > size.x + 20 || pt.y > size.y + 20) continue;
+        p.pt = pt; inView.push(p);
+    }
+    // Obstacles: every pin's 32 px visual (labels must not cover a pin).
+    const boxes = inView.map(p => ({ x1: p.pt.x - 17, y1: p.pt.y - 17, x2: p.pt.x + 17, y2: p.pt.y + 17 }));
+    const hits = (r) => boxes.some(b => r.x1 < b.x2 && r.x2 > b.x1 && r.y1 < b.y2 && r.y2 > b.y1);
+    const rank = p => (selRow && String(p.spot.rowid) === selRow ? 0 : p.starred ? 1 : 2) * 1e6 + p.pt.distanceTo(ctr);
+    inView.sort((a, b) => rank(a) - rank(b));
+    const reduce = s2gReduceMotion();
+    let n = 0;
+    for (const p of inView) {
+        if (n >= _S2G_LBL_MAX) break;
+        let name = String(p.spot.spot_name || '').trim();
+        if (!name) continue;
+        if (name.length > _S2G_LBL_CHARS) name = name.slice(0, _S2G_LBL_CHARS - 1).trimEnd() + '\u2026';
+        const w = _s2gLblWidth(name), h = 20;
+        const right = { x1: p.pt.x + 19, y1: p.pt.y - h / 2, x2: p.pt.x + 19 + w, y2: p.pt.y + h / 2, side: 'r' };
+        const left  = { x1: p.pt.x - 19 - w, y1: p.pt.y - h / 2, x2: p.pt.x - 19, y2: p.pt.y + h / 2, side: 'l' };
+        // Keep labels in the open map: not under the search bar + chips (top 128 px), the right-hand control
+        // rail (60 px wide, down to 340 px), or the FAB / "spots here" pill / tab bar (bottom 140 px).
+        const fits = r => r.x1 >= 6 && r.x2 <= size.x - 6 && r.y1 >= 128 && r.y2 <= size.y - 140 &&
+            !(r.y1 < 340 && r.x2 > size.x - 60) && !hits(r);
+        const spot = fits(right) ? right : fits(left) ? left : null;
+        if (!spot) continue;
+        const el = p.mk.getElement && p.mk.getElement();
+        if (!el) continue;
+        const lbl = document.createElement('span');
+        lbl.className = 'v6-pin-lbl v6-pin-lbl--' + spot.side + (p.done ? ' is-visited' : '') + (reduce ? '' : ' is-fading');
+        lbl.setAttribute('aria-hidden', 'true');
+        lbl.textContent = name;
+        el.appendChild(lbl);
+        boxes.push(spot); n++;
+    }
+    return n;
+}
+window._s2gLabelPins = _s2gLabelPins;
 
 function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const _wasOpen = _mapDetailTrayVisible;
@@ -2075,24 +2191,58 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const notesWidget = document.getElementById('traySpotNotes');
     
     titleWidget.innerText = spotObj.spot_name || "Unnamed spot";
+    // UX-B-33 (batch 27, 23 Dec 2026): long names can be read. Before: two lines, then cut off, no way to see the
+    // rest. Now: the title wraps anywhere (no-space names too); when it is cut off, a tap (or Enter) on it shows
+    // the whole name and a second tap folds it back; the full name is the card's accessible name and tooltip.
+    titleWidget.title = spotObj.spot_name || '';
+    titleWidget.classList.remove('is-expanded');
+    if (tray) tray.setAttribute('aria-label', (spotObj.spot_name || 'Unnamed spot') + ', spot details');
+    if (!titleWidget._s2gB33) {
+        titleWidget._s2gB33 = true;
+        const _toggle = () => {
+            const clipped = titleWidget.scrollHeight > titleWidget.clientHeight + 1;
+            if (!clipped && !titleWidget.classList.contains('is-expanded')) return;
+            titleWidget.classList.toggle('is-expanded');
+            if (_s2gSelSpot) setTimeout(() => _s2gShowSelectedPin(_s2gSelSpot), 160);   // card height changed: keep the pin above it
+        };
+        titleWidget.addEventListener('click', _toggle);
+        titleWidget.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _toggle(); } });
+    }
+    requestAnimationFrame(() => {   // only offer the tap when the name is actually cut off
+        const clipped = titleWidget.scrollHeight > titleWidget.clientHeight + 1;
+        titleWidget.classList.toggle('is-clipped', clipped);
+        if (clipped) titleWidget.tabIndex = 0; else titleWidget.removeAttribute('tabindex');
+    });
     notesWidget.innerText = spotObj.notes || "No notes yet.";
     // Badge: [icon] category • city  — uses the same icon helper as list cards and drawer rows
     const trayBadgeCatIcon = (typeof getCategoryIconClass === 'function')
         ? getCategoryIconClass(spotObj.category)
         : 'fa-location-dot text-slate-400';
-    const trayBadgeCat  = spotObj.category || 'General';
-    const trayBadgeCity = spotObj.city     || 'Global';
-    document.getElementById('trayCityBadge').innerHTML =
-        `<i class="fa-solid ${trayBadgeCatIcon} text-[8px] shrink-0"></i>` +
-        `<span class="uppercase tracking-wider">${trayBadgeCat}</span>` +
-        `<span class="text-slate-700 font-normal">•</span>` +
-        `<span class="uppercase tracking-wider text-slate-500">${trayBadgeCity}</span>`;
+    // UX-B-13 (batch 26, 23 Dec 2026): absent data stays absent. Before: an empty category/city showed as
+    // "General • Global", as if real. Now: only the parts that exist; the dot only between two parts. Text is escaped.
+    const _b13esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const trayBadgeCat  = String(spotObj.category || '').trim();
+    const trayBadgeCity = String(spotObj.city || '').trim();
+    document.getElementById('trayCityBadge').innerHTML = (!trayBadgeCat && !trayBadgeCity) ? '' :
+        `<i class="fa-solid ${trayBadgeCatIcon} text-[8px] shrink-0" aria-hidden="true"></i>` +
+        // UX-B-33 (batch 27): each part is capped at 45 % of the row with "…"; the full text is its tooltip.
+        (trayBadgeCat ? `<span class="v6-badge-part" title="${_s2gEsc(trayBadgeCat)}">${_b13esc(trayBadgeCat)}</span>` : '') +
+        (trayBadgeCat && trayBadgeCity ? `<span class="text-slate-700 font-normal" aria-hidden="true">•</span>` : '') +
+        (trayBadgeCity ? `<span class="v6-badge-part text-slate-500" title="${_s2gEsc(trayBadgeCity)}">${_b13esc(trayBadgeCity)}</span>` : '');
+    // UX-B-14 (batch 26): a visited spot says so in words next to the category ("✓ Visited"), so the quieter card has a reason.
+    let _visTag = document.getElementById('trayVisitedBadge');
+    if (!_visTag) {
+        _visTag = document.createElement('span'); _visTag.id = 'trayVisitedBadge'; _visTag.className = 'v6-tag-ok hidden';
+        _visTag.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Visited';
+        const _cb = document.getElementById('trayCityBadge'); if (_cb) _cb.after(_visTag);
+    }
+    _visTag.classList.toggle('hidden', !isDone);
 
     if (isDone) {
-        titleWidget.className = "text-base font-black text-slate-500 line-through mt-2 truncate";
+        titleWidget.className = "text-base font-black text-slate-500 line-through mt-2 v6-title-clamp";   // UX-B-33 (batch 27): was `truncate` (1 line)
         notesWidget.className = "text-xs text-slate-500 leading-relaxed overflow-y-auto subtle-scrollbar max-h-[220px] line-through pr-1 select-none";
     } else {
-        titleWidget.className = "text-base font-black text-slate-200 mt-2 truncate";
+        titleWidget.className = "text-base font-black text-slate-200 mt-2 v6-title-clamp";   // UX-B-33 (batch 27): was `truncate` (1 line)
         notesWidget.className = "text-xs text-slate-400 leading-relaxed overflow-y-auto subtle-scrollbar max-h-[220px] pr-1 select-none";
     }
     
@@ -2114,7 +2264,8 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
         distHUD.removeAttribute('role'); distHUD.removeAttribute('aria-label'); distHUD.removeAttribute('tabindex'); distHUD.onclick = null;
     }
     
-    if(_approxCard || String(spotObj.distStr || '').includes("Missing Location")) {
+    // UX-B-13 (batch 26): one "no location" string (S2G_NO_LOCATION, aap.js); the amber check covers it and the old wording.
+    if(_approxCard || /Missing Location|No location/i.test(String(spotObj.distStr || ''))) {
         distHUD.className = "text-xs font-mono font-bold bg-amber-500/10 text-amber-400 px-2 py-1 rounded-lg border border-amber-500/20 shrink-0 h-fit";
     } else {
         distHUD.className = "text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-pink-500/10 text-pink-400";
@@ -2127,11 +2278,13 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
         const wLng = spotObj.longitude ? String(spotObj.longitude).trim() : '';
         const trayHasCoords = wLat !== '' && wLat !== '0' && wLng !== '' && wLng !== '0';
         if (!trayHasCoords) {
-            // No coordinates — show disabled (cloud + slash)
+            // UX-B-13 (batch 26, 23 Dec 2026): Before: a crossed-out cloud glyph with no text. Now: the words "No weather".
             trayWeatherBadge.className = 'inline-flex items-center gap-1 text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-slate-900/50 text-slate-600';
-            trayWeatherBadge.innerHTML = '<i class="fa-solid fa-cloud text-[10px]" style="opacity:0.35"></i><i class="fa-solid fa-slash text-[7px]" style="margin-left:-0.55em;opacity:0.35"></i>';
+            trayWeatherBadge.innerHTML = '<i class="fa-solid fa-cloud text-[10px]" aria-hidden="true"></i><span>No weather</span>';
+            trayWeatherBadge.title = 'Weather needs an exact location';
         } else {
             // Has coordinates — show loading placeholder, then update async
+            trayWeatherBadge.removeAttribute('title');
             trayWeatherBadge.className = 'inline-flex items-center gap-1 text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-sky-500/10 text-sky-300';
             trayWeatherBadge.innerHTML = '<i class="fa-solid fa-cloud text-[10px] opacity-40"></i>';
             if (typeof fetchWeatherForCoords === 'function') {
@@ -2186,8 +2339,10 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const doneBtn = document.getElementById('trayDoneToggleBtn');
     const starBtn = document.getElementById('trayStarToggleBtn');
 
-    doneBtn.innerHTML = isDone ? '<i class="fa-solid fa-arrow-rotate-left"></i> Not done' : '<i class="fa-solid fa-check"></i> Mark done';
+    // UX-B-13 (batch 26, 23 Dec 2026): same words as the Saved list (batch 21): "Mark visited" / "Not visited". Before: "Mark done" / "Not done".
+    doneBtn.innerHTML = isDone ? '<i class="fa-solid fa-arrow-rotate-left" aria-hidden="true"></i> Not visited' : '<i class="fa-solid fa-check" aria-hidden="true"></i> Mark visited';
     doneBtn.onclick = function() {
+        s2gHaptic('medium');   // UX-B-23 (batch 27): medium tick for Mark visited / Not visited (visual: card closes, pin restyles)
         if(typeof updateCloudAction === 'function') updateCloudAction(spotObj.rowid, 'update_status', isDone ? 'Pending' : 'Done');
         dismissMapDetailTrayHUDCard();
     };
@@ -2197,6 +2352,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
         const nowStarred  = !isStarredBool;
         const newPriority = nowStarred ? 'Starred' : 'Normal';
         isStarredBool     = nowStarred;  // keep closure in sync for repeated taps
+        s2gHaptic('light');   // UX-B-23 (batch 27): light tick on Star / Unstar (visual: label + amber flash)
 
         // ── Phase 1 (sync): button label + glow — committed to DOM before
         // any compositing layer is created.  iOS will rasterise the GPU layer
@@ -2265,55 +2421,31 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     }
 
     // ── Done-state treatment ──────────────────────────────────────────────────
-    // Every interactive element is dimmed/greyed individually — no parent filter,
-    // which would also dim the Undo button.  Only Undo stays fully active.
-    // Mirrors the done-card approach used in the expanded itinerary timeline.
+    // UX-B-14 (batch 26, 23 Dec 2026): Before: Details, Open in Maps, Open link and Star were 40 % opacity +
+    // pointer-events:none (text ≈ 1.9–2.6:1 on the card, no reason given), badges 30–35 %. Now: every action
+    // still works and keeps ≥ 4.5:1 text; only the visual weight drops (the primary turns into an outlined
+    // button via #mapDetailTrayHUD.is-visited in style.css) and a "✓ Visited" tag says why the card looks quieter.
     const _frontFace = tray.querySelector('.flip-card-front-face');
     const _refBtn    = document.getElementById('trayOpenReferenceBtn');
     const _flipBtn   = document.getElementById('trayFlipToBackBtn');
-    const _distBadge = document.getElementById('trayDistanceBadge');
+    tray.classList.toggle('is-visited', isDone);
 
     if (isDone) {
-        // Tray card — subtle grey bg (same values as itin-done-card CSS rule)
         if (_frontFace) {
-            _frontFace.style.backgroundColor = 'rgba(15,23,42,0.60)';
-            _frontFace.style.borderColor     = 'rgba(100,116,139,0.18)';
+            _frontFace.style.backgroundColor = '';
+            _frontFace.style.borderColor     = '';
         }
-
-        // Badges — wash out
         ['trayCityBadge','trayStarredBadge','trayBookedBadge'].forEach(id => {
             const el = document.getElementById(id);
-            if (el) el.style.opacity = '0.35';
+            if (el) el.style.opacity = '';
         });
-        if (trayWeatherBadge) trayWeatherBadge.style.opacity = '0.30';
+        if (trayWeatherBadge) trayWeatherBadge.style.opacity = '';
 
-        // Distance badge — strip pink/amber, go grey
-        if (_distBadge) _distBadge.className =
-            'text-xs font-mono font-bold px-2 py-1 rounded-lg shrink-0 h-fit bg-slate-800/20 text-slate-600 opacity-40';
-
-        // Open Reference — strip gradient, grey + no-click
-        if (_refBtn) _refBtn.className =
-            'flex-1 bg-slate-800/40 border border-slate-700/30 text-slate-600 text-center text-xs font-bold py-3.5 rounded-xl flex items-center justify-center opacity-40 pointer-events-none';
-
-        // Directions — grey + no-click
-        actionBtn.className =
-            'px-4 bg-slate-800/30 border border-slate-700/20 text-slate-600 flex items-center justify-center rounded-xl text-xs font-bold h-12 whitespace-nowrap opacity-40 pointer-events-none';
-
-        // Ticket row — hide when done
-        const _ticketRow = document.getElementById('trayTicketRow');
-        if (_ticketRow) _ticketRow.classList.add('hidden');
-
-        // Details flip button — grey + no-click
-        if (_flipBtn) _flipBtn.className =
-            'text-slate-600 bg-slate-950/50 border border-slate-800/30 px-2.5 py-1.5 rounded-lg text-[11px] font-black tracking-wide mr-auto opacity-40 pointer-events-none';
-
-        // Star toggle — grey + no-click
-        starBtn.className =
-            'text-xs px-3 py-2 font-black rounded-lg bg-slate-950/50 border border-slate-800/30 text-slate-600 opacity-40 pointer-events-none';
-
-        // Undo — muted pink, fully active (matches itinerary card done-state Undo)
-        doneBtn.className =
-            'text-xs px-3 py-2 font-bold rounded-lg bg-pink-600/10 border border-pink-600/20 text-pink-400 active:bg-pink-600/20';
+        if (_refBtn) _refBtn.className = 'v6-spot-secondary';
+        if (_flipBtn) _flipBtn.className = 'v6-spot-tool v6-spot-more';
+        starBtn.className = 'v6-spot-tool';
+        // "Not visited" — the undo of this state stays easy to find
+        doneBtn.className = 'v6-spot-tool v6-spot-undo-visited';
 
     } else {
         // Normal state — restore all defaults
@@ -2659,6 +2791,7 @@ function _applyMapWeatherData(w) {
         _ww.dataset.temp = (w.temp != null && isFinite(w.temp)) ? String(w.temp) : '';
         _ww.dataset.desc = (w.code != null && typeof _wmoDescription === 'function') ? _wmoDescription(w.code)
                          : _s2gDescFromIcon(w.iconClass);
+        _ww.dataset.at = String(w.fetchedAt || Date.now());   // UX-D-34 (batch 32, 23 Dec 2026): reading time for the pill's as-of
     }
     _setMapWeatherWidgetContent(
         `<i class="fa-solid ${w.iconClass} text-[12px] shrink-0"></i>` +
@@ -2770,6 +2903,17 @@ let _sgCenterSolarAlt    = -90;  // current solar altitude at grid centre (degre
 let _sgCenterDarknessMod = 1.0;  // 0.05 (day) → 1.0 (astronomical night)
 let _sgTonightIndices    = [];   // [{index, timeStr}] — tonight's astronomical night hours in the 48-h hourly forecast
 let _sgSpotDetailData    = null; // last hitbox tapped for bottom HUD
+// UX-D-08 (batch 31, 23 Dec 2026): "Colours" hides only the colour (blobs + light-pollution tiles); labels stay.
+let _sgShowColours       = true;
+// UX-D-11 (batch 31, 23 Dec 2026): honest grid status. Before: a fixed 4 s "Fetching grid data…" timer, failed
+// points scored with default weather (cloud 50, humidity 70) and drawn like real ones, errors only in the console.
+// Now: a counted state read by aap.js (sgPaintOverlayStatus): loading "12 of 27", partial "18 of 27 · Retry missing",
+// total failure / busy (429) / offline with Retry; failed points are left out, never guessed.
+let _sgGrid = { phase: 'idle', total: 0, done: 0, ok: 0, failed: [], busy: false, at: null, key: '' };
+function _sgGridCount(radiusKm) {
+    return radiusKm <= 50 ? 13 : radiusKm <= 100 ? 19 : radiusKm <= 200 ? 27 : radiusKm <= 400 ? 37 : 49;
+}
+function _sgNotifyGrid() { if (typeof sgPaintOverlayStatus === 'function') { try { sgPaintOverlayStatus(_sgGrid); } catch (e) { console.warn(e); } } }
 
 // ── UX-D-26 (batch 19, 21 Dec 2026): collapsible map credit ─────────
 var _s2gAttrCtrl = null;
@@ -2846,7 +2990,7 @@ function sgActivateOverlay(radiusKm) {
             }
         );
     }
-    if (!leafletMapInstance.hasLayer(_sgLpTileLayer)) {
+    if (_sgShowColours && !leafletMapInstance.hasLayer(_sgLpTileLayer)) {   // UX-D-08 (batch 31)
         _sgLpTileLayer.addTo(leafletMapInstance);
     }
 
@@ -2858,6 +3002,7 @@ function sgActivateOverlay(radiusKm) {
     leafletMapInstance.on ('moveend zoomend', _sgOnMapMove);
 
     // 4. Initial fetch + draw
+    _sgGrid.key = '';   // UX-D-11 (batch 31): always fetch on activation
     _sgRefresh();
 }
 
@@ -2890,10 +3035,13 @@ function sgDeactivateOverlay() {
 
     _sgHeatSamples = [];
     sgHideSpotDetail();
+    _sgGrid = { phase: 'idle', total: 0, done: 0, ok: 0, failed: [], busy: false, at: null, key: '' };   // UX-D-11 (batch 31): closing mid-fetch clears the status
+    _sgNotifyGrid();
 }
 
 // ── Public: update radius and refresh ────────────────────────────
 function sgUpdateOverlayRadius(km) {
+    if (km === _sgOverlayRadiusKm && _sgGrid.phase !== 'failed') return;   // UX-D-08 (batch 31): same radius → no refetch
     _sgOverlayRadiusKm = km;
     if (_sgOverlayEnabled) _sgRefresh();
 }
@@ -2980,8 +3128,10 @@ function _sgOnMapMove() {
         _sgDrawLoadingRing(lat, lon);
     }
     // Debounced refresh only if user actually changes view significantly
+    // UX-D-11 (batch 31, 23 Dec 2026): only when the centre or radius really changed. Before: every pan/zoom
+    // refetched the whole grid (13–49 Open-Meteo calls) even though the centre is the GPS point.
     clearTimeout(_sgOnMapMove._t);
-    _sgOnMapMove._t = setTimeout(_sgRefresh, 800);
+    _sgOnMapMove._t = setTimeout(() => { if (_sgGridKey() !== _sgGrid.key) _sgRefresh(); }, 800);
 }
 
 // ── Internal: resolve best-available coords (GPS > cache > map centre)
@@ -3390,10 +3540,23 @@ async function _sgFetch7TimerCalibration(lat, lon, signal) {
 }
 
 // ── Internal: full refresh (fetch + draw) ────────────────────────
+function _sgGridKey() {
+    const { lat, lon } = _sgGetGpsCenter();
+    return `${(+lat).toFixed(3)},${(+lon).toFixed(3)},${_sgOverlayRadiusKm}`;
+}
 function _sgRefresh() {
     if (!_sgOverlayEnabled || !leafletMapInstance) return;
 
     const { lat, lon } = _sgGetGpsCenter();
+    // UX-D-11 (batch 31): offline → say so instead of drawing nothing (refreshes itself on 'online')
+    if (navigator.onLine === false) {
+        if (_sgFetchController) _sgFetchController.abort();
+        _sgHeatSamples = [];
+        if (_sgHeatCanvas) _sgHeatCanvas.getContext('2d').clearRect(0, 0, _sgHeatCanvas.width, _sgHeatCanvas.height);
+        _sgGrid = { phase: 'offline', total: 0, done: 0, ok: 0, failed: [], busy: false, at: null, key: '' };
+        _sgNotifyGrid();
+        return;
+    }
 
     if (_sgFetchController) _sgFetchController.abort();
     _sgFetchController = new AbortController();
@@ -3419,7 +3582,11 @@ function _sgRefresh() {
 
     const points = _sgSampleGrid(lat, lon, _sgOverlayRadiusKm);
     _sgSyncCanvasSize();
+    _sgHeatSamples = [];   // UX-D-11 (batch 31): old blobs are not shown as the new place's data
     _sgDrawLoadingRing(lat, lon);
+    const track = { total: points.length, done: 0, failed: [], busy: false, signal };
+    _sgGrid = { phase: 'loading', total: points.length, done: 0, ok: 0, failed: [], busy: false, at: null, key: _sgGridKey() };
+    _sgNotifyGrid();
 
     // ④ Run all three centre-calibration fetches in parallel with the grid:
     //    • AOD (aerosol optical depth)
@@ -3429,21 +3596,54 @@ function _sgRefresh() {
     Promise.all([
         _sgFetchCenterAod(lat, lon, signal),
         _sgFetch7TimerCalibration(lat, lon, signal),
-        _sgFetchGridScores(points, signal)
+        _sgFetchGridScores(points, signal, track)
     ]).then(([,, samples]) => {
-        if (!_sgOverlayEnabled) return;
+        if (!_sgOverlayEnabled || signal.aborted) return;
         _sgHeatSamples = samples;
-        // Update legend pill: moon phase + best window (centre point is always index 0)
-        if (samples.length > 0 && samples[0].hourlyScores?.length > 0) {
-            _sgUpdateLegendPillInfo(samples[0].hourlyScores);
-        } else {
-            _sgUpdateLegendPillInfo([]);
-        }
-        _sgDrawHeatCanvas();
+        _sgFinishGrid(track, samples);
     }).catch(err => {
-        if (err.name !== 'AbortError') console.warn('[SG-Heatmap] fetch error:', err);
+        if (err.name !== 'AbortError') {
+            console.warn('[SG-Heatmap] fetch error:', err);
+            if (!signal.aborted) { _sgHeatSamples = []; _sgFinishGrid({ total: points.length, failed: points.slice(), busy: false }, []); }
+        }
     });
 }
+
+// UX-D-11 (batch 31): settle the grid state, update the legend from the centre (if it loaded) and draw
+function _sgFinishGrid(track, samples) {
+    const centre = samples.find(s => s.centre);
+    _sgUpdateLegendPillInfo(centre && centre.hourlyScores?.length ? centre.hourlyScores : []);
+    _sgGrid.total  = track.total;
+    _sgGrid.done   = track.total;
+    _sgGrid.ok     = samples.length;
+    _sgGrid.failed = track.failed.slice();
+    _sgGrid.busy   = !!track.busy;
+    _sgGrid.at     = new Date();
+    _sgGrid.phase  = !samples.length ? 'failed' : track.failed.length ? 'partial' : 'done';
+    _sgDrawHeatCanvas();
+    _sgNotifyGrid();
+}
+
+// UX-D-11 (batch 31): fetch only the areas that failed and merge them in (MI-39: retry the rest, not all 49)
+function sgRetryMissingSky() {
+    if (!_sgOverlayEnabled) return;
+    if (_sgGrid.phase === 'failed' || _sgGrid.phase === 'offline' || !_sgGrid.failed.length) { _sgGrid.key = ''; _sgRefresh(); return; }
+    if (_sgFetchController) _sgFetchController.abort();
+    _sgFetchController = new AbortController();
+    const signal = _sgFetchController.signal;
+    const pts = _sgGrid.failed.slice();
+    const total = _sgGrid.total, kept = _sgHeatSamples.slice();
+    const track = { total: pts.length, done: 0, failed: [], busy: false, signal };
+    _sgGrid.phase = 'loading'; _sgGrid.done = kept.length; _sgGrid.retry = true;
+    _sgNotifyGrid();
+    _sgFetchGridScores(pts, signal, track, kept.length).then(more => {
+        if (!_sgOverlayEnabled || signal.aborted) return;
+        _sgHeatSamples = kept.concat(more);
+        _sgGrid.retry = false;
+        _sgFinishGrid({ total, failed: track.failed, busy: track.busy }, _sgHeatSamples);
+    }).catch(err => { if (err.name !== 'AbortError') console.warn('[SG-Heatmap] retry error:', err); });
+}
+window.addEventListener('online', () => { if (_sgOverlayEnabled && _sgGrid.phase === 'offline') { _sgGrid.key = ''; _sgRefresh(); } });
 
 // ── Internal: instant loading ring before fetch completes ────────
 function _sgDrawLoadingRing(lat, lon) {
@@ -3477,7 +3677,7 @@ function _sgSampleGrid(centerLat, centerLon, radiusKm) {
     const points  = [];
 
     // Always include centre
-    points.push({ lat: centerLat, lon: centerLon });
+    points.push({ lat: centerLat, lon: centerLon, centre: true });
 
     for (let i = 1; i < n; i++) {
         const r     = radiusKm * Math.sqrt(i / (n - 1));
@@ -3517,7 +3717,7 @@ function _sgExtractHourlySlot(hourly, index) {
 // Replaces current-conditions mode with a 48-h hourly forecast.
 // If no tonight hours are available (polar summer / early morning), falls back
 // to the current UTC hour in the hourly data.
-async function _sgFetchGridScores(points, signal) {
+async function _sgFetchGridScores(points, signal, track, doneOffset = 0) {
     const FIELDS = 'cloud_cover,precipitation,relative_humidity_2m,' +
                    'temperature_2m,dew_point_2m,' +
                    'wind_speed_10m,wind_speed_80m,wind_speed_180m,weather_code';
@@ -3550,16 +3750,22 @@ async function _sgFetchGridScores(points, signal) {
                         `&hourly=${FIELDS}&forecast_days=2&wind_speed_unit=ms&timezone=UTC`,
                         { signal }
                     )
-                    .then(r => r.ok ? r.json() : null)
+                    .then(r => { if (r.status === 429 && track) track.busy = true; return r.ok ? r.json() : null; })
+                    .then(j => (j && j.hourly && Array.isArray(j.hourly.time) && j.hourly.time.length) ? j : null)   // UX-D-11: empty = missing
                     .catch(() => null)
                 )
             ),
             Promise.all(bortleJobs.slice(i, i + CHUNK))
         ]);
 
+        if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
         slice.forEach((pt, j) => {
             const json   = weatherBatch[j].status === 'fulfilled' ? weatherBatch[j].value : null;
             const bortle = bortleSlice[j] ?? null;
+            if (track) track.done++;
+            // UX-D-11 (batch 31, 23 Dec 2026): no weather → this area is left out (and listed for "Retry missing").
+            // Before: scored with default weather (cloud 50, humidity 70) and drawn like real data.
+            if (!json) { if (track) track.failed.push(pt); return; }
             const elev   = json?.elevation ?? 0;
             const hourly = json?.hourly   || null;
 
@@ -3578,6 +3784,9 @@ async function _sgFetchGridScores(points, signal) {
                     });
                 });
                 score = hourlyScores.reduce((a, b) => a + b.score, 0) / hourlyScores.length;
+                // UX-D-09 follow-up (batch 23, 22 Dec 2026): the night's average cloud is a ceiling too, as in Tonight's sky
+                const cl = hourlyScores.filter(x => x.cloud != null);
+                if (cl.length && typeof _sgCloudCap === 'function') score = Math.min(score, _sgCloudCap(cl.reduce((a, x) => a + x.cloud, 0) / cl.length));
             } else {
                 // Fallback: use current hour (daytime or polar summer)
                 const h = hourly ? _sgExtractHourlySlot(hourly, fallbackIdx) : null;
@@ -3585,6 +3794,7 @@ async function _sgFetchGridScores(points, signal) {
             }
 
             results.push({
+                centre: !!pt.centre,   // UX-D-11 (batch 31): legend info comes from the centre only if it loaded
                 lat:   pt.lat,
                 lon:   pt.lon,
                 score: Math.max(0, Math.min(100, score)),
@@ -3593,6 +3803,7 @@ async function _sgFetchGridScores(points, signal) {
             });
         });
 
+        if (track && _sgGrid.phase === 'loading') { _sgGrid.done = doneOffset + track.done; _sgNotifyGrid(); }   // UX-D-11: "12 of 27"
         if (i + CHUNK < points.length) await new Promise(res => setTimeout(res, 80));
     }
     return results;
@@ -3691,7 +3902,11 @@ function _sgPointScore(current, bortle, elev, forceDarkMod) {
     // Darkness gate: use forced value when scoring known-night hours, otherwise current state
     const darkMod = (forceDarkMod !== undefined) ? forceDarkMod : _sgCenterDarknessMod;
 
-    return Math.max(0, Math.min(100,
+    // UX-D-09 follow-up (batch 23, 22 Dec 2026): clouds are a ceiling, not a weight. Before: cloud was half of
+    // the atmospheric part, so a 100% overcast point in a dark place could still score ~45 ("Fair").
+    // Now: ≥ 95% cloud → at most 10 ("Hidden"), ≥ 80% → 20, ≥ 60% → 40 (same caps as Tonight's sky, _sgCloudCap).
+    const cap = typeof _sgCloudCap === 'function' ? _sgCloudCap(cloud) : 100;
+    return Math.max(0, Math.min(100, cap,
         baseScore * seeingMod * wcPenalty * moonMod * aodMod * darkMod
     ));
 }
@@ -3717,7 +3932,7 @@ function _sgDrawHeatCanvas() {
         const blobKm = _sgOverlayRadiusKm / Math.sqrt(_sgHeatSamples.length) * 2.2;
         const blobRadiusPx = Math.max(40, _sgKmToPixels(leafletMapInstance, gLat, gLon, blobKm));
 
-        _sgHeatSamples.forEach(sample => {
+        if (_sgShowColours) _sgHeatSamples.forEach(sample => {   // UX-D-08 (batch 31): "Colours" off keeps labels only
             const pt = leafletMapInstance.latLngToContainerPoint(
                 L.latLng(sample.lat, sample.lon)
             );
@@ -3746,7 +3961,7 @@ function _sgDrawHeatCanvas() {
                 const pt = leafletMapInstance.latLngToContainerPoint(
                     L.latLng(sample.lat, sample.lon)
                 );
-                const { r, g, b } = _sgScoreToRgb(sample.score);
+                const { r, g, b } = _sgScoreTextRgb(sample.score);   // UX-D-09 follow-up (batch 23): text-safe tint
                 const label = Math.round(sample.score) + '%';
                 // Dark halo for legibility
                 ctx.strokeStyle = 'rgba(0,0,0,0.75)';
@@ -3790,29 +4005,46 @@ function sgSetCanvasVisible(visible) {
     }
 }
 
+// ── UX-D-08 (batch 31, 23 Dec 2026): colours on/off without turning the overlay off ──────────
+function sgSetColoursVisible(on) {
+    _sgShowColours = !!on;
+    if (_sgLpTileLayer && leafletMapInstance && _sgOverlayEnabled) {
+        if (_sgShowColours && !leafletMapInstance.hasLayer(_sgLpTileLayer)) leafletMapInstance.addLayer(_sgLpTileLayer);
+        if (!_sgShowColours && leafletMapInstance.hasLayer(_sgLpTileLayer)) leafletMapInstance.removeLayer(_sgLpTileLayer);
+    }
+    _sgDrawHeatCanvas();
+}
+
 // ── Public: toggle score labels (called from aap.js labels toggle) ──────────
 function sgSetShowLabels(on) {
     _sgShowLabels = !!on;
     if (_sgHeatSamples.length > 0) _sgDrawHeatCanvas();
 }
 
-// ── Internal: score → RGB (screen-blend palette) ─────────────────
-// score 0 = deep red, 30 = orange, 50 = amber, 70 = emerald, 90+ = violet
+// ── Internal: score → RGB ─────────────────────────────────────────
+// UX-D-09 follow-up (batch 23, 22 Dec 2026): colour-blind-safe single-hue ramp. Before: red → orange → amber →
+// emerald → violet (red/green, unreadable for about 1 in 12 men). Now: one blue-violet family, dim (worst) →
+// bright (best). Stops sit at each band's midpoint (SG_BANDS in aap.js), so legend, overlay blobs, gauge arc,
+// planner cards and saved-place cards all use the same six colours. Every stop is ≥ 3:1 against the sheet
+// (#161c28); adjacent stops differ by ~1.35:1 in brightness and also in saturation.
+//   Hidden #5f6589 · Very poor #7277bf · Poor #8a8fdd · Fair #a6aaee · Good #c5c8f9 · Excellent #e6e9ff
+const SG_RAMP = [
+    { t: 5,  r: 0x5f, g: 0x65, b: 0x89 },   // Hidden     (0–10)
+    { t: 15, r: 0x72, g: 0x77, b: 0xbf },   // Very poor  (11–19)
+    { t: 30, r: 0x8a, g: 0x8f, b: 0xdd },   // Poor       (20–39)
+    { t: 50, r: 0xa6, g: 0xaa, b: 0xee },   // Fair       (40–59)
+    { t: 70, r: 0xc5, g: 0xc8, b: 0xf9 },   // Good       (60–79)
+    { t: 90, r: 0xe6, g: 0xe9, b: 0xff },   // Excellent  (80–100)
+];
 function _sgScoreToRgb(score) {
-    const stops = [
-        { t: 0,   r: 220, g: 38,  b: 38  },   // red
-        { t: 30,  r: 234, g: 88,  b: 12  },   // orange
-        { t: 50,  r: 217, g: 119, b: 6   },   // amber
-        { t: 70,  r: 16,  g: 185, b: 129 },   // emerald
-        { t: 90,  r: 124, g: 58,  b: 237 },   // violet
-        { t: 100, r: 167, g: 139, b: 250 },   // light violet
-    ];
-    const s = Math.max(0, Math.min(100, score));
-    let lo = stops[0], hi = stops[stops.length - 1];
+    const stops = SG_RAMP;
+    const s = Math.max(0, Math.min(100, Number(score) || 0));
+    if (s <= stops[0].t) return { r: stops[0].r, g: stops[0].g, b: stops[0].b };
+    const last = stops[stops.length - 1];
+    if (s >= last.t) return { r: last.r, g: last.g, b: last.b };
+    let lo = stops[0], hi = last;
     for (let i = 0; i < stops.length - 1; i++) {
-        if (s >= stops[i].t && s <= stops[i + 1].t) {
-            lo = stops[i]; hi = stops[i + 1]; break;
-        }
+        if (s >= stops[i].t && s <= stops[i + 1].t) { lo = stops[i]; hi = stops[i + 1]; break; }
     }
     const t = lo.t === hi.t ? 0 : (s - lo.t) / (hi.t - lo.t);
     return {
@@ -3821,6 +4053,22 @@ function _sgScoreToRgb(score) {
         b: Math.round(lo.b + (hi.b - lo.b) * t),
     };
 }
+// UX-D-09 follow-up (batch 23, 22 Dec 2026): the same colour, lightened only as far as needed for text to
+// keep ≥ 4.5:1 on the dark sheet (#161c28). Used wherever the score colour is a text colour (gauge number,
+// labels, hourly strips, map score labels); the two dimmest stops get lighter, the rest are unchanged.
+function _sgLum(r, g, b) {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function _sgScoreTextRgb(score) {
+    let { r, g, b } = _sgScoreToRgb(score);
+    const bg = _sgLum(0x16, 0x1c, 0x28);
+    for (let i = 0; i < 20 && (_sgLum(r, g, b) + 0.05) / (bg + 0.05) < 4.5; i++) {
+        r = Math.round(r + (255 - r) * 0.1); g = Math.round(g + (255 - g) * 0.1); b = Math.round(b + (255 - b) * 0.1);
+    }
+    return { r, g, b };
+}
+function _sgRgbHex(o) { return '#' + [o.r, o.g, o.b].map(v => v.toString(16).padStart(2, '0')).join(''); }
 
 // ── Internal: Bortle class → plain-English label for the spot HUD ─
 function _sgBortleLabel(bortle) {
@@ -3841,7 +4089,7 @@ function sgShowSpotDetail(hitbox) {
     _sgSpotDetailData = hitbox;
 
     const sc = Math.round(hitbox.score || 0);
-    const { r, g, b } = _sgScoreToRgb(sc);
+    const { r, g, b } = _sgScoreTextRgb(sc);   // UX-D-09 follow-up (batch 23): text-safe tint of the ramp colour
 
     // Score chip in compact bar
     const scoreNumEl = document.getElementById('sgSpotScoreNum');
@@ -3883,7 +4131,7 @@ function sgShowSpotDetail(hitbox) {
         if (hrs.length > 0) {
             const bestStartIdx = win ? win.startIdx : 0;
             strip.innerHTML = hrs.map((h, i) => {
-                const { r: hr, g: hg, b: hb } = _sgScoreToRgb(h.score);
+                const { r: hr, g: hg, b: hb } = _sgScoreTextRgb(h.score);   // UX-D-09 follow-up (batch 23)
                 const label  = h.timeStr ? _sgFmtUtcHour(h.timeStr) : ('H' + i);   // UX-D-12 (batch 19): was UTC "HH:MM"
                 const isBest = (i === bestStartIdx || i === bestStartIdx + 1);
                 const bg     = isBest ? 'rgba(124,58,237,0.28)' : 'rgba(30,27,46,0.9)';
@@ -4223,14 +4471,42 @@ const _RTE_COLORS = {
  * Draw route polylines on the Leaflet map.
  * Uses a dedicated 'routePane' at z-350 so routes sit BELOW Leaflet's
  * overlayPane (z-400) and markerPane (z-600) — keeping all map pins visible.
- * All routes (best + alternatives) use identical styling.
  */
-function _rteDraw(routes, mode) {
+// UX-B-07 (batch 27, 23 Dec 2026): alternatives can be told apart and chosen.
+// Before: every route (best + up to 2 alternatives) was the same 6 px pink line, non-interactive; the HUD
+// only said "+2 alt", so the extra routes could not be used. Now: the chosen route is the thick pink line on
+// top; the others are 4 px grey dashed lines at 60 % opacity underneath, each with an invisible 24 px hit line
+// and an on-line label ("18 min · 6.2 km", a 44 px keyboard-reachable button). Tapping either chooses that
+// route instantly (no animation, so Reduce Motion needs nothing extra); the HUD shows its distance/time and
+// "Route 2 of 3"; the choice is saved with the route and survives a reload.
+let _rteState = null;   // { routes, mode, sel }
+const _RTE_ALT_STYLE = { color: '#94a3b8', weight: 4, opacity: 0.6, dashArray: '8 8' };
+function _rteLatLngs(route) { return route.geometry.coordinates.map(([lon, lat]) => [lat, lon]); }
+/** Point on `alt` farthest from the chosen route (where the two diverge) — the label goes there. */
+function _rteDivergePoint(alt, best) {
+    const a = alt.geometry.coordinates, b = best.geometry.coordinates;
+    if (!a.length) return null;
+    const stepA = Math.max(1, Math.floor(a.length / 40)), stepB = Math.max(1, Math.floor(b.length / 120));
+    let bestPt = a[Math.floor(a.length / 2)], bestD = -1;
+    for (let i = stepA; i < a.length - 1; i += stepA) {
+        let dmin = Infinity;
+        for (let j = 0; j < b.length; j += stepB) {
+            const dx = a[i][0] - b[j][0], dy = a[i][1] - b[j][1], d = dx * dx + dy * dy;
+            if (d < dmin) dmin = d;
+        }
+        if (dmin > bestD) { bestD = dmin; bestPt = a[i]; }
+    }
+    return [bestPt[1], bestPt[0]];
+}
+function _rteDraw(routes, mode, sel, opts) {
     if (!leafletMapInstance) return;
     _rteClearLayers();
+    sel = Math.min(Math.max(0, Number(sel) || 0), routes.length - 1);
+    _rteState = { routes, mode, sel };
 
     // Create a dedicated pane below overlayPane (z-400) so routes never
-    // cover markers, canvas overlays, or any other map elements
+    // cover markers, canvas overlays, or any other map elements.
+    // The pane stays pointer-events:none; only the alternative hit lines opt back in (leaflet-interactive).
     if (!leafletMapInstance.getPane('routePane')) {
         const pane = leafletMapInstance.createPane('routePane');
         pane.style.zIndex      = '350';
@@ -4238,49 +4514,98 @@ function _rteDraw(routes, mode) {
     }
 
     const color = _RTE_COLORS[mode] || _RTE_COLORS.car;
+    const colourLines = [];
 
-    routes.forEach((route) => {
-        // OSRM GeoJSON coords are [lon, lat]; Leaflet wants [lat, lon]
-        const latlngs = route.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
-
-        // Dark outline behind every route for contrast against light map tiles
-        const shadow = L.polyline(latlngs, {
-            color: '#1e1b2e', weight: 10, opacity: 0.32,
-            lineJoin: 'round', lineCap: 'round',
-            interactive: false, pane: 'routePane',
-        }).addTo(leafletMapInstance);
-        _rteLayers.push(shadow);
-
-        const line = L.polyline(latlngs, {
-            color,
-            weight:  6,
-            opacity: 0.90,
-            lineJoin:  'round',
-            lineCap:   'round',
-            interactive: false,
-            pane: 'routePane',
-        }).addTo(leafletMapInstance);
-        _rteLayers.push(line);
+    // Alternatives first (underneath), then the chosen route on top.
+    routes.forEach((route, i) => {
+        if (i === sel) return;
+        const latlngs = _rteLatLngs(route);
+        const line = L.polyline(latlngs, Object.assign({ lineJoin: 'round', lineCap: 'round', interactive: false, pane: 'routePane' }, _RTE_ALT_STYLE)).addTo(leafletMapInstance);
+        line._s2gAlt = true;
+        _rteLayers.push(line); colourLines.push(line);
+        // Invisible wide stroke: a 4 px line is not tappable, a 24 px band is.
+        const hit = L.polyline(latlngs, { color: '#000', weight: 24, opacity: 0, interactive: true, bubblingMouseEvents: false, pane: 'routePane', className: 'v6-rte-hit' }).addTo(leafletMapInstance);
+        hit.on('click', (e) => { if (e) L.DomEvent.stopPropagation(e); sgSelectRoute(i); });
+        _rteLayers.push(hit);
+        // On-line label: what you get if you take this one.
+        const at = _rteDivergePoint(route, routes[sel]);
+        if (at) {
+            const txt = `${_rteFormatDuration(route.duration)} · ${_rteFormatDistance(route.distance)}`;
+            const icon = L.divIcon({ className: 'v6-rte-alt-wrap', iconSize: null, iconAnchor: [0, 0],
+                html: `<span class="v6-rte-alt-lbl"><i class="fa-solid fa-route" aria-hidden="true"></i>${_s2gEsc(txt)}</span>` });
+            const mk = L.marker(at, { icon, keyboard: true, zIndexOffset: 700, title: `Use route ${i + 1} of ${routes.length}: ${txt}` });
+            mk.on('click', (e) => { if (e) L.DomEvent.stopPropagation(e); sgSelectRoute(i); });
+            mk.on('add', () => { const el = mk.getElement(); if (el) { el.setAttribute('role', 'button'); el.setAttribute('aria-label', mk.options.title);
+                el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sgSelectRoute(i); } }); } });
+            mk.addTo(leafletMapInstance);
+            _rteLayers.push(mk);
+        }
     });
 
-    // Fit the viewport to the full extent of all drawn routes
-    if (_rteLayers.length) {
+    const latlngs = _rteLatLngs(routes[sel]);
+    // Dark outline behind the chosen route for contrast against light map tiles
+    _rteLayers.push(L.polyline(latlngs, {
+        color: '#1e1b2e', weight: 10, opacity: 0.32,
+        lineJoin: 'round', lineCap: 'round',
+        interactive: false, pane: 'routePane',
+    }).addTo(leafletMapInstance));
+    const main = L.polyline(latlngs, {
+        color, weight: 6, opacity: 0.90,
+        lineJoin: 'round', lineCap: 'round',
+        interactive: false, pane: 'routePane',
+    }).addTo(leafletMapInstance);
+    _rteLayers.push(main); colourLines.push(main);
+
+    // Fit the viewport to the full extent of all drawn routes (not when the user just picked another route)
+    if (colourLines.length && !(opts && opts.keepView)) {
         try {
-            // Every route pushes [shadow, line] — only the coloured lines carry meaningful bounds.
-            // Shadow lines are always at even indices (0, 2, 4…); coloured at odd (1, 3, 5…).
-            const colourLines = _rteLayers.filter((_, i) => i % 2 === 1);
             const allBounds   = colourLines.map(l => l.getBounds());
-            const combined    = allBounds.reduce((acc, b) => acc.extend(b), allBounds[0]);
+            const combined    = allBounds.reduce((acc, b) => acc.extend(b), L.latLngBounds(allBounds[0].getSouthWest(), allBounds[0].getNorthEast()));
             leafletMapInstance.fitBounds(combined, { padding: [56, 56] });
         } catch (_) {}
     }
 }
+
+/** HUD numbers for route `sel` of `routes`. */
+function _rteHudInfo(routes, sel, extra) {
+    const r = routes[sel] || routes[0];
+    return Object.assign({
+        distance: _rteFormatDistance(r.distance),
+        duration: _rteFormatDuration(r.duration),
+        altCount: routes.length - 1, sel, total: routes.length,
+    }, extra || {});
+}
+
+/** UX-B-07 (batch 27): make route `i` the chosen (thick pink) one; HUD, storage and screen readers follow. */
+function sgSelectRoute(i) {
+    if (!_rteState || !_rteState.routes[i] || i === _rteState.sel) return;
+    const { routes, mode } = _rteState;
+    _rteDraw(routes, mode, i, { keepView: true });
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem('save2go_rte_v1') || 'null'); } catch (_) {}
+    if (data && Array.isArray(data.routes) && data.routes.length === routes.length) {
+        data.sel = i;
+        try { localStorage.setItem('save2go_rte_v1', JSON.stringify(data)); } catch (_) {}
+    }
+    const hud = document.getElementById('rteInfoHUD');
+    const prev = hud && hud._s2gInfo ? hud._s2gInfo : {};
+    _rteSetHUD(true, _rteHudInfo(routes, i, { mode, estimated: !!routes[i].estimated || prev.estimated, fromName: prev.fromName, toName: prev.toName, age: prev.age }));
+    s2gHaptic('light');
+    let live = document.getElementById('v6RteLive');
+    if (!live) { live = document.createElement('div'); live.id = 'v6RteLive'; live.className = 'sr-only'; live.setAttribute('role', 'status'); document.body.appendChild(live); }
+    live.textContent = '';
+    setTimeout(() => { live.textContent = `Route ${i + 1} of ${routes.length} chosen: ${_rteFormatDistance(routes[i].distance)}, about ${_rteFormatDuration(routes[i].duration)}`; }, 50);
+}
+window.sgSelectRoute = sgSelectRoute;
+function sgCycleRoute() { if (_rteState && _rteState.routes.length > 1) sgSelectRoute((_rteState.sel + 1) % _rteState.routes.length); }
+window.sgCycleRoute = sgCycleRoute;
 
 /** Remove every route polyline from the map and clear the array. */
 function _rteClearLayers() {
     if (!leafletMapInstance) return;
     _rteLayers.forEach(l => { try { leafletMapInstance.removeLayer(l); } catch (_) {} });
     _rteLayers = [];
+    _rteState = null;   // UX-B-07 (batch 27)
 }
 
 // ── Public API ────────────────────────────────────────────────────────────
@@ -4307,15 +4632,11 @@ async function sgActivateRoute(opts) {
         let routes = await _rteFetchOSRM(start, end, mode, _rteAbort.signal);
         let estimated = false;
         if (mode === 'foot') ({ routes, estimated } = _rteGuardWalking(routes));
-        _rteDraw(routes, mode);
+        _rteDraw(routes, mode, 0);
 
         const best = routes[0];
-        _rteSetHUD(true, {
-            mode, estimated, fromName, toName,
-            distance: _rteFormatDistance(best.distance),
-            duration: _rteFormatDuration(best.duration),
-            altCount: routes.length - 1,
-        });
+        _rteSetHUD(true, _rteHudInfo(routes, 0, { mode, estimated, fromName, toName }));   // UX-B-07 (batch 27)
+        s2gHaptic('light');   // UX-B-23 (batch 27)
         _rteHideRestoreChip();
 
         _rteToggleSettingsClearBtn(true);
@@ -4325,7 +4646,7 @@ async function sgActivateRoute(opts) {
         try {
             localStorage.setItem('save2go_rte_v1', JSON.stringify({
                 start, end, mode,
-                routes,
+                routes, sel: 0,                                              // UX-B-07 (batch 27): chosen route
                 savedAt: Date.now(),
                 fromName, toName,                                            // UX-B-29 (batch 16)
                 user: (typeof currentUser !== 'undefined' && currentUser) || null,
@@ -4337,6 +4658,7 @@ async function sgActivateRoute(opts) {
 
     } catch (err) {
         if (err.name === 'AbortError') return { ok: false, reason: 'cancelled' };
+        s2gHaptic('error');   // UX-B-23 (batch 27): double tick with the readable error the sheet shows
         // Walking server down: say so and give the straight-line distance — never a car route.
         if (mode === 'foot' && !err.noRoute) {
             console.warn('[Route] walking unavailable:', err.message);
@@ -4440,16 +4762,14 @@ function _rteRestoreFromStorage(opts) {
         let estimated = false;
         if (data.mode === 'foot') ({ routes: data.routes, estimated } = _rteGuardWalking(data.routes));
         // Re-draw the geometry immediately (no network call required)
-        _rteDraw(data.routes, data.mode || 'car');
+        // UX-B-07 (batch 27): the chosen route (data.sel) comes back as the chosen one.
+        const _sel = Math.min(Math.max(0, Number(data.sel) || 0), data.routes.length - 1);
+        _rteDraw(data.routes, data.mode || 'car', _sel);
 
-        const best = data.routes[0];
-        _rteSetHUD(true, {
+        _rteSetHUD(true, _rteHudInfo(data.routes, _sel, {
             mode: data.mode || 'car', estimated,
             fromName: data.fromName || null, toName: data.toName || null, age: _rteAgeText(data.savedAt),
-            distance: _rteFormatDistance(best.distance),
-            duration: _rteFormatDuration(best.duration),
-            altCount: data.routes.length - 1,
-        });
+        }));
         _rteToggleSettingsClearBtn(true);
         console.log('[Route] Restored from localStorage —', data.routes.length, 'route(s)');
     } catch (err) {
@@ -4483,11 +4803,19 @@ function _rteSetHUD(visible, info) {
     const modeIcon = hud.querySelector('.fa-route, .fa-car, .fa-person-walking');
     if (modeIcon) modeIcon.className = modeIcon.className.replace(/fa-(route|car|person-walking)/, info.mode === 'foot' ? 'fa-person-walking' : 'fa-car');
     hud.setAttribute('aria-label', `${modeWord} route${names ? ', ' + names.replace(' \u2192 ', ' to ') : ''}, ${info.distance || ''}, about ${info.duration || ''}${info.estimated ? ', estimated' : ''}${info.age ? ', ' + info.age : ''}`);
+    // UX-B-07 (batch 27): "+2 alt" → "Route 1 of 3" (12 px). The badge is a 44 px button that moves to the
+    // next route, so the choice also works without touching the lines (keyboard, VoiceOver).
+    hud._s2gInfo = info;
+    const total = info.total || ((info.altCount || 0) + 1), selN = (info.sel || 0) + 1;
     if (altBdg && altCnt) {
-        const hasAlt = (info.altCount || 0) > 0;
+        const hasAlt = total > 1;
         altBdg.classList.toggle('hidden', !hasAlt);
-        if (hasAlt) altCnt.textContent = `+${info.altCount} alt`;
+        if (hasAlt) {
+            altCnt.textContent = `Route ${selN} of ${total}`;
+            altBdg.setAttribute('aria-label', `Route ${selN} of ${total}. Show the next route`);
+        }
     }
+    if (total > 1) hud.setAttribute('aria-label', hud.getAttribute('aria-label') + `, route ${selN} of ${total}`);
     hud.classList.remove('hidden');
 }
 
@@ -4662,7 +4990,7 @@ function _s2gShowSelectedPin(spot) {
     const mk = spot.rowid != null ? _s2gMarkerByRow.get(String(spot.rowid)) : null;
     const src = mk && mk.getElement() ? mk.getElement().querySelector('.custom-map-cube') : null;
     el.innerHTML = '<span class="v6-selpin-ring"></span>' + (src ? src.outerHTML : '<div class="custom-map-cube"><i class="fa-solid fa-location-dot"></i></div>');
-    const cube = el.querySelector('.custom-map-cube'); if (cube) cube.classList.remove('opacity-40', 'grayscale');
+    const cube = el.querySelector('.custom-map-cube'); if (cube) cube.classList.remove('opacity-40', 'grayscale', 'is-visited');   // batch 26: selected copy at full strength
 
     // Pan so the pin sits in the middle of the visible strip above the card.
     const c = _resolveSpotCoords(spot); if (!c) return;
@@ -4674,7 +5002,9 @@ function _s2gShowSelectedPin(spot) {
     const bottomLimit = Math.min(size.y, cardTop - box.top) - 24;
     const pt = leafletMapInstance.latLngToContainerPoint(ll);
     if (bottomLimit - topLimit < 40) { _s2gSelectedPinPlace(); return; }
-    if (pt.y < topLimit || pt.y > bottomLimit || pt.x < 24 || pt.x > size.x - 24) {
+    // UX-B-25 (batch 26): a ‹ › step in day mode always centres the stop in the strip (one move; itin_map_v6 stepStop).
+    const _stepCentre = !!window._s2gSelPinCentre; window._s2gSelPinCentre = false;
+    if (_stepCentre || pt.y < topLimit || pt.y > bottomLimit || pt.x < 24 || pt.x > size.x - 24) {
         const targetY = (topLimit + bottomLimit) / 2, targetX = size.x / 2;
         const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         leafletMapInstance.panBy([pt.x - targetX, pt.y - targetY], { animate: !reduce, duration: 0.25, easeLinearity: 0.5 });

@@ -28,6 +28,7 @@
     const has = n => typeof window[n] === 'function';
     const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const DAY_RADIUS_KM = 40;
+    // UX-B-37 (batch 23, 22 Dec 2026): day-trip distances and the "more than 40 km away" note use s2gFmtDistance (follows Distance units)
     const DAYTRIP_GROUP_KM = 30;
     const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     const pad = n => String(n).padStart(2, '0');
@@ -602,7 +603,7 @@
         if (!wantsFood) notes.trip.push(Array.isArray(cfg.meals) ? 'No meals planned' : 'No meals planned — add Food to your categories to include lunch and dinner');
         const tooFar = groups.filter(g => km(base, g.c) > 200);
         const tripN = farWanted.length - tooFar.reduce((a, g) => a + g.items.length, 0);
-        if (tripN) notes.trip.push(`${tripN} ${tripN === 1 ? 'spot is' : 'spots are'} more than ${DAY_RADIUS_KM} km away — kept as day trips`);
+        if (tripN) notes.trip.push(`${tripN} ${tripN === 1 ? 'spot is' : 'spots are'} more than ${s2gFmtDistance(DAY_RADIUS_KM * 1000)} away — kept as day trips`);
         if (tooFar.length) notes.trip.push(`Too far for a day trip (needs its own stay): ${tooFar.slice().sort((a, b) => b.items.length - a.items.length).slice(0, 4).map(g => g.items[0].s.spot_name).join(', ')}${tooFar.length > 4 ? '…' : ''}`);
         if (leftover) notes.trip.push(`${leftover} more matching ${leftover === 1 ? 'spot' : 'spots'} nearby didn't fit — add a day or move unfinished stops later`);
         if (noLoc.length) notes.trip.push(`${noLoc.length} ${noLoc.length === 1 ? 'spot has' : 'spots have'} no location and ${noLoc.length === 1 ? 'was' : 'were'} left out`);
@@ -961,7 +962,7 @@
             ${dayNotes.map(n => `<div class="v6-pn-line">${esc(n)}</div>`).join('')}
             ${trip.map(n => `<div class="v6-pn-line is-sub">${esc(n)}</div>`).join('')}
             ${trips.length ? `<div class="v6-pn-title">Day trips</div>` + trips.slice(0, 6).map((t, i) =>
-                `<div class="v6-pn-trip"><span><b>${esc(t.label)}</b>${t.count > 1 ? ` + ${t.count - 1} more` : ''} · ${t.km} km</span><button data-trip="${i}">Add as day</button></div>`).join('') : ''}
+                `<div class="v6-pn-trip"><span><b>${esc(t.label)}</b>${t.count > 1 ? ` + ${t.count - 1} more` : ''} · ${s2gFmtDistance(t.km * 1000)}</span><button data-trip="${i}">Add as day</button></div>`).join('') : ''}
           </div>`;
         box.querySelector('.v6-pn-head').onclick = () => {
             const b = box.querySelector('.v6-pn-body'); const now = b.classList.toggle('hidden');
@@ -988,7 +989,7 @@
             ${dayNotes.map(n => `<div class="v6-pn-line">${esc(n)}</div>`).join('')}
             ${trip.map(n => `<div class="v6-pn-line is-sub">${esc(n)}</div>`).join('')}
             ${trips.length ? `<div class="v6-pn-title">Day trips</div>` + trips.slice(0, 6).map((t, i) =>
-                `<div class="v6-pn-trip"><span><b>${esc(t.label)}</b>${t.count > 1 ? ` + ${t.count - 1} more` : ''} · ${t.km} km</span><button data-trip="${i}">Add as day</button></div>`).join('') : ''}
+                `<div class="v6-pn-trip"><span><b>${esc(t.label)}</b>${t.count > 1 ? ` + ${t.count - 1} more` : ''} · ${s2gFmtDistance(t.km * 1000)}</span><button data-trip="${i}">Add as day</button></div>`).join('') : ''}
           </div>`;
         box.querySelector('.v6-pn-head').onclick = () => {
             const b = box.querySelector('.v6-pn-body'); const now = b.classList.toggle('hidden');

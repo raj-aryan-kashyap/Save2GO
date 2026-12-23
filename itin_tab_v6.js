@@ -1,5 +1,6 @@
 // ================================================================
 // UX-B-37 (batch 16, 21 Dec 2026): walk totals and nearby-spot distances use the app's one formatter s2gFmtDistance (aap.js).
+// UX-B-37 (batch 23, 22 Dec 2026): the trip total "N km on foot" now uses it too, so it follows Distance units (was toFixed(1) + km).
 //  itin_tab_v6.js  —  Save2Go V6 · itinerary tab
 //
 //  1. Trips list (Happening now / Upcoming / Past) + day agenda with travel
@@ -169,6 +170,9 @@
         if (!backend) return;
         const p = pending(); p[itin.id] = del ? 'delete' : 'save'; setPending(p);
         if (!navigator.onLine) { setSync(itin.id, 'offline'); return; }
+        // UX-A-21 (batch 23, 22 Dec 2026): a profile made offline isn't on the sheet yet (or its name was taken
+        // meanwhile): its trip changes wait in the queue and are sent after "Profile synced" (aap.js).
+        if (typeof window.s2gProfileWaiting === 'function' && window.s2gProfileWaiting(user)) { setSync(itin.id, 'offline'); return; }
         setSync(itin.id, 'syncing');
         const payload = { action: 'sync_itinerary', user, itin_id: itin.id, method: del ? 'delete' : 'save', data: del ? undefined : slim(real || itin) };
         try {
@@ -653,7 +657,7 @@
             <div><b>${rd.length}</b><span>day${rd.length !== 1 ? 's' : ''}</span></div>
             <div><b>${tot.n}</b><span>stops</span></div>
             <div><b>${tot.done}</b><span>done</span></div>
-            <div><b>${tot.walk.toFixed(1)}</b><span>km on foot</span></div>
+            <div><b>${(() => { const f = s2gFmtDistance(tot.walk * 1000).split('\u00a0'); return f[0] + '</b><span>' + (f[1] || 'km') + ' on foot'; })()}</span></div>
             ${cur ? `<div><b>≈ ${money(costs[cur], cur)}</b><span>entry fees</span></div>` : ''}
           </div>
           ${it.config && it.config.base && it.config.base.source !== 'centre' ? `<div class="v6-row-sub" style="margin:2px 4px 0">Staying at ${esc(it.config.base.label)}</div>` : ''}

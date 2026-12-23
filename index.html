@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <!-- UX-0-03 (17 Dec 2026): pinch-zoom allowed. Was "maximum-scale=1.0, user-scalable=no". -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- UX-A-09 (batch 24, 23 Dec 2026): viewport-fit=cover so env(safe-area-inset-*) is reported; style.css pads the header and tab bar with it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Save2Go</title>
     <script>
         // UX-A-35 (batch 13, 21 Dec 2026): one place that catches unexpected errors.
@@ -107,7 +108,7 @@
 <body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col overflow-hidden selection:bg-transparent select-none">
 
     <!-- Full-screen launch loader — lives at body root so no parent can clip or block it -->
-    <div id="mapCanvasWarmupLoader" class="v6-launch" style="position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:all;touch-action:none;" role="status" aria-live="polite">
+    <div id="mapCanvasWarmupLoader" class="v6-launch" style="position:fixed;inset:0;z-index:var(--z-launch, 99999);display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:all;touch-action:none;" role="status" aria-live="polite">
         <img src="save2go_app_icon_192x192.png" alt="" class="v6-launch-mark" width="72" height="72">
         <div class="v6-launch-name">Save2Go</div>
         <div class="v6-launch-bar" aria-hidden="true"><span></span></div>
@@ -175,14 +176,14 @@
          the nav's own bg-slate-900/90 renders on top and hides the overlay underneath. -->
     <div id="trayBlurBackdrop" class="fixed top-0 left-0 right-0 bottom-0 bg-slate-950/60 backdrop-blur-md z-[488] hidden transition-opacity duration-300"></div>
 
-    <div id="globalToastSpeechBubbleHUD" class="fixed z-[99999] pointer-events-none hidden max-w-[240px] w-full filter drop-shadow-xl h-0 w-0 overflow-visible">
+    <div id="globalToastSpeechBubbleHUD" class="fixed pointer-events-none hidden max-w-[240px] w-full filter drop-shadow-xl h-0 w-0 overflow-visible">
         <div class="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-700 text-slate-200 text-[11px] font-bold p-3 rounded-2xl text-center relative shadow-2xl leading-relaxed w-[240px]">
             <span id="speechBubbleTextContainer">Message context</span>
             <div id="bubblePointerNode" class="absolute -bottom-1.5 w-3 h-3 bg-slate-950 border-r border-b border-slate-700 rotate-45"></div>
         </div>
     </div>
 
-    <div id="noteExpandedOverlayHUD" class="fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[99999] flex items-center justify-center p-6 hidden transition-all duration-200">
+    <div id="noteExpandedOverlayHUD" class="fixed inset-0 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-6 hidden transition-all duration-200">
         <div id="noteExpandedOverlayCard" class="w-full max-w-sm bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col gap-3">
             <div class="flex justify-between items-center border-b border-slate-800/60 pb-2">
                 <span class="text-[10px] uppercase font-black tracking-widest text-pink-500">Expanded View</span>
@@ -194,17 +195,17 @@
         </div>
     </div>
 
-    <div id="gpsInstructionsOverlayModal" role="alertdialog" aria-modal="true" aria-labelledby="gpsModalTitle" aria-describedby="gpsModalMessage" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[9999] flex items-center justify-center p-6 hidden">
+    <div id="gpsInstructionsOverlayModal" role="alertdialog" aria-modal="true" aria-labelledby="gpsModalTitle" aria-describedby="gpsModalMessage" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-6 hidden">
         <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl text-center">
             <div id="gpsModalIcon" class="text-3xl text-red-500"><i class="fa-solid fa-location-crosshairs"></i></div>
-            <h3 id="gpsModalTitle" class="text-sm font-black text-slate-200 uppercase tracking-wider mt-2">Location Error</h3>
+            <h3 id="gpsModalTitle" class="text-sm font-black text-slate-200 uppercase tracking-wider mt-2">Location unavailable</h3>
             <p id="gpsModalMessage" class="text-xs text-slate-400 leading-relaxed font-medium">
                 Your device location setting is turned off or blocked. Please enable device location inside your phone settings and try again.
             </p>
             <!-- UX-A-27 (batch 14, 21 Dec 2026): numbered steps for this platform when location is blocked, and a status line for Try again -->
             <ol id="gpsModalSteps" class="v6-gps-steps hidden"></ol>
             <p id="gpsModalNote" class="v6-gps-note" role="status" aria-live="polite"></p>
-            <button id="gpsModalPrimaryBtn" onclick="document.getElementById('gpsInstructionsOverlayModal').classList.add('hidden')" class="w-full py-3 bg-gradient-to-r from-pink-600 to-purple-600 font-bold text-xs uppercase tracking-wider rounded-xl text-white">Got It</button>
+            <button id="gpsModalPrimaryBtn" onclick="document.getElementById('gpsInstructionsOverlayModal').classList.add('hidden')" class="w-full py-3 bg-gradient-to-r from-pink-600 to-purple-600 font-bold text-xs uppercase tracking-wider rounded-xl text-white">OK</button>
         </div>
     </div>
 
@@ -224,6 +225,9 @@
                     <span id="v6SearchModeLive" class="sr-only" role="status" aria-live="polite"></span>
                     <!-- UX-C-22 (17 Dec 2026): visible clear button (hidden by CSS while the field is empty) -->
                     <button id="v6SearchClear" type="button" class="v6-search-clear" aria-label="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <!-- UX-A-24 (batch 25, 23 Dec 2026): a visible Search button (44 px hit area), shown when there is text, so the
+                         search can be run without the keyboard's Return key. Before: Enter only. -->
+                    <button id="v6SearchGo" type="button" class="v6-search-go" aria-label="Search"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
                 </label>
                 <button id="v6AvatarBtn" class="v6-avatar" aria-label="Account, sync, tasks and settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="v6Hub">
                     <span id="v6AvatarInitials">?</span>
@@ -250,7 +254,7 @@
                         <!-- Row 0 — Synced Live Data -->
                         <div class="flex items-center gap-1.5" style="height:16px;">
                             <span id="networkIndicator" class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                            <span id="syncText" class="text-[9px] font-mono text-slate-500 whitespace-nowrap">Loading Cache...</span>
+                            <span id="syncText" class="text-[9px] font-mono text-slate-500 whitespace-nowrap">Loading saved spots…</span>
                         </div>
                         <!-- Row 1 — GPS Status (compact inline; styled by updateGpsHudStatus) -->
                         <div class="flex items-center" style="height:16px;">
@@ -425,22 +429,12 @@
                          style="max-height:calc(85vh - 160px);"
                          onscroll="_filterSheetSyncFades(this)">
 
+                        <!-- UX-C-25 (batch 29, 23 Dec 2026): legacy panel, never shown (#unifiedFilterSheet is replaced by the V6 sheet).
+                             Before: "AI Smart Search" / "Keyword Search" titles and 10 px hints ("Ask AI to filter…", "Search across all spot fields…").
+                             Now: titles and hints removed; the ids smart_search.js / filter_v6.js / ui_v6.js still use stay, text ≥ 12 px. -->
                         <!-- ── AI Smart Search ─────────────────────── -->
                         <div class="mb-4 rounded-2xl border border-violet-500/25 overflow-hidden"
                              style="background:linear-gradient(135deg,rgba(139,92,246,0.11) 0%,rgba(236,72,153,0.07) 100%);">
-                            <!-- Title row -->
-                            <div class="flex items-center gap-2 px-3.5 pt-3 pb-1.5">
-                                <div class="flex items-center justify-center w-6 h-6 rounded-lg shrink-0"
-                                     style="background:rgba(139,92,246,0.22);">
-                                    <i class="fa-solid fa-wand-magic-sparkles text-violet-400 text-[10px]"></i>
-                                </div>
-                                <span class="text-[12px] font-black text-violet-200 tracking-tight">AI Smart Search</span>
-                            </div>
-                            <!-- Hint row -->
-                            <div class="flex items-start gap-2 px-3.5 pb-2.5">
-                                <i class="fa-solid fa-circle-question text-violet-500/60 text-[10px] mt-0.5 shrink-0"></i>
-                                <span class="text-[10px] font-medium text-slate-500 leading-relaxed">Ask AI to filter based on your keyword. Paste/Type full sentence or keyword.</span>
-                            </div>
                             <!-- Input + Send row -->
                             <div class="flex items-center gap-2 px-3 pb-3">
                                 <input id="aiAssistFilterInput"
@@ -448,14 +442,14 @@
                                        placeholder="Quiet garden, near Eiffel Tower…"
                                        autocomplete="off"
                                        onkeydown="ssHandleInputKeydown(event)"
-                                       class="flex-1 bg-slate-950/70 border border-slate-700/50 rounded-xl px-3 py-2 text-[11px] text-slate-300 outline-none transition-colors"
+                                       class="flex-1 bg-slate-950/70 border border-slate-700/50 rounded-xl px-3 py-2 text-[12px] text-slate-300 outline-none transition-colors"
                                        style="-webkit-appearance:none;appearance:none;">
                                 <button id="ssSmartSearchSendBtn"
                                         class="flex items-center justify-center w-8 h-8 rounded-xl border shrink-0 transition-all"
                                         style="background:rgba(139,92,246,0.18);border-color:rgba(139,92,246,0.32);-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;"
                                         onclick="submitSmartSearch()"
                                         aria-label="Run Search">
-                                    <i id="ssSmartSearchSendIcon" class="fa-solid fa-paper-plane text-violet-400 text-[11px]"></i>
+                                    <i id="ssSmartSearchSendIcon" class="fa-solid fa-paper-plane text-violet-400 text-[12px]"></i>
                                 </button>
                             </div>
 
@@ -469,14 +463,14 @@
                                 <div class="flex items-center gap-1.5 mb-2">
                                     <span id="ssAiBadgeDot" class="w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0"></span>
                                     <span id="ssAiBadgeText"
-                                          class="text-[10px] font-bold tracking-wide"
+                                          class="text-[12px] font-bold tracking-wide"
                                           style="color:rgba(167,139,250,0.85);">
                                         AI is refining...
                                     </span>
                                     <!-- Reset link — revealed only when chips have been removed -->
                                     <button id="ssResetLink"
                                             onclick="_ssResetChips()"
-                                            class="hidden ml-auto text-[10px] text-slate-500 underline underline-offset-2 transition-opacity"
+                                            class="hidden ml-auto text-[12px] text-slate-500 underline underline-offset-2 transition-opacity"
                                             style="-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;">
                                         Reset
                                     </button>
@@ -492,20 +486,20 @@
                             <div id="customFiltersSection" class="hidden px-3 pb-3">
                                 <!-- Header row: label + broom button -->
                                 <div class="flex items-center justify-between mb-2">
-                                    <span class="text-[10px] font-black uppercase tracking-widest"
+                                    <span class="text-[12px] font-black uppercase tracking-widest"
                                           style="color:rgba(167,139,250,0.65);">Custom Filters</span>
                                     <button onclick="_ssBroomConfirm()"
                                             class="flex items-center justify-center w-6 h-6 rounded-lg transition-all active:scale-90"
                                             style="background:rgba(139,92,246,0.22);border:1px solid rgba(139,92,246,0.45);-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;"
                                             aria-label="Clear all custom filters">
-                                        <i class="fa-solid fa-broom text-[9px]" style="color:#a78bfa;"></i>
+                                        <i class="fa-solid fa-broom text-[12px]" style="color:#a78bfa;"></i>
                                     </button>
                                 </div>
                                 <!-- Filter pill buttons injected here by renderCustomFilterButtons() -->
                                 <div id="customFilterButtonsGrid" class="flex flex-wrap gap-1.5"></div>
                                 <!-- Transient notice: fallback warning / no-results -->
                                 <div id="ssFilterNotice"
-                                     class="hidden mt-2 text-[9px] font-medium leading-relaxed px-0.5"
+                                     class="hidden mt-2 text-[12px] font-medium leading-relaxed px-0.5"
                                      style="color:rgba(148,163,184,0.7);">
                                 </div>
                             </div>
@@ -514,19 +508,6 @@
                         <!-- ── Keyword Search ─────────────────────────────── -->
                         <div class="mb-4 rounded-2xl border overflow-hidden"
                              style="border-color:rgba(236,72,153,0.20);background:linear-gradient(135deg,rgba(236,72,153,0.07) 0%,rgba(15,23,42,0.55) 100%);">
-                            <!-- Title row -->
-                            <div class="flex items-center gap-2 px-3.5 pt-3 pb-1.5">
-                                <div class="flex items-center justify-center w-6 h-6 rounded-lg shrink-0"
-                                     style="background:rgba(236,72,153,0.18);">
-                                    <i class="fa-solid fa-magnifying-glass text-pink-400 text-[10px]"></i>
-                                </div>
-                                <span class="text-[12px] font-black text-pink-200 tracking-tight">Keyword Search</span>
-                            </div>
-                            <!-- Hint row -->
-                            <div class="flex items-start gap-2 px-3.5 pb-2.5">
-                                <i class="fa-solid fa-circle-info text-pink-500/50 text-[10px] mt-0.5 shrink-0"></i>
-                                <span class="text-[10px] font-medium text-slate-500 leading-relaxed">Search across all spot fields. Saves as a reusable filter chip.</span>
-                            </div>
                             <!-- Input + Send row -->
                             <div class="flex items-center gap-2 px-3 pb-3">
                                 <input id="kwSearchInput"
@@ -534,14 +515,14 @@
                                        placeholder="Ramen, rooftop, Tokyo…"
                                        autocomplete="off"
                                        onkeydown="kwHandleKeydown(event)"
-                                       class="flex-1 bg-slate-950/70 border border-slate-700/50 rounded-xl px-3 py-2 text-[11px] text-slate-300 outline-none transition-colors"
+                                       class="flex-1 bg-slate-950/70 border border-slate-700/50 rounded-xl px-3 py-2 text-[12px] text-slate-300 outline-none transition-colors"
                                        style="-webkit-appearance:none;appearance:none;">
                                 <button id="kwSearchSendBtn"
                                         class="flex items-center justify-center w-8 h-8 rounded-xl border shrink-0 transition-all"
                                         style="background:rgba(236,72,153,0.15);border-color:rgba(236,72,153,0.30);-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;"
                                         onclick="submitKeywordSearch()"
                                         aria-label="Search">
-                                    <i id="kwSearchSendIcon" class="fa-solid fa-magnifying-glass text-pink-400 text-[11px]"></i>
+                                    <i id="kwSearchSendIcon" class="fa-solid fa-magnifying-glass text-pink-400 text-[12px]"></i>
                                 </button>
                             </div>
                         </div>
@@ -778,18 +759,19 @@
             <div id="sgHeatLegendPill"
                  class="hidden fixed left-3 z-[460] pointer-events-auto select-none"
                  style="top:50%;transform:translateY(-50%);"
-                 onclick="sgOpenHeatmapControls()"
-                 aria-label="Heatmap legend – tap to open controls">
+                 onclick="sgOpenHeatmapControls()" tabindex="0"
+                 onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();sgOpenHeatmapControls();}"
+                 aria-label="Heatmap legend – tap to open controls"><!-- UX-D-07 (batch 31): keyboard-reachable; focus returns here when the sheet closes -->
                 <div class="flex flex-col items-center gap-1.5 bg-slate-900/90 backdrop-blur border border-slate-700/60 rounded-2xl px-2.5 py-3 shadow-2xl"
                      style="box-shadow:0 4px 24px rgba(0,0,0,0.6),0 0 0 1px rgba(167,139,250,0.15);">
                     <!-- Sliders icon -->
                     <i class="fa-solid fa-sliders text-violet-400 text-[13px] mb-0.5"></i>
                     <!-- Label: Best -->
-                    <span class="text-[9px] font-bold text-violet-300 tracking-widest uppercase">Best</span>
-                    <!-- Gradient strip -->
-                    <div class="w-3 rounded-full" style="height:72px;background:linear-gradient(to bottom,#a78bfa,#34d399,#fbbf24,#f97316,#dc2626);"></div>
-                    <!-- Label: Poor -->
-                    <span class="text-[9px] font-bold text-red-400 tracking-widest uppercase">Poor</span>
+                    <span class="text-[9px] font-bold text-violet-300 tracking-widest uppercase">Excellent</span>
+                    <!-- Gradient strip: UX-D-09 follow-up (batch 23, 22 Dec 2026) single-hue ramp, dim = hidden → bright = excellent (was red→green) -->
+                    <div class="w-3 rounded-full" style="height:72px;background:linear-gradient(to top,#5f6589,#7277bf,#8a8fdd,#a6aaee,#c5c8f9,#e6e9ff);"></div>
+                    <!-- Label: Hidden -->
+                    <span class="text-[9px] font-bold text-slate-300 tracking-widest uppercase">Hidden</span>
                     <!-- Moon phase — updated by map.js _sgUpdateLegendPillInfo -->
                     <div class="w-px bg-slate-700 my-0.5" style="height:8px;"></div>
                     <div id="sgMoonPhaseInfo" class="flex flex-col items-center gap-0.5">
@@ -805,100 +787,72 @@
                         <i class="fa-solid fa-clock text-[7px] text-violet-400"></i>
                         <span id="sgBestWindowInfo" class="text-[7px] font-bold text-violet-300 text-center leading-tight" style="max-width:38px">--</span>
                     </div>
+                    <!-- UX-D-11 (batch 31, 23 Dec 2026): honest grid status in the bar (loading count, partial + Retry missing, failure) -->
+                    <div id="sgOverlayStatusBar" class="sg-ovl-status sg-ovl-bar" role="status" aria-live="polite" hidden></div>
                 </div>
             </div>
 
-            <!-- ── Stargazing Heatmap Controls Side Drawer ───────────────────────── -->
-            <div id="sgHeatControlsBackdrop"
-                 class="hidden fixed left-0 right-0 bottom-0 z-[461] bg-black/40 backdrop-blur-[1px]"
-                 style="top:108px;"
-                 onclick="sgCloseHeatmapControls()"></div>
-            <div id="sgHeatControlsDrawer"
-                 class="hidden fixed left-0 bottom-0 z-[462] w-64 bg-slate-900 border-r border-slate-700/60 shadow-2xl flex flex-col"
-                 style="top:108px;box-shadow:4px 0 32px rgba(0,0,0,0.7);">
-                <!-- Header -->
-                <div class="flex items-center justify-between px-4 pt-5 pb-3 border-b border-slate-800">
-                    <div class="flex items-center gap-2">
-                        <div class="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center">
-                            <i class="fa-solid fa-star text-violet-400 text-[11px]"></i>
-                        </div>
-                        <span class="text-[13px] font-black text-slate-100 tracking-wide">Sky overlay</span>
-                    </div>
-                    <button onclick="sgCloseHeatmapControls()" class="w-7 h-7 rounded-xl bg-slate-800 flex items-center justify-center active:scale-95">
-                        <i class="fa-solid fa-xmark text-slate-400 text-[12px]"></i>
-                    </button>
+            <!-- ── Sky overlay controls sheet ───────────────────────────────────────
+                 UX-D-07 / UX-D-08 (batch 31, 23 Dec 2026): a V6 bottom sheet (role=dialog, aria-modal; backdrop, close,
+                 Escape and phone Back close it). Before: a 256 px legacy side drawer at top:108px with 40×20 toggles
+                 (no switch role), a 9 px uppercase caption, "Colour layer" that turned the whole overlay off, and no
+                 radius control (it lived only in Tonight's sky, which closes when the overlay starts).
+                 Now: status line → legend → "Show on the map" switches (Colours, Score labels; the whole row toggles,
+                 role=switch + aria-checked, ✓ knob) → Search radius (fetch on release) → Turn off sky overlay. -->
+            <div id="sgHeatControlsBackdrop" class="v6-sheet-overlay hidden" onclick="sgCloseHeatmapControls()"></div>
+            <div id="sgHeatControlsDrawer" class="v6-sheet sg-ctl-sheet" role="dialog" aria-modal="true" aria-labelledby="sgCtlTitle" aria-hidden="true">
+                <div class="v6-sheet-handle"></div>
+                <div class="v6-sheet-head">
+                    <span id="sgCtlTitle" class="v6-sheet-title">Sky overlay</span>
+                    <button type="button" class="v6-sheet-close" onclick="sgCloseHeatmapControls()" aria-label="Close sky overlay settings"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                 </div>
-                <!-- Colour Guide -->
-                <div class="px-4 pt-4 pb-2">
-                    <p class="text-[9px] font-bold text-slate-500 tracking-widest uppercase mb-2">Sky score</p>
+                <div class="sg-ctl-body">
+                    <!-- UX-D-11 (batch 31): loading / partial / failed / updated, painted by sgPaintOverlayStatus -->
+                    <div id="sgOverlayStatusSheet" class="sg-ovl-status" role="status" aria-live="polite" hidden></div>
+                    <div class="v6-gl">What the colours mean</div>
                     <!-- UX-D-09 (batch 19, 21 Dec 2026): swatches are drawn by aap.js from the canvas colour function at each band's
-                         midpoint, with the same 80/60/40/20 bands and words as Tonight's sky. Before: hand-picked hex values
-                         (#fbbf24 for fair while the canvas drew #d97706) and 90/70/50/30 bands. -->
-                    <div id="sgLegendBands" class="flex flex-col gap-1.5">
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-3 h-3 rounded-full shrink-0" style="background:#a78bfa;box-shadow:0 0 6px #a78bfa88;"></div>
-                            <span class="text-[11px] text-slate-300">Excellent <span class="text-slate-500">(90–100)</span></span>
+                         midpoint, with the same 80/60/40/20 bands and words as Tonight's sky. -->
+                    <div id="sgLegendBands" class="sg-ctl-legend">
+                        <!-- UX-D-09 follow-up (batch 23, 22 Dec 2026): fallback copy of the single-hue ramp (aap.js redraws it) -->
+                        <div class="flex items-center gap-2.5"><div class="sg-swatch" style="background:#e6e9ff" aria-hidden="true"></div><span class="text-[11px] text-slate-300">Excellent <span class="text-slate-500">(80–100)</span></span></div>
+                        <div class="flex items-center gap-2.5"><div class="sg-swatch" style="background:#c5c8f9" aria-hidden="true"></div><span class="text-[11px] text-slate-300">Good <span class="text-slate-500">(60–79)</span></span></div>
+                        <div class="flex items-center gap-2.5"><div class="sg-swatch" style="background:#a6aaee" aria-hidden="true"></div><span class="text-[11px] text-slate-300">Fair <span class="text-slate-500">(40–59)</span></span></div>
+                        <div class="flex items-center gap-2.5"><div class="sg-swatch" style="background:#8a8fdd" aria-hidden="true"></div><span class="text-[11px] text-slate-300">Poor <span class="text-slate-500">(20–39)</span></span></div>
+                        <div class="flex items-center gap-2.5"><div class="sg-swatch" style="background:#7277bf" aria-hidden="true"></div><span class="text-[11px] text-slate-300">Very poor <span class="text-slate-500">(11–19)</span></span></div>
+                        <div class="flex items-center gap-2.5"><div class="sg-swatch" style="background:#5f6589" aria-hidden="true"></div><span class="text-[11px] text-slate-300">Hidden <span class="text-slate-500">(0–10)</span></span></div>
+                    </div>
+                    <p class="sg-legend-note">Brighter means a better sky; dim means stars are hidden by cloud. Numbers on the map are the same score. In daylight the colours are dimmed; scores apply after dark.</p>
+
+                    <div class="v6-gl">Show on the map</div>
+                    <div class="v6-grp">
+                        <div class="v6-row v6-row-switch" onclick="if(!event.target.closest('button'))this.querySelector('.v6-switch').click()">
+                            <i class="fa-solid fa-layer-group v6-row-ico" aria-hidden="true"></i>
+                            <div class="v6-row-main"><div class="v6-row-title">Colours</div><div class="v6-row-sub">Sky score as brightness</div></div>
+                            <button id="sgLayerVisBtn" type="button" class="v6-switch" role="switch" aria-checked="true" aria-label="Colours" onclick="sgToggleHeatmapLayerVisibility()"><span></span></button>
                         </div>
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-3 h-3 rounded-full shrink-0" style="background:#34d399;box-shadow:0 0 6px #34d39988;"></div>
-                            <span class="text-[11px] text-slate-300">Good <span class="text-slate-500">(70–89)</span></span>
-                        </div>
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-3 h-3 rounded-full shrink-0" style="background:#fbbf24;box-shadow:0 0 6px #fbbf2488;"></div>
-                            <span class="text-[11px] text-slate-300">Fair <span class="text-slate-500">(50–69)</span></span>
-                        </div>
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-3 h-3 rounded-full shrink-0" style="background:#f97316;box-shadow:0 0 6px #f9731688;"></div>
-                            <span class="text-[11px] text-slate-300">Poor <span class="text-slate-500">(30–49)</span></span>
-                        </div>
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-3 h-3 rounded-full shrink-0" style="background:#dc2626;box-shadow:0 0 6px #dc262688;"></div>
-                            <span class="text-[11px] text-slate-300">Very poor <span class="text-slate-500">(0–29)</span></span>
+                        <div class="v6-row v6-row-switch" onclick="if(!event.target.closest('button'))this.querySelector('.v6-switch').click()">
+                            <i class="fa-solid fa-percent v6-row-ico" aria-hidden="true"></i>
+                            <div class="v6-row-main"><div class="v6-row-title">Score labels</div><div class="v6-row-sub">The score as a number on each area</div></div>
+                            <button id="sgLabelsBtn" type="button" class="v6-switch" role="switch" aria-checked="false" aria-label="Score labels" onclick="sgToggleHeatmapScoreLabels()"><span></span></button>
                         </div>
                     </div>
-                    <p class="sg-legend-note">Numbers on the map are the same score. In daylight the colours are dimmed; scores apply after dark.</p>
-                </div>
-                <!-- Divider -->
-                <div class="mx-4 my-2 border-t border-slate-800"></div>
-                <!-- Toggles. UX-D-14 (batch 20): 24 px apart (was 12) so each switch's 44 px hit area does not overlap the next -->
-                <div class="px-4 flex flex-col gap-6 flex-1">
-                    <!-- Colour Layer toggle -->
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-2">
-                            <i class="fa-solid fa-layer-group text-violet-400 text-[11px] w-4 text-center"></i>
-                            <span class="text-[12px] text-slate-300">Colour layer</span>
+                    <p id="sgSwitchNote" class="sg-ctl-note" role="status" aria-live="polite" hidden></p>
+
+                    <div class="v6-gl">Search area</div>
+                    <div class="v6-grp">
+                        <div class="v6-row v6-row-stack">
+                            <div class="v6-row-top"><div class="v6-row-main"><div class="v6-row-title" id="sgOverlayRadiusTitle">Search radius</div></div><span id="sgOverlayRadiusLabel" class="v6-row-val">150 km</span></div>
+                            <input id="sgOverlayRadiusSlider" type="range" min="25" max="600" step="25" value="150" class="v6-range"
+                                   aria-labelledby="sgOverlayRadiusTitle" aria-describedby="sgOverlayRadiusHint"
+                                   oninput="sgOnRadiusInput(this.value)" onchange="sgOnRadiusChange(this.value)">
+                            <div id="sgOverlayRadiusHint" class="v6-row-sub">Checks 27 areas within 150 km</div>
                         </div>
-                        <button id="sgLayerVisBtn"
-                                onclick="sgToggleHeatmapLayerVisibility()"
-                                class="relative w-10 h-5 rounded-full transition-colors duration-200 bg-violet-600"
-                                aria-label="Toggle colour layer">
-                            <span id="sgLayerVisThumb"
-                                  class="absolute top-0.5 left-[1.25rem] w-4 h-4 rounded-full bg-white shadow transition-transform duration-200"></span>
-                        </button>
                     </div>
-                    <!-- Score Labels toggle -->
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-2">
-                            <i class="fa-solid fa-percent text-emerald-400 text-[11px] w-4 text-center"></i>
-                            <span class="text-[12px] text-slate-300">Score labels</span>
-                        </div>
-                        <button id="sgLabelsBtn"
-                                onclick="sgToggleHeatmapScoreLabels()"
-                                class="relative w-10 h-5 rounded-full transition-colors duration-200 bg-slate-700"
-                                aria-label="Toggle score labels">
-                            <span id="sgLabelsThumb"
-                                  class="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200"></span>
-                        </button>
-                    </div>
-                </div>
-                <!-- Turn Off button -->
-                <div class="px-4 pb-6 pt-2">
-                    <button onclick="sgTurnOffHeatmap()"
-                            class="w-full py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-[12px] font-bold text-red-400 active:scale-95 transition-transform flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-power-off text-[11px]"></i>
-                        Turn off sky overlay
+
+                    <button type="button" class="sg-ctl-off" onclick="sgTurnOffHeatmap()">
+                        <i class="fa-solid fa-power-off" aria-hidden="true"></i> Turn off sky overlay
                     </button>
-                    <!-- UX-D-26 (batch 19): overlay sources (was only "Falchi LP 2022" in the hidden map credit) -->
+                    <!-- UX-D-26 (batch 19): overlay sources -->
                     <p class="v6-src" data-s2g-credit="overlay"></p>
                 </div>
             </div>
@@ -948,11 +902,18 @@
             
             <div id="v6SpotsHead" class="v6-sl-head">
                 <div class="v6-sl-top">
+                    <!-- UX-E-18 / UX-E-01 (batch 33, 23 Dec 2026): #v6SlSync status line + #v6SlRefresh (refresh without the pull gesture).
+                         UX-E-20: "Smart order" → "Automatic", "A–Z" → "Name". UX-E-19: "Plan order" label replaces the dimmed sort in a day plan. -->
                     <div class="v6-sl-titles"><h2 class="v6-sl-title">Saved spots</h2><span id="v6SlMeta" class="v6-sl-meta" aria-live="polite"></span></div>
+                    <div class="v6-sl-tools">
+                    <button type="button" id="v6SlRefresh" class="v6-sl-refresh" aria-label="Refresh spots" title="Refresh spots"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></button>
+                    <span id="v6SlPlanOrder" class="v6-sl-planlbl" hidden><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Plan order</span>
                     <label class="v6-sl-sortsel"><span class="sr-only">Sort by</span><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i>
-                        <select id="v6SlSort" aria-label="Sort spots"><option value="auto">Smart order</option><option value="area">By area</option><option value="near">Nearest</option><option value="cat">By category</option><option value="az">A–Z</option><option value="new">Newest first</option></select>
+                        <select id="v6SlSort" aria-label="Sort spots"><option value="auto">Automatic</option><option value="area">By area</option><option value="near">Nearest</option><option value="cat">By category</option><option value="az">Name</option><option value="new">Newest first</option></select>
                         <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></label>
+                    </div>
                 </div>
+                <div id="v6SlSync" class="v6-sl-sync" role="status" aria-live="polite"></div>
                 <div id="v6SlChips" class="v6-sl-chips" aria-label="Quick filters"></div>
                 <span id="vaultDensityHUDLabelCounter" class="hidden"></span>
             </div>
@@ -961,8 +922,9 @@
                  sits above the GPU-composited scroll layer in iOS Safari. -->
             <div class="flex-1 relative min-h-0" style="z-index:0">
                 <div id="gesture-touch-container" class="h-full overflow-y-auto overflow-x-hidden w-full subtle-scrollbar px-4 pt-2 pb-24 flex flex-col gap-2 select-none">
-                    <div id="pullToRefreshIndicatorHUD" class="w-full h-0 overflow-hidden flex items-center justify-center text-[11px] font-black tracking-wider text-slate-600 transition-all duration-200 bg-slate-950 shrink-0">
-                        <span class="animate-pulse">Refresh...</span>
+                    <!-- UX-E-18 (batch 33): text set by the gesture ("Pull to refresh" / "Release to refresh" / "Checking for changes…" / result); 13 px text-2 in style.css -->
+                    <div id="pullToRefreshIndicatorHUD" class="w-full h-0 overflow-hidden flex items-center justify-center transition-all duration-200 shrink-0" aria-hidden="true">
+                        <i class="v6-ptr-ico fa-solid fa-arrow-down" aria-hidden="true"></i><span class="v6-ptr-txt">Pull to refresh</span>
                     </div>
                 </div>
                 <!-- Bottom fade — cards dissolve smoothly as they scroll toward the nav bar -->
@@ -1031,6 +993,10 @@
                         <div class="v6-itd-titles"><h2 id="detailItineraryTitle" class="v6-itd-title"></h2><div id="v6ItdSub" class="v6-itd-sub"></div></div>
                         <button id="detailItinStarBtn" onclick="toggleItineraryStar(activeItineraryId)" class="v6-x text-slate-300" aria-label="Star trip"><i class="fa-regular fa-star text-[11px]"></i></button>
                         <button id="itinBurgerMenuBtn" onclick="openItinDetailMenuDrawer()" class="v6-x" aria-label="Trip actions"><i class="fa-solid fa-ellipsis"></i></button>
+                        <!-- UX-A-24 (batch 25, 23 Dec 2026): in trip focus the global header (and its avatar) is hidden, so the trip
+                             header carries a compact avatar that opens the same hub: Settings in two taps, sync dot visible.
+                             Before: Sync, Tasks, Location, Settings and Profile were unreachable inside a trip. -->
+                        <button id="v6ItdAvatar" type="button" class="v6-itd-ava" aria-label="Account, sync, tasks and settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="v6Hub"><span id="v6ItdAvaInitials">?</span><span id="v6ItdAvaDot" class="v6-avatar-dot"></span></button>
                     </div>
                     <div id="v6DayStrip" class="v6-daystrip" role="tablist" aria-label="Days"></div>
                     <!-- legacy nodes still referenced by itinerary.js -->
@@ -1140,9 +1106,11 @@
                 <span id="rteHudDuration" class="text-[12px] text-slate-400 leading-tight">--</span>
             </div>
             <!-- Alternatives badge -->
-            <div id="rteHudAltBadge" class="hidden px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded-lg shrink-0">
-                <span id="rteHudAltCount" class="text-[9px] font-bold text-slate-400">+0 alt</span>
-            </div>
+            <!-- UX-B-07 (batch 27, 23 Dec 2026): was a 9 px "+2 alt" tag. Now "Route 1 of 3" (12 px), a 44 px button that
+                 moves to the next route; the grey dashed lines on the map can also be tapped to choose one. -->
+            <button type="button" id="rteHudAltBadge" onclick="sgCycleRoute()" class="hidden v6-rte-alt-btn shrink-0">
+                <span id="rteHudAltCount">Route 1 of 1</span>
+            </button>
             <!-- Dismiss -->
             <!-- UX-B-08 (batch 8, 18 Dec 2026): Before: 24×24 with a 10 px glyph and no name. Now: 32 px visual,
                  44×44 hit area (style.css .v6-rte-x), "Clear route" label, and an Undo snackbar (sgClearRouteFromHud). -->
@@ -1244,7 +1212,7 @@
             <i class="fa-solid fa-location-dot text-[19px] mb-1"></i><span class="text-[10px]">Map</span>
         </button>
         <button onclick="switchMasterMenuDashboardTab('list')" id="nav-tab-list" class="nav-tab-transition flex flex-col items-center gap-0.5 text-slate-500 opacity-50 scale-100 font-medium">
-            <i class="fa-solid fa-folder text-[19px] mb-1"></i><span class="text-[10px]">Saved Spots</span>
+            <i class="fa-solid fa-folder text-[19px] mb-1"></i><span class="text-[10px]">Saved spots</span>
         </button>
         <button onclick="switchMasterMenuDashboardTab('itinerary')" id="nav-tab-itinerary" class="nav-tab-transition flex flex-col items-center gap-0.5 text-slate-500 opacity-50 scale-100 font-medium">
             <i class="fa-solid fa-calendar-days text-[19px] mb-1"></i><span class="text-[10px]">Itinerary</span>
@@ -1415,6 +1383,7 @@
             <span id="v6SpotsSheetTitle" class="v6-sheet-title">Spots in view</span>
             <button id="v6SpotsSheetClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
+        <div id="v6SpotsStatus" class="sr-only" role="status" aria-live="polite"></div><!-- UX-B-28 (batch 26): "Showing 100 of 390 spots" for screen readers -->
         <div id="v6SpotsList" class="v6-sheet-list subtle-scrollbar"></div>
     </div>
 
@@ -1452,7 +1421,7 @@
         <i id="fabPlusIcon" class="fa-solid fa-plus"></i>
     </button>
 
-    <div id="quickAddModal" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[9999] flex items-end hidden transition-all duration-300">
+    <div id="quickAddModal" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-end hidden transition-all duration-300">
         <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto no-scrollbar shadow-2xl relative">
             <div class="flex justify-between items-center pb-2 border-b border-slate-800">
                 <h3 class="text-base font-black flex items-center gap-2">
@@ -1523,7 +1492,7 @@
          JS: openAIAssistNotepad / closeAIAssistNotepad / submitAIAssistNotepad
          ═══════════════════════════════════════════════════════════════════════ -->
     <div id="aiAssistNotepadModal"
-         class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[9999] flex items-end hidden"
+         class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-end hidden"
          onclick="closeAIAssistNotepad()">
         <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl shadow-2xl"
              style="max-height:88vh;display:flex;flex-direction:column;"
@@ -1563,7 +1532,9 @@
                         placeholder="Examples:&#10;• https://www.instagram.com/p/abc123&#10;• Hidden rooftop bar in Bali 🌅 https://maps.app.goo.gl/xyz&#10;• Cute café near Shinjuku station, Tokyo — cherry blossom views, cash only"
                         class="v6-ai-input w-full bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-slate-200 leading-relaxed resize-none outline-none transition-colors subtle-scrollbar"
                         style="min-height:180px;-webkit-appearance:none;appearance:none;"
-                        oninput="_aiAssistOnInput()"></textarea>
+                        oninput="_aiAssistOnInput()" aria-describedby="aiAssistEmptyHint"></textarea>
+                    <!-- UX-E-23 (batch 33, 23 Dec 2026): inline hint for an empty Submit (was a red "⚠ Please paste…" banner) -->
+                    <p id="aiAssistEmptyHint" class="v6-ai-emptyhint" role="status" aria-live="polite" hidden></p>
                     <div id="aiAssistStatusBanner" class="hidden rounded-xl px-4 py-3 text-[12px] font-semibold flex items-start gap-2.5 leading-relaxed">
                         <span id="aiAssistStatusIcon" class="shrink-0 mt-0.5 text-[13px]"></span>
                         <span id="aiAssistStatusText"></span>
@@ -1573,7 +1544,7 @@
                 <div class="px-5 pb-6 pt-3 border-t border-slate-800/60 shrink-0 space-y-2.5">
                     <button id="aiAssistSubmitBtn" onclick="submitAIAssistNotepad()"
                             class="w-full py-3 rounded-2xl text-[13px] font-black text-white flex items-center justify-center gap-2 transition-all active:opacity-80"
-                            style="background:linear-gradient(to right,#7c3aed,#db2777);-webkit-tap-highlight-color:transparent;opacity:0.45;pointer-events:none;">
+                            aria-disabled="true" style="background:linear-gradient(to right,#7c3aed,#db2777);-webkit-tap-highlight-color:transparent;opacity:0.45;">
                         <i id="aiAssistBtnIcon" class="fa-solid fa-paper-plane text-[11px]"></i>
                         <span id="aiAssistBtnLabel">Submit</span>
                     </button>
@@ -1700,8 +1671,8 @@
                 </div>
                 <div id="v6RenamePanel" class="v6-rename hidden">
                     <label for="settingsRenameField" class="v6-row-sub">New name</label>
-                    <input type="text" id="settingsRenameField" oninput="validateProfileRenameInput()" placeholder="At least 3 characters" autocomplete="off" class="v6-input">
-                    <div id="profileRenameMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 3 characters</span></div>
+                    <input type="text" id="settingsRenameField" oninput="validateProfileRenameInput()" placeholder="At least 2 characters" autocomplete="off" class="v6-input">
+                    <div id="profileRenameMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 2 characters</span></div>
                     <div id="profileRenameNameTakenWarning" class="hidden v6-field-msg v6-bad"><i class="fa-solid fa-circle-xmark"></i><span>Name not available</span></div>
                     <div class="v6-btn-row">
                         <button class="v6-btn v6-btn-ghost" onclick="v6ToggleRename(false)">Cancel</button>
@@ -1834,8 +1805,15 @@
                 <button class="v6-x" onclick="toggleSettingsMenu(false)" aria-label="Close settings"><i class="fa-solid fa-xmark"></i></button>
             </div>
 
-            <div class="v6-gl">Map</div>
-            <div class="v6-grp">
+            <!-- UX-A-13 (batch 24, 23 Dec 2026): Settings in four short groups, no admin row for normal users.
+                 Before: Map (5) · Data (5) · Danger zone (3) with "Delete online history — Admin password required"
+                 shown to everyone, "Clear itinerary — Removes all saved itineraries on this device" (they come back on
+                 sync) and an About row with "Specs: Detecting…" and the full device id.
+                 Now: Map · Location and sync · Help and privacy · On this phone. The admin purge is unchanged but hidden:
+                 it appears (in an "Admin" group) only after a 1.5 s press on the About row or with ?admin=1 in the URL,
+                 and it still asks for the admin password first (aap.js s2gRevealAdmin). -->
+            <div class="v6-gl" id="v6SetGlMap">Map</div>
+            <div class="v6-grp" role="group" aria-labelledby="v6SetGlMap">
                 <div class="v6-row">
                     <i class="fa-solid fa-cloud-sun v6-row-ico" aria-hidden="true"></i>
                     <div class="v6-row-main"><div class="v6-row-title">Weather on map</div><div class="v6-row-sub">Temperature in the map pill</div></div>
@@ -1857,44 +1835,65 @@
                     </div>
                     <div id="tileProvHint" class="v6-row-sub">Dark, Light and Terrain styles. Satellite always uses Esri.</div>
                 </div>
+                <!-- UX-B-37 (batch 23, 22 Dec 2026): distance units. Automatic = miles in US, GB, LR, MM; km elsewhere. -->
+                <div class="v6-row v6-row-stack">
+                    <div class="v6-row-top">
+                        <i class="fa-solid fa-ruler-horizontal v6-row-ico" aria-hidden="true"></i>
+                        <div class="v6-row-main"><div class="v6-row-title" id="distUnitTitle">Distance units</div></div>
+                    </div>
+                    <div class="v6-seg" role="group" aria-labelledby="distUnitTitle">
+                        <button id="distUnitBtn-auto" class="v6-seg-btn is-on" aria-pressed="true" onclick="s2gSetDistanceUnits('auto')">Automatic</button>
+                        <button id="distUnitBtn-km" class="v6-seg-btn" aria-pressed="false" onclick="s2gSetDistanceUnits('km')">km</button>
+                        <button id="distUnitBtn-mi" class="v6-seg-btn" aria-pressed="false" onclick="s2gSetDistanceUnits('mi')">mi</button>
+                    </div>
+                    <div id="distUnitHint" class="v6-row-sub" role="status" aria-live="polite">Automatic follows your phone’s region.</div>
+                </div>
+            </div>
+
+            <div class="v6-gl" id="v6SetGlSync">Location and sync</div>
+            <div class="v6-grp" role="group" aria-labelledby="v6SetGlSync">
                 <!-- UX-A-27 (batch 14, 21 Dec 2026): the real location state, same words as the hub row -->
                 <button class="v6-row" onclick="v6LocationAction('settings')">
                     <i class="fa-solid fa-location-crosshairs v6-row-ico" aria-hidden="true"></i>
                     <div class="v6-row-main"><div class="v6-row-title">Location</div><div class="v6-row-sub" id="v6SetGpsText">—</div></div>
                 </button>
-            </div>
-
-            <div class="v6-gl">Data</div>
-            <div class="v6-grp">
                 <button class="v6-row" onclick="v6Sync()">
                     <i class="fa-solid fa-arrows-rotate v6-row-ico" id="v6SetSyncIco" aria-hidden="true"></i>
-                    <div class="v6-row-main"><div class="v6-row-title">Sync now</div><div class="v6-row-sub" id="v6SetSyncText">Get the latest spots from the sheet</div></div>
+                    <div class="v6-row-main"><div class="v6-row-title">Sync now</div><div class="v6-row-sub" id="v6SetSyncText">Get the latest spots</div></div>
                 </button>
-                <div class="v6-row">
-                    <i class="fa-solid fa-circle-info v6-row-ico" aria-hidden="true"></i>
-                    <div class="v6-row-main">
-                        <div class="v6-row-title">About</div>
-                        <div id="deviceMetaText" class="v6-row-sub">
-                            <span id="meta-version">Version: Loading...</span> · <span id="meta-id">Device ID: Loading...</span>
-                            <div id="meta-hardware">Specs: Detecting...</div>
-                        </div>
-                    </div>
-                </div>
-                <!-- UX-A-35 (batch 13, 21 Dec 2026): a way to report a problem. Nothing is sent from the app. -->
-                <button class="v6-row" onclick="s2gCopySupportInfo()">
-                    <i class="fa-solid fa-life-ring v6-row-ico" aria-hidden="true"></i>
-                    <div class="v6-row-main"><div class="v6-row-title">Copy support info</div><div class="v6-row-sub">To report a problem, paste it into your message. No spot names or locations</div></div>
-                </button>
+            </div>
+
+            <div class="v6-gl" id="v6SetGlHelp">Help and privacy</div>
+            <div class="v6-grp" role="group" aria-labelledby="v6SetGlHelp">
                 <!-- UX-A-37 (batch 14, 21 Dec 2026): what leaves the phone, in plain words -->
                 <button class="v6-row" onclick="v6OpenPrivacy()" aria-haspopup="dialog">
                     <i class="fa-solid fa-shield-halved v6-row-ico" aria-hidden="true"></i>
                     <div class="v6-row-main"><div class="v6-row-title">Privacy and data</div><div class="v6-row-sub">What Save2Go sends, and to whom</div></div>
                     <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i>
                 </button>
+                <!-- UX-A-35 (batch 13, 21 Dec 2026): a way to report a problem. Nothing is sent from the app. -->
+                <button class="v6-row" onclick="s2gCopySupportInfo()">
+                    <i class="fa-solid fa-life-ring v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Copy support info</div><div class="v6-row-sub">To report a problem, paste it into your message. No spot names or locations</div></div>
+                </button>
+                <!-- UX-A-35 (batch 23, 22 Dec 2026): "Report a problem" opens a draft email in your own mail app. Nothing is sent automatically. -->
+                <button class="v6-row" onclick="s2gReportProblem()">
+                    <i class="fa-solid fa-envelope v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Report a problem</div><div class="v6-row-sub">Opens an email draft with the support info. You review and send it</div></div>
+                </button>
+                <div class="v6-row" id="v6SetAbout">
+                    <i class="fa-solid fa-circle-info v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main">
+                        <div class="v6-row-title">About</div>
+                        <div id="deviceMetaText" class="v6-row-sub">
+                            <span id="meta-version">Save2Go</span><span id="meta-id" hidden></span><span id="meta-hardware" hidden></span>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <div class="v6-gl">Danger zone</div>
-            <div class="v6-grp">
+            <div class="v6-gl" id="v6SetGlPhone">On this phone</div>
+            <div class="v6-grp" role="group" aria-labelledby="v6SetGlPhone">
                 <!-- UX-A-06 follow-up (17 Dec 2026): the full wipe that "Log out" used to do -->
                 <button class="v6-row v6-danger" onclick="removeDataFromThisDevice()">
                     <i class="fa-solid fa-mobile-screen-button v6-row-ico" aria-hidden="true"></i>
@@ -1902,18 +1901,24 @@
                 </button>
                 <button class="v6-row v6-danger" onclick="triggerClearItineraryData()">
                     <i class="fa-solid fa-calendar-xmark v6-row-ico" aria-hidden="true"></i>
-                    <div class="v6-row-main"><div class="v6-row-title">Clear itinerary</div><div class="v6-row-sub">Removes all saved itineraries on this device</div></div>
+                    <div class="v6-row-main"><div class="v6-row-title">Remove trips from this phone</div><div class="v6-row-sub">Your trips stay in your account and come back next time you sync</div></div>
                 </button>
-                <button class="v6-row v6-danger" onclick="triggerSecureServerHistoryPurgeVault()">
-                    <i class="fa-solid fa-lock v6-row-ico" aria-hidden="true"></i>
-                    <div class="v6-row-main"><div class="v6-row-title">Delete online history</div><div class="v6-row-sub">Admin password required</div></div>
-                </button>
+            </div>
+
+            <div id="v6SetAdmin" hidden>
+                <div class="v6-gl" id="v6SetGlAdmin">Admin</div>
+                <div class="v6-grp" role="group" aria-labelledby="v6SetGlAdmin">
+                    <button class="v6-row v6-danger" onclick="triggerSecureServerHistoryPurgeVault()">
+                        <i class="fa-solid fa-lock v6-row-ico" aria-hidden="true"></i>
+                        <div class="v6-row-main"><div class="v6-row-title">Delete online history</div><div class="v6-row-sub">For the app owner only. Needs the admin password</div></div>
+                    </button>
+                </div>
             </div>
 
             <div class="hidden" aria-hidden="true">
                 <div id="tileCacheLoaderProgressHUDBox" class="hidden w-full p-3 bg-slate-950 rounded-xl border border-slate-800 flex flex-col gap-1.5 text-[10px] font-bold mt-3">
                         <div class="flex justify-between items-center text-slate-400">
-                            <span id="tileCacheHUDLabelText" class="truncate max-w-[75%]">Analyzing locations...</span>
+                            <span id="tileCacheHUDLabelText" class="truncate max-w-[75%]">Checking places…</span>
                             <span id="tileCacheHUDPercentageText" class="font-mono text-pink-500">0%</span>
                         </div>
                         <div class="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
@@ -1942,10 +1947,13 @@
             <ul class="v6-privacy-list">
                 <li><i class="fa-solid fa-table" aria-hidden="true"></i><div><b>Your spots and trips</b><span>Spot and trip details, your profile name and phone type (like “iOS Phone”) go to the Save2Go Google Sheet.</span></div></li>
                 <li><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i><div><b>Location</b><span>Shows you on the map. For local weather, sky and place names it goes to Open-Meteo, 7Timer and OpenStreetMap.</span></div></li>
-                <li><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><div><b>AI search and AI Assist</b><span>The text you type goes to Google Gemini through the Save2Go script. AI search text also goes to LanguageTool.</span></div></li>
+                <li><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><div><b>AI search and AI Assist</b><span>The text you type goes to Google Gemini through the Save2Go script. AI search text also goes to LanguageTool (spelling). Only the words you type are sent, never your saved spots.</span></div></li>
+                <!-- UX-C-13 (batch 30, 23 Dec 2026): checked in smart_search.js: both requests carry only the typed text; the AI search panel links here ("Learn more"). -->
                 <li><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><div><b>Keyword search and filters</b><span>Short searches and filters run on this phone. Nothing is sent.</span></div></li>
                 <li><i class="fa-solid fa-cloud-sun" aria-hidden="true"></i><div><b>Weather and sky</b><span>Coordinates of the place shown (you, or your trip city) go to Open-Meteo, 7Timer and OpenStreetMap.</span></div></li>
-                <li><i class="fa-solid fa-map" aria-hidden="true"></i><div><b>Map images</b><span>The area you view loads from Stadia Maps or CARTO (Esri for satellite, GitHub Pages for sky overlay).</span></div></li>
+                <li><i class="fa-solid fa-map" aria-hidden="true"></i><div><b>Map images</b><span>The area you view loads from Stadia Maps or CARTO (Esri for satellite, GitHub Pages for sky overlay). Map images need a connection; they aren’t saved for offline use.</span></div></li>
+                <!-- UX-A-25 (batch 23, 22 Dec 2026): decided not to cache map tiles (OSM tile policy; Stadia/CARTO free plans don't allow offline storage), so the copy says the map needs a connection. -->
+                <li><i class="fa-solid fa-envelope" aria-hidden="true"></i><div><b>Report a problem</b><span>Opens a draft email to the developer in your own mail app, with the support info (no spot names or locations). Nothing is sent unless you send it.</span></div></li>
                 <li><i class="fa-solid fa-route" aria-hidden="true"></i><div><b>Routes and places</b><span>Route points go to OSRM and FOSSGIS. Spot cities and places you type go to OpenStreetMap or Open-Meteo.</span></div></li>
                 <li><i class="fa-solid fa-calendar-day" aria-hidden="true"></i><div><b>Public holidays</b><span>The country and year of your trip city go to Nager.Date to check holidays.</span></div></li>
                 <li><i class="fa-solid fa-coins" aria-hidden="true"></i><div><b>Currency rates</b><span>Only the currency code goes to currency-api (Cloudflare, jsDelivr as backup). Amounts stay on this phone.</span></div></li>
@@ -1964,7 +1972,7 @@
          Reusable "are you sure?" dialog for Clear Itinerary, Logout, Rename,
          Switch User. JS calls openSettingsConfirmModal({...}) to configure it.
     ════════════════════════════════════════════════════════════════════════ -->
-    <div id="settingsConfirmModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[2000] hidden flex items-center justify-center p-6" onclick="cancelSettingsConfirmModal()">
+    <div id="settingsConfirmModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md hidden flex items-center justify-center p-6" onclick="cancelSettingsConfirmModal()">
         <div class="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl relative overflow-hidden" onclick="event.stopPropagation()">
             <div id="sConfirmTopBar" class="h-0.5 w-full bg-gradient-to-r from-pink-500 to-violet-500"></div>
             <div class="p-5 pt-4">
@@ -1992,7 +2000,7 @@
     <!-- ═══ SETTINGS PURGE PASSWORD MODAL ══════════════════════════════════
          Dedicated to Purge Cloud Logs — collects admin password inline.
     ════════════════════════════════════════════════════════════════════════ -->
-    <div id="settingsPurgeModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[2000] hidden flex items-center justify-center p-6">
+    <div id="settingsPurgeModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md hidden flex items-center justify-center p-6">
         <div class="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl relative overflow-hidden">
             <div class="h-0.5 w-full bg-gradient-to-r from-red-600 to-rose-500"></div>
             <div class="p-5 pt-4">
@@ -2024,7 +2032,7 @@
     <!-- ═══ SETTINGS RESULT MODAL ═══════════════════════════════════════════
          Generic success / error / info feedback after any settings action.
     ════════════════════════════════════════════════════════════════════════ -->
-    <div id="settingsResultModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[2001] hidden flex items-center justify-center p-6">
+    <div id="settingsResultModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md hidden flex items-center justify-center p-6">
         <div class="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl relative overflow-hidden">
             <div id="sResultTopBar" class="h-0.5 w-full bg-gradient-to-r from-pink-500 to-violet-500"></div>
             <div class="p-5 pt-4">
@@ -2037,7 +2045,7 @@
                     <h3 id="sResultTitle" class="text-sm font-black text-slate-200 uppercase tracking-wider leading-tight"></h3>
                     <p id="sResultBody" class="text-xs text-slate-400 leading-relaxed font-medium"></p>
                 </div>
-                <!-- Got It — centered at bottom -->
+                <!-- OK — centered at bottom (UX-A-14 batch 24: one verb, was "Got It" in the GPS dialog) -->
                 <button onclick="closeSettingsResultModal()" id="sResultOkBtn" class="w-full py-3 bg-gradient-to-r from-pink-600 to-violet-600 font-black text-xs uppercase tracking-wider rounded-xl text-white active:scale-95 transition-transform shadow-lg shadow-pink-600/20">
                     OK
                 </button>
@@ -2045,7 +2053,7 @@
         </div>
     </div>
 
-    <div id="userModal" class="v6-landing fixed inset-0 z-[9999] hidden" role="dialog" aria-label="Choose your profile">
+    <div id="userModal" class="v6-landing fixed inset-0 hidden" role="dialog" aria-label="Choose your profile">
         <div class="v6-landing-inner">
             <div class="v6-landing-brand">
                 <img src="save2go_app_icon_192x192.png" alt="" class="v6-launch-mark" width="64" height="64">
@@ -2071,7 +2079,7 @@
                 <input type="text" id="customUsernameInput" oninput="validateLandingRegisterInput()" placeholder="Your name"
                        autocomplete="given-name" enterkeyhint="go" class="v6-input" aria-label="Your name" aria-describedby="landingProfileHelp" maxlength="30"
                        onkeydown="if(event.key==='Enter' && !document.getElementById('beginSessionBtn').disabled) handleInitialLoginSubmit()">
-                <div id="landingRegisterMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 3 characters</span></div>
+                <div id="landingRegisterMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 2 characters</span></div>
                 <div id="landingRegisterNameTakenWarning" class="hidden v6-field-msg v6-bad"><i class="fa-solid fa-circle-xmark"></i><span>That name is taken. Pick it above or try another.</span></div>
                 <div id="landingOfflineNote" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-cloud" aria-hidden="true"></i><span>You’re offline. Your profile will be saved on this phone only.</span></div>
                 <button onclick="handleInitialLoginSubmit()" id="beginSessionBtn" disabled class="v6-btn v6-btn-primary v6-btn-block opacity-40 cursor-not-allowed">Create profile</button>
@@ -2079,7 +2087,7 @@
         </div>
     </div>
 
-    <div id="itineraryWizardModalTray" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[9999] flex items-center justify-center p-4 hidden">
+    <div id="itineraryWizardModalTray" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 hidden">
         <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl flex flex-col max-h-[90vh]">
             <div class="flex justify-between items-center pb-2 border-b border-slate-800">
                 <h3 class="text-xs font-black tracking-wide text-pink-400 flex items-center gap-1">
@@ -2190,7 +2198,7 @@
         </div>
     </div>
 
-    <div id="itinCalendarModal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[9999] flex flex-col items-center justify-center hidden p-4" onclick="if(event.target===this)closeMultiDatePickerModal()">
+    <div id="itinCalendarModal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center hidden p-4" onclick="if(event.target===this)closeMultiDatePickerModal()">
         <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl flex flex-col">
             <!-- Header: section label + X close -->
             <div class="flex justify-between items-center mb-3">
@@ -2219,7 +2227,7 @@
             </div>
         </div>
     </div>
-    <div id="buildingItineraryLoaderPopup" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[99999] flex flex-col items-center justify-center hidden transition-all duration-300">
+    <div id="buildingItineraryLoaderPopup" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center hidden transition-all duration-300">
         <div class="flex flex-col items-center justify-center space-y-6">
             <div class="relative w-20 h-20 flex items-center justify-center">
                 <div class="absolute inset-0 border-4 border-slate-800 rounded-full"></div>
@@ -2227,8 +2235,8 @@
                 <i class="fa-solid fa-wand-magic-sparkles text-2xl text-transparent bg-clip-text bg-gradient-to-r from-pink-500 to-purple-500"></i>
             </div>
             <div class="text-center space-y-2">
-                <h3 class="text-lg font-black tracking-widest text-slate-200">Building Itinerary</h3>
-                <p class="text-xs font-bold text-slate-500">Thinking...</p>
+                <h3 class="text-lg font-black tracking-widest text-slate-200">Building your trip</h3>
+                <p class="text-xs font-bold text-slate-500">Thinking…</p>
             </div>
         </div>
     </div>
@@ -2330,7 +2338,7 @@
          Opened by openCustomTimePicker('start'|'end') in itinerary.js.
     ═══════════════════════════════════════════════════════════════════════════ -->
     <div id="customTimePickerModal"
-         class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[1050] flex items-end hidden"
+         class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-end hidden"
          onclick="if(event.target===this) closeCustomTimePicker()">
         <div class="w-full max-w-lg mx-auto bg-slate-900 border-t border-slate-800 rounded-t-2xl shadow-2xl">
 
@@ -2407,7 +2415,7 @@
          confirmations. Separate from the settings confirm modal so itinerary
          actions don't bleed into the settings flow.
     ════════════════════════════════════════════════════════════════════════ -->
-    <div id="thematicConfirmModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[99998] flex items-center justify-center p-4 hidden opacity-0 pointer-events-none transition-all duration-300">
+    <div id="thematicConfirmModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 hidden opacity-0 pointer-events-none transition-all duration-300">
         <div id="thematicConfirmBox" class="relative bg-slate-900 border border-slate-800 p-5 rounded-2xl max-w-xs w-full shadow-2xl flex flex-col items-center text-center gap-3 scale-95 transition-transform duration-300">
             <!-- X close — same art style as Settings menu X -->
             <button onclick="closeThematicConfirm()" class="absolute top-3.5 right-3.5 w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold z-10"><i class="fa-solid fa-xmark"></i></button>
@@ -2429,12 +2437,12 @@
     ═══════════════════════════════════════════════════════════════════════════ -->
     <!-- Transparent backdrop — shown with the bubble; tapping it dismisses both -->
     <div id="recalcResultBubbleBackdrop"
-         class="fixed inset-0 hidden z-[99996]"
+         class="fixed inset-0 hidden"
          style="background:transparent;"
          onclick="closeRecalcResultBubble()"></div>
 
     <div id="recalcResultBubble"
-         class="fixed hidden z-[99997] pointer-events-auto"
+         class="fixed hidden pointer-events-auto"
          style="width:288px;">
         <!-- Tail — triangle pointing upward, right-aligned to sit below the burger btn -->
         <div id="recalcBubbleTail"
@@ -2474,11 +2482,11 @@
     ═══════════════════════════════════════════════════════════════════════════ -->
     <!-- dim backdrop for context menu — sits one z-level below the menu -->
     <div id="spotContextMenuBackdrop"
-         class="fixed inset-0 hidden z-[99998]"
+         class="fixed inset-0 hidden"
          onclick="closeSpotContextMenu()" style="background:transparent;"></div>
 
     <div id="spotContextMenu"
-         class="fixed hidden z-[99999] w-52 bg-slate-900 border border-slate-700/60 rounded-2xl shadow-2xl overflow-hidden"
+         class="fixed hidden w-52 bg-slate-900 border border-slate-700/60 rounded-2xl shadow-2xl overflow-hidden"
          style="pointer-events:auto;">
         <div class="px-3 pt-3 pb-1">
             <p class="text-[9px] font-black uppercase tracking-widest text-slate-500 mb-2">Activity Options</p>
@@ -2610,13 +2618,10 @@
         <!-- ── Sticky zone: drag handle + header + tab switcher ────────────── -->
         <div class="sticky top-0 bg-slate-900 z-10">
 
-            <!-- Drag handle -->
-            <div class="flex justify-center pt-3 pb-1">
-                <div class="w-10 h-1 bg-slate-700/80 rounded-full"></div>
-            </div>
-
+            <!-- UX-D-24 (batch 32, 23 Dec 2026): the 40×4 px grabber did nothing (no drag), so it is gone; close is the ✕,
+                 the backdrop, Escape and phone Back. -->
             <!-- Header -->
-            <div class="v6-wx-head">
+            <div class="v6-wx-head v6-wx-head-top">
                 <div class="v6-wx-head-main">
                     <h2 id="wdSheetTitle" class="sr-only">Weather</h2>
                     <div class="v6-place"><i class="fa-solid fa-location-dot" aria-hidden="true"></i><span id="wdPlaceSource">Near you</span> · <span id="wdCity">…</span></div>
@@ -2662,8 +2667,10 @@
 
             <!-- UX-D-12 (batch 19, 21 Dec 2026): says whose clock the times use when the place is in another zone -->
             <p id="wdTzNote" class="v6-tz-note hidden" role="note"></p>
-            <div class="v6-gl">Next hours</div>
-            <div id="wdForecastStrip" class="wd-forecast-strip v6-hours"></div>
+            <div class="v6-gl" id="wdNextHoursHead">Next hours</div>
+            <!-- UX-D-28 (batch 32, 23 Dec 2026): one sentence about rain above the 24 chips -->
+            <p id="wdRainSummary" class="v6-wx-rainsum"></p>
+            <div id="wdForecastStrip" class="wd-forecast-strip v6-hours" tabindex="0" aria-labelledby="wdNextHoursHead"></div>
 
             <div class="v6-gl">Conditions</div>
             <div class="v6-grp">
@@ -2817,12 +2824,12 @@
                 </div>
                 <div id="sgHeatmapRadiusRow" class="hidden v6-row v6-row-stack">
                     <div class="v6-row-top"><div class="v6-row-main"><div class="v6-row-title">Search radius</div></div><span id="sgHeatmapRadiusLabel" class="v6-row-val">150 km</span></div>
-                    <input id="sgHeatmapRadiusSlider" type="range" min="25" max="600" step="25" value="150" oninput="sgOnRadiusInput(this.value)" class="v6-range" aria-label="Search radius">
+                    <input id="sgHeatmapRadiusSlider" type="range" min="25" max="600" step="25" value="150" oninput="sgOnRadiusInput(this.value)" onchange="sgOnRadiusChange(this.value)" class="v6-range" aria-label="Search radius"><!-- UX-D-08 (batch 31): fetch on release -->
                 </div>
-                <div id="sgHeatmapStatus" class="hidden v6-row v6-row-sub"><span class="v6-dot-pulse"></span><span id="sgHeatmapStatusText">Fetching grid data…</span></div>
+                <div id="sgHeatmapStatus" class="hidden v6-row v6-row-sub"><span class="v6-dot-pulse"></span><span id="sgHeatmapStatusText">Loading sky data…</span></div>
                 <button class="v6-row" onclick="_sgpOpenPlanner()">
                     <i class="fa-solid fa-earth-americas v6-row-ico" aria-hidden="true"></i>
-                    <div class="v6-row-main"><div class="v6-row-title">Plan a stargazing trip</div><div class="v6-row-sub">Any place · up to 16 nights ahead</div></div>
+                    <div class="v6-row-main"><div class="v6-row-title">Stargazing planner</div><div class="v6-row-sub">Any place · up to 16 nights ahead</div><!-- UX-D-19 (batch 31): same name as the planner header (was "Plan a stargazing trip") --></div>
                     <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i>
                 </button>
             </div>
@@ -2831,7 +2838,7 @@
             <details class="v6-terms">
                 <summary>Sky terms explained</summary>
                 <dl>
-                    <dt>Sky score</dt><dd>0–100 for tonight: 80+ excellent, 60+ good, 40+ fair, 20+ poor, below 20 very poor.</dd>
+                    <dt>Sky score</dt><dd>0–100 for tonight: 80+ excellent, 60+ good, 40+ fair, 20+ poor, 11–19 very poor, 10 or less hidden. Heavy cloud caps the score: 95% cloud or more scores at most 10, 80% at most 20, 60% at most 40.</dd>
                     <dt>Clarity (transparency)</dt><dd>How clear the air is: cloud, haze and humidity.</dd>
                     <dt>Steadiness (seeing)</dt><dd>How still the air is. Calm air gives sharper stars.</dd>
                     <dt>Dark sky (Bortle 1–9)</dt><dd>How much town light brightens the sky; 1 is darkest.</dd>
@@ -2853,7 +2860,7 @@
 
     <!-- ═══ STARGAZING LOCATION PLANNER ══════════════════════════════════════════
          Full-screen overlay that slides in from the right when user taps
-         "Plan a Stargazing Trip" in the Stargazing tab.
+         "Stargazing planner" in Tonight's sky.
          z-index 65 — sits above the weather drawer sheet (z-63).
     ════════════════════════════════════════════════════════════════════════════ -->
     <div id="sgPlannerPanel"
@@ -2872,8 +2879,8 @@
                     <i class="fa-solid fa-arrow-left text-slate-300 text-[12px] pointer-events-none"></i>
                 </button>
                 <div class="flex-1 min-w-0">
-                    <div class="text-[8px] font-black uppercase tracking-[0.28em] text-violet-400/60">Stargazing</div>
-                    <div class="text-[16px] font-black text-white leading-tight">Location Planner</div>
+                    <!-- UX-D-19 (batch 31, 23 Dec 2026): one name for the feature, sentence case. Before: "Stargazing" kicker + "Location Planner". -->
+                    <h2 class="text-[16px] font-black text-white leading-tight">Stargazing planner</h2>
                 </div>
             </div>
 
@@ -2914,7 +2921,7 @@
         <!-- Loading state -->
         <div id="sgpLoading" class="hidden py-16 flex flex-col items-center gap-3">
             <i class="fa-solid fa-circle-notch text-violet-600 text-[26px] fa-spin"></i>
-            <span class="text-slate-500 text-[11px] tracking-widest uppercase font-bold">Scanning the skies…</span>
+            <span class="text-slate-500 text-[11px] font-bold">Loading the forecast…</span><!-- UX-D-19 (batch 31) -->
         </div>
 
         <!-- Results section (shown after successful search) -->
@@ -2925,8 +2932,8 @@
         <!-- Saved locations -->
         <div id="sgpSavedSection" class="hidden pb-28">
             <div class="px-4 pt-4 pb-2 flex items-center justify-between">
-                <span class="text-[9px] font-black uppercase tracking-widest text-slate-600">Saved Locations</span>
-                <span class="text-[8px] text-slate-700">Tap to refresh &amp; view</span>
+                <span class="text-[9px] font-black uppercase tracking-widest text-slate-600">Saved places</span><!-- UX-D-19 (batch 31): was "Saved Locations" -->
+                <span class="text-[8px] text-slate-700">Tap one to update it</span>
             </div>
             <div id="sgpSavedList"><!-- injected by JS --></div>
         </div>
@@ -2937,7 +2944,7 @@
             <div>
                 <div class="text-[11px] font-black uppercase tracking-widest text-slate-700 mb-2">Find a dark sky</div>
                 <div class="text-[10px] text-slate-600 leading-relaxed">
-                    Search any location by name, GPS coordinates,<br>or paste a Google Maps URL to plan your trip.
+                    Search a place, coordinates or a Google Maps link<br>to see the next 16 nights.
                 </div>
             </div>
         </div>
