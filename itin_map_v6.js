@@ -136,7 +136,7 @@
         const dayKey = `${c.itin.id}:${c.f.dayIndex}`;
         const sig = c.items.map(x => x.it.rowid).join(',');
         if (dayKey !== lastDayKey) { enterAnim = !isRM(); fanKey = null; }
-        else if (lastOrderSig && sig !== lastOrderSig && has('v6Toast')) v6Toast('Order updated');
+        else if (lastOrderSig && sig !== lastOrderSig && has('v6Notify')) v6Notify('info', 'Order updated');
         lastDayKey = dayKey; lastOrderSig = sig;
 
         const stops = c.items.filter(x => x.hasLoc);
@@ -589,7 +589,7 @@
         setSkipped(set);
         refreshAll();
         injectCardContext();
-        if (!was && has('v6Toast')) v6Toast(`Skipped ${s.name}`);
+        if (!was && has('v6Notify')) v6Notify('info', `Skipped ${s.name}`);
     }
 
     // ════════════════════════════════════════════════════════════════════

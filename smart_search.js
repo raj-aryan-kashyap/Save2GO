@@ -1420,19 +1420,17 @@ function _ssPersist() {
    UI STATE HELPERS
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
+// UX-0-15 (batch 59, 24 Dec 2026): loading goes through the one button loading state, s2gBusy (aria-busy, taps
+// ignored, ring after 300 ms, still with Reduce Motion). Before: the icon was swapped for a spinning fa-spinner.
 function _ssSendBtnState(state) {
     const btn  = document.getElementById('ssSmartSearchSendBtn');
     const icon = document.getElementById('ssSmartSearchSendIcon');
     if (!btn || !icon) return;
-    if (state === 'loading') {
-        btn.disabled      = true;
-        btn.style.opacity = '0.55';
-        icon.className    = 'fa-solid fa-spinner fa-spin text-violet-400 text-[11px]';
-    } else {
-        btn.disabled      = false;
-        btn.style.opacity = '';
-        icon.className    = 'fa-solid fa-paper-plane text-violet-400 text-[11px]';
-    }
+    btn.classList.add('s2g-busy-ring');
+    if (typeof window.s2gBusy === 'function') { window.s2gBusy(btn, state === 'loading'); btn.style.opacity = state === 'loading' ? '0.55' : ''; return; }
+    btn.disabled = state === 'loading';
+    btn.style.opacity = state === 'loading' ? '0.55' : '';
+    icon.className = 'fa-solid fa-paper-plane text-violet-400 text-[11px]';
 }
 
 function _ssShowNotice(html, durationMs) {
@@ -1553,19 +1551,17 @@ function _kwRunSearch(query) {
 }
 
 /** Toggle the keyword send button between idle and loading states */
+// UX-0-15 (batch 59, 24 Dec 2026): loading goes through the one button loading state, s2gBusy (aria-busy, taps
+// ignored, ring after 300 ms, still with Reduce Motion). Before: the icon was swapped for a spinning fa-spinner.
 function _kwBtnState(state) {
     const btn  = document.getElementById('kwSearchSendBtn');
     const icon = document.getElementById('kwSearchSendIcon');
     if (!btn || !icon) return;
-    if (state === 'loading') {
-        btn.disabled      = true;
-        btn.style.opacity = '0.5';
-        icon.className    = 'fa-solid fa-spinner fa-spin text-pink-400 text-[11px]';
-    } else {
-        btn.disabled      = false;
-        btn.style.opacity = '';
-        icon.className    = 'fa-solid fa-magnifying-glass text-pink-400 text-[11px]';
-    }
+    btn.classList.add('s2g-busy-ring');
+    if (typeof window.s2gBusy === 'function') { window.s2gBusy(btn, state === 'loading'); btn.style.opacity = state === 'loading' ? '0.5' : ''; return; }
+    btn.disabled = state === 'loading';
+    btn.style.opacity = state === 'loading' ? '0.5' : '';
+    icon.className = 'fa-solid fa-magnifying-glass text-pink-400 text-[11px]';
 }
 
 /**

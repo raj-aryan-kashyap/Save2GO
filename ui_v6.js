@@ -636,17 +636,35 @@
     }
     window.s2gAnyDialogOpen = () => anyDialogOpen();
     window.s2gDeferUntilNoDialog = deferToast;
-    function hideToast() { delete _deferred.toast; clearTimeout(_toastTimer); _toastTimer = null; _toastPaused = false; const el = $('v6Toast'); if (el) el.classList.remove('is-on'); }
-    function armToast(ms) { clearTimeout(_toastTimer); _toastLeft = ms; _toastStart = Date.now(); _toastTimer = setTimeout(hideToast, ms); }
+    // UX-0-15 (batch 59, 24 Dec 2026): a toast that times out no longer drops the one waiting behind a dialog
+    // (found while testing: "Copied link" expiring under a dialog erased the queued toast). ✕ / v6HideToastIf still do.
+    function hideToast(keepWaiting) { if (keepWaiting !== true) delete _deferred.toast; clearTimeout(_toastTimer); _toastTimer = null; _toastPaused = false; const el = $('v6Toast'); if (el) el.classList.remove('is-on'); }
+    function armToast(ms) { clearTimeout(_toastTimer); _toastLeft = ms; _toastStart = Date.now(); _toastTimer = setTimeout(() => hideToast(true), ms); }
+    // UX-0-15 (batch 59, 24 Dec 2026): one bottom feedback slot. Before: the toast sat at the top, under the header and
+    // chips (top 116 px), and the snackbar at the bottom, so feedback appeared in two places. Now: the toast uses the
+    // snackbar's slot and geometry (12 px above the tab bar, a sheet footer, the keyboard or the map overlay lane —
+    // filter_v6.js s2gBottomNeed) and, when a bottom snackbar is showing, stacks 8 px above it (the action stays
+    // nearest the thumb). Still: dark surface (nothing to act on), waits for dialogs (batch 25), pauses on hold (24).
     function placeToast(el) {
-        let top = 56;
-        ['.v6-row1', '#v6ChipRow', '#v6OfflineStrip'].forEach(sel => {
-            const n = document.querySelector(sel);
-            if (!n || n.classList.contains('hidden') || n.offsetParent === null) return;
-            const r = n.getBoundingClientRect(); if (r.height && r.bottom > top && r.bottom < window.innerHeight / 2) top = r.bottom;
+        el = el || $('v6Toast'); if (!el) return;
+        el.style.top = '';
+        el.style.bottom = '';
+        let need = typeof window.s2gBottomNeed === 'function' ? window.s2gBottomNeed() : 0;
+        // the resting slot: 20 px above the tab bar (read from the bar, not getComputedStyle — `bottom` is transitioned)
+        const nav = $('masterGlobalNavigationBarDeck');
+        const nr = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect() : null;   // fixed: offsetParent is always null
+        const base = (nr && nr.height ? window.innerHeight - nr.top : 0) + 20;
+        need = Math.max(need, base);
+        // stack above the visible bottom snackbar(s)
+        ['v6Snack', 'v6SnackPrev'].forEach(id => {
+            const sn = $(id);
+            if (!sn || !sn.classList.contains('is-on') || sn.classList.contains('is-top')) return;
+            // offsetTop ignores the 12 px slide-in transform, so the toast stacks on the snackbar's resting position
+            if (sn.offsetHeight) need = Math.max(need, window.innerHeight - sn.offsetTop + 8);
         });
-        el.style.top = Math.round(top + 8) + 'px';
+        el.style.bottom = Math.round(need) + 'px';
     }
+    window.s2gPlaceToast = () => { const el = $('v6Toast'); if (el && el.classList.contains('is-on')) placeToast(el); };
     function toast(msg, ms, tone = '', action) {
         msg = String(msg == null ? '' : msg);
         if (tone !== 'warn' && tone !== 'error' && anyDialogOpen()) { deferToast(() => toast(msg, ms, tone, action)); return; }   // UX-A-34 (batch 25)
@@ -1086,7 +1104,7 @@
             const cur = deck.querySelector('.v6-layer-opt.is-on .v6-layer-name');
             const curName = cur && cur.firstChild ? cur.firstChild.textContent.trim() : 'the current style';
             const msg = `${name.trim()} needs internet. The map stays on ${curName} until you're back online.`;
-            if (typeof window.v6Notify === 'function') window.v6Notify('warn', msg); else if (typeof window.v6Toast === 'function') window.v6Toast(msg, 6000, 'warn');
+            if (typeof window.v6Notify === 'function') window.v6Notify('warn', msg);
         }, true);
         window.addEventListener('online', () => { syncLayerNet(); refreshInfoPill(); });
         window.addEventListener('offline', () => { syncLayerNet(); refreshInfoPill(); });
@@ -1502,11 +1520,38 @@
     const LANE = ['sgSpotHUD', 'v6DayBar', 'sgHeatLegendPill', 'v6SpotsPill', 'v6FirstRun'];
     let _laneTop = null, _laneRaf = 0;
     function laneVisible(el) {
-        if (!el || el.classList.contains('hidden')) return false;
+        if (!el || el.classList.contains('hidden') || _yielded.has(el.id)) return false;   // UX-B-39 (batch 60): stepped aside for the snackbar
         const cs = getComputedStyle(el);
         return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().height > 1;
     }
+    // UX-B-39 (batch 60, 24 Dec 2026): on a short screen (360×640) with every layer on (day bar + route + sky legend + sky
+    // spot HUD) a snackbar above the lane landed on the route HUD and the recenter button (2,227 px², the one overlap
+    // left in 14 combinations). Now: while a snackbar shows and doesn't fit between the top band and the lane, the
+    // passive lane items step aside one by one (spots pill → first-run card → sky legend; `s2g-yield`, faded, not
+    // removed) and come back when the snackbar goes.
+    const YIELD = ['v6SpotsPill', 'v6FirstRun', 'sgHeatLegendPill'];
+    const TOPBAND = ['v6InfoPill', 'rteInfoHUD', 'v6LayersBtn', 'shortcutMagnifyingButton', 'hardwareCompassRecenterButtonNode'];
+    const _yielded = new Set();
     function layoutOverlays() {
+        _yielded.clear();
+        layoutOnce();
+        const sn = $('v6Snack');
+        if (sn && !sn.__s2gLaneObs) { sn.__s2gLaneObs = true; new MutationObserver(queueLayout).observe(sn, { attributes: true, attributeFilter: ['class'] }); }   // yielded items return when the snackbar goes (the snackbar is created lazily)
+        if (document.body.classList.contains('v6-tab-map') && sn && sn.classList.contains('is-on') && _laneTop != null) {
+            const snH = sn.getBoundingClientRect().height || 64;
+            const band = Math.max(0, ...TOPBAND.map(id => $(id)).filter(laneVisible).map(el => el.getBoundingClientRect().bottom));
+            for (const id of YIELD) {
+                if (_laneTop == null || _laneTop - 8 - snH >= band + 8) break;
+                const el = $(id); if (!el || !laneVisible(el)) continue;
+                _yielded.add(id);
+                layoutOnce();
+            }
+        }
+        // apply only changes (the lane MutationObserver would otherwise re-run this every frame)
+        YIELD.forEach(id => { const el = $(id); if (el && el.classList.contains('s2g-yield') !== _yielded.has(id)) el.classList.toggle('s2g-yield', _yielded.has(id)); });
+        if (_yielded.size && sn && sn.classList.contains('is-on') && typeof window.s2gPlaceSnack === 'function') window.s2gPlaceSnack(sn);
+    }
+    function layoutOnce() {
         _laneRaf = 0;
         const body = document.body;
         const nav = $('masterGlobalNavigationBarDeck');
@@ -1555,6 +1600,7 @@
         _laneTop = top < vh - navH ? top : null;
         // the snackbar sits above the lane (filter_v6.js placeSnack)
         const sn = $('v6Snack'); if (sn && sn.classList.contains('is-on') && typeof window.s2gPlaceSnack === 'function') window.s2gPlaceSnack(sn);
+        if (typeof window.s2gPlaceToast === 'function') window.s2gPlaceToast();   // UX-0-15 (batch 59): the toast shares the bottom slot
     }
     function queueLayout() { if (!_laneRaf) _laneRaf = requestAnimationFrame(layoutOverlays); }
     // px from the top of the viewport where the bottom lane starts (null when nothing floats over the map)
@@ -1772,22 +1818,38 @@
     //   s2gLoadState(el, 'loading'|'error', opts) → the one skeleton + error block (batch 7 _s2gLoadState, aap.js).
     //   s2gBusy(btn, on) → the loading state of any button (aria-busy + spinner + taps ignored; UX-0-25).
     // Before: callers picked v6Toast / v6Snack / a bubble / a modal with their own ms and tone.
+    // UX-0-15 (batch 59, 24 Dec 2026): every former v6Toast / v6Snack caller now comes through here, so opts.ms is
+    // honoured exactly as the old call had it (0 = stays until dismissed / replaced; error with a time = timed error),
+    // and 'action' without a label is a plain message (a toast in the one bottom slot, no button).
+    window.s2gToneKind = t => ({ ok: 'confirm', warn: 'warn', error: 'error' })[t] || 'info';
     window.v6Notify = function (kind, msg, opts) {
         opts = opts || {};
+        const has = opts.ms != null;
         if (window.s2gMetrics && /^(confirm|info|warn|error)$/.test(kind)) window.s2gMetrics.count('msg_' + kind);   // UX-0-15 Measure (batch 55): messages by kind
         switch (kind) {
-            case 'confirm': return toast(msg, opts.ms || 3000, 'ok', opts.action);
-            case 'warn':    return toast(msg, Math.max(opts.ms || 0, 6000), 'warn', opts.action);
-            case 'error':   return toast(msg, 0, 'error', opts.retry ? { label: opts.retryLabel || 'Try again', fn: opts.retry } : opts.action);
+            case 'confirm': return toast(msg, has ? opts.ms : 3000, 'ok', opts.action);
+            case 'warn':    return toast(msg, opts.ms === 0 ? 0 : Math.max(opts.ms || 0, 6000), 'warn', opts.action);
+            case 'error':   return toast(msg, has ? opts.ms : 0, 'error', opts.retry ? { label: opts.retryLabel || 'Try again', fn: opts.retry } : opts.action);
             case 'undo':    if (window.s2gUndo) return window.s2gUndo.push({ label: msg, undo: opts.undo, ttl: opts.ms });
                             if (typeof window.v6Snack === 'function') return window.v6Snack(msg, 'Undo', opts.undo, opts.ms || 8000);
                             return toast(msg, 3000, 'ok');
-            case 'action':  if (typeof window.v6Snack === 'function') return window.v6Snack(msg, opts.label, opts.fn, opts.ms || 8000, opts);
+            case 'action':  if (!opts.label || typeof opts.fn !== 'function') return toast(msg, has ? opts.ms : 3000, '', null);
+                            if (typeof window.v6Snack === 'function') return window.v6Snack(msg, opts.label, opts.fn, opts.ms || 8000, opts);
                             return toast(msg, opts.ms || 6000, '', opts.label ? { label: opts.label, fn: opts.fn } : null);
-            default:        return toast(msg, opts.ms || 3000, 'info', opts.action);
+            default:        return toast(msg, has ? opts.ms : 3000, 'info', opts.action);
         }
     };
     const BANNER_ICON = { info: 'fa-circle-info', ok: 'fa-circle-check', warn: 'fa-triangle-exclamation', error: 'fa-circle-exclamation' };
+    // UX-0-15 (batch 59, 24 Dec 2026): the same banner as an HTML string, for lists that are rendered as one string and
+    // use delegated clicks (Trips list notes). o.html is trusted markup (callers escape user text); o.act = { label, attrs }.
+    window.s2gBannerHTML = function (o) {
+        o = o || {};
+        const tone = BANNER_ICON[o.tone] ? o.tone : 'info';
+        return `<div class="v6-inline${o.cls ? ' ' + o.cls : ''}" data-tone="${tone}" role="${tone === 'error' ? 'alert' : 'status'}">` +
+            `<i class="fa-solid ${o.icon || BANNER_ICON[tone]}" aria-hidden="true"></i><div class="v6-inline-body">` +
+            (o.title ? `<p class="v6-inline-title">${o.title}</p>` : '') + (o.html ? `<p class="v6-inline-text">${o.html}</p>` : '') + '</div>' +
+            (o.act && o.act.label ? `<button type="button" class="v6-btn v6-btn-ghost v6-inline-act" ${o.act.attrs || ''}>${o.act.label}</button>` : '') + '</div>';
+    };
     window.s2gBanner = function (host, o) {
         if (!host) return null;
         o = o || {};
@@ -2513,7 +2575,7 @@
     const g = n => { try { return window.eval(n); } catch (_) { return undefined; } };
     const fn = n => typeof window[n] === 'function';
     const user = () => String(g('currentUser') || '');
-    const toast = (m, ms, tone) => { if (fn('v6Toast')) window.v6Toast(m, ms, tone); };
+    const toast = (m, ms, tone) => { if (fn('v6Toast')) window.v6Notify(s2gToneKind(tone), m, { ms: ms }); };
 
     // ── One small sheet builder (raised above Settings, closed by X, scrim, Back and Escape via back_v6.js) ──
     const openers = {};
@@ -2589,13 +2651,13 @@
         const bi = $('v6FirstRunBtn').querySelector('i'); if (bi) { bi.className = c.icoBtn ? 'fa-solid ' + c.icoBtn : ''; bi.hidden = !c.icoBtn; }
         const tip = mode === 'install' || mode === 'inapp';   // UX-A-12 (batch 48): "Not now" is neutral (ghost), equal weight to X
         $('v6FirstRunBtn').classList.toggle('v6-btn-primary', !tip); $('v6FirstRunBtn').classList.toggle('v6-btn-ghost', tip);
-        $('v6FirstRunX').setAttribute('aria-label', mode === 'win' || tip ? 'Close' : 'Hide this tip');
+        $('v6FirstRunX').setAttribute('aria-label', mode === 'win' || mode === 'plan3' || tip ? 'Close' : 'Hide this tip');   // UX-0-17 (batch 60): plan3
         fr.classList.toggle('is-win', mode === 'win');
-        if (mode === 'win' || tip) fr.setAttribute('aria-live', 'polite'); else fr.removeAttribute('aria-live');
+        if (mode === 'win' || mode === 'plan3' || tip) fr.setAttribute('aria-live', 'polite'); else fr.removeAttribute('aria-live');
         if (fr.classList.contains('hidden') || was !== mode) { fr.classList.remove('hidden', 'is-in'); void fr.offsetWidth; fr.classList.add('is-in'); }
     }
     window.s2gFirstRunUpdate = function (total, loaded) {
-        if (frMode === 'win' || frMode === 'install' || frMode === 'inapp') return;   // the win / tip stays until closed, used or timed out
+        if (frMode === 'win' || frMode === 'plan3' || frMode === 'install' || frMode === 'inapp') return;   // the win / tip stays until closed, used or timed out
         const st = frGet();
         // UX-A-32 (batch 48, 24 Dec 2026): a profile created on this phone sees the welcome until its first save, even
         // when the shared library already has spots (before: only at 0 spots, so new profiles on a busy map never did).
@@ -2616,11 +2678,18 @@
     window.s2gFirstRunDismiss = function () {
         if (frMode === 'install' || frMode === 'inapp') { installDismiss(); return; }
         if (frMode === 'win') { clearTimeout(frWinTimer); frRender(null); installAfterWin(); return; }
+        if (frMode === 'plan3') { clearTimeout(frWinTimer); frRender(null); return; }   // UX-0-17 (batch 60): once per city, already recorded
         frSet({ dismissed: Date.now() }); frRender(null);
         toast('Tip hidden. Settings › Help can show it again.', 3500);
     };
     window.s2gFirstRunAction = function () {
         if (frMode === 'install' || frMode === 'inapp') { installDismiss(); return; }
+        if (frMode === 'plan3') {   // UX-0-17 (batch 60): New trip with that city filled
+            clearTimeout(frWinTimer); frRender(null);
+            if (fn('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary');
+            if (fn('openItineraryCreationDrawerForm')) setTimeout(() => window.openItineraryCreationDrawerForm({ city: plan3City }), 250);
+            return;
+        }
         if (frMode === 'win') {
             // UX-A-32 / UX-0-17 (batch 48): "Plan a trip" opens New trip with the first spot's city.
             // Before: it only switched to Trips, where the user still had to find and tap New trip (2 taps → 1).
@@ -2656,14 +2725,35 @@
         info = info || {};
         jMark('firstSpotAt');
         const st = frGet();
+        // UX-0-17 (batch 60): count this profile's saves per city on this phone (the library is shared, so only saves made
+        // here count; nothing is sent)
+        const city = String(info.city || '').trim(), ck = city.toLowerCase();
+        let n3 = 0;
+        if (city && city !== 'Global') { const sv = Object.assign({}, st.cityN || {}); sv[ck] = (sv[ck] || 0) + 1; n3 = sv[ck]; frSet({ cityN: sv }); }
         if (!st.won && (st.fresh || frShownNow)) {
             frSet({ won: Date.now(), firstCity: info.city || '' });
             frRender('win');
             clearTimeout(frWinTimer); frWinTimer = setTimeout(() => { if (frMode === 'win') { frRender(null); installAfterWin(); } }, 20000);
             return;
         }
+        if (n3 >= 3 && !(st.plan3 || {})[ck] && plan3Show(city)) return;
         installWhenClear();
     };
+    // ── UX-0-17 (batch 60, 24 Dec 2026): "Plan a day with these 3 spots" after the 3rd save in one city ──
+    // Before: after the first-spot win nothing bridged saving to planning (journey touchpoint 3 → 4). Now: on the 3rd
+    // spot this profile saves in a city on this phone, the tip card (same component as the win, with ✕) says "Plan a
+    // day with these 3 spots" · New trip opens the trip form with that city filled. Once per city per profile
+    // (s2g_firstrun_v1[user].plan3[city]); closes itself after 20 s; never over the welcome / win / install tip.
+    let plan3City = '';
+    function plan3Show(city) {
+        if (frMode && frMode !== 'empty') return false;
+        const a = Object.assign({}, frGet().plan3 || {}); a[city.toLowerCase()] = Date.now(); frSet({ plan3: a });
+        plan3City = city;
+        FR_COPY.plan3 = { ico: 'fa-route', title: 'Plan a day with these 3 spots', sub: `You’ve saved 3 spots in ${city}. Save2Go can turn them into a day plan.`, btn: 'New trip', icoBtn: 'fa-plus' };
+        frRender('plan3');
+        clearTimeout(frWinTimer); frWinTimer = setTimeout(() => { if (frMode === 'plan3') frRender(null); }, 20000);
+        return true;
+    }
 
     // ── UX-A-12 (batch 48, 24 Dec 2026): iPhone "Add to Home Screen" tip ──
     // Rules: iOS, not already installed (navigator.standalone / display-mode standalone), shown after a saved spot,

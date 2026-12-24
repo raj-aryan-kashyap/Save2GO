@@ -960,11 +960,11 @@
             syncItineraryToCloud(real, 'save');                           // I-02: Undo syncs too
             renderDetailViewTimeline();
             _updateBurgerMenuUndoBtn();
-            if (has('v6Toast')) v6Toast('Moved stops are back where they were');
+            if (has('v6Notify')) v6Notify('info', 'Moved stops are back where they were');
         };
         let uid = null;
         if (window.s2gUndo) uid = window.s2gUndo.push({ label, undo, ttl: 9000 });
-        else if (has('v6Snack')) v6Snack(label, 'Undo', undo, 9000);
+        else if (has('v6Notify')) v6Notify('undo', label, { undo: undo, ms: 9000 });
         window.__s2gRecalcUndo = { id: uid, itinId: real.id, undo };
     }
     // The "Undo" on a changed day's header: the snackbar's entry if it is still the newest change, else the
@@ -1023,10 +1023,10 @@
             syncItineraryToCloud(itin, 'save');
             activeItineraryDayTracker = Math.min(dayWas, itin.days.length - 1);
             if (getActiveItinerary() && getActiveItinerary().id === itin.id) renderDetailViewTimeline();
-            if (has('v6Toast')) v6Toast('Undone');
+            if (has('v6Notify')) v6Notify('info', 'Undone');
         };
-        if (has('v6Snack')) v6Snack(`Day trip to ${trip.label} added · ${dayName(date)}`, 'Undo', undo, 9000);
-        else if (has('v6Toast')) v6Toast(`Day trip added · ${dayName(date)}`);
+        if (has('v6Notify')) v6Notify('undo', `Day trip to ${trip.label} added · ${dayName(date)}`, { undo: undo, ms: 9000 });
+        else if (has('v6Notify')) v6Notify('info', `Day trip added · ${dayName(date)}`);
     }
 
     // ════════════════════════════════════════════════════════════════════

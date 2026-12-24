@@ -24,8 +24,8 @@
     const I = () => window.v6It;
     const spots = () => { try { return travelSpots || []; } catch (_) { return []; } };
     const itins = () => { try { return savedItineraries || []; } catch (_) { return []; } };
-    const toast = (m, ms) => { if (has('v6Toast')) v6Toast(m, ms); };
-    const snack = (m, l, f, ms) => { if (has('v6Snack')) v6Snack(m, l, f, ms || 7000); else toast(m); };
+    const toast = (m, ms) => { if (has('v6Notify')) v6Notify('info', m, { ms: ms }); };
+    const snack = (m, l, f, ms) => { if (has('v6Notify')) v6Notify('action', m, { label: l, fn: f, ms: ms || 7000 }); else toast(m); };
     const pad = n => String(n).padStart(2, '0');
     const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const dObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -118,6 +118,7 @@
     function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (_) {} }
     function saveDraft() {
         if (!st || st.mode !== 'new') return;
+        if (window.__s2gWiping) return;   // UX-F-29 (batch 59, 24 Dec 2026): Remove data / Delete my profile is reloading — don't write it back
         const worth = st.dates.size || (st.title || '').trim() || (st.baseText || '').trim() || st.step > 1;
         if (!worth) return clearDraft();
         try { localStorage.setItem(draftKey(), JSON.stringify({ v: 1, at: Date.now(), step: Math.min(st.step, 2), title: st.title, city: st.city, dates: [...st.dates].sort(),
@@ -370,7 +371,8 @@
         const p = st.preview;
         // UX-F-22 (batch 46): planning can be stopped. Cancel (and Back) ignore the late result and return to step 2 with
         // every choice intact; a re-plan changes nothing until "Apply changes", so the previous plan is kept.
-        if (!p || p.loading) return `<div class="v6-empty-card" role="status"><i class="fa-solid fa-spinner v6-spin" aria-hidden="true"></i><div class="v6-row-sub">Planning ${st.dates.size} day${st.dates.size !== 1 ? 's' : ''}…</div><button type="button" class="v6-btn v6-btn-ghost" data-plancancel>Cancel</button></div>`;
+        // UX-0-15 (batch 59, 24 Dec 2026): the planning card uses the shared busy ring (.s2g-spin, same as s2gBusy) — was fa-spinner.
+        if (!p || p.loading) return `<div class="v6-empty-card" role="status"><span class="s2g-spin" aria-hidden="true"></span><div class="v6-row-sub">Planning ${st.dates.size} day${st.dates.size !== 1 ? 's' : ''}…</div><button type="button" class="v6-btn v6-btn-ghost" data-plancancel>Cancel</button></div>`;
         if (p.error) return `<div class="v6-empty-card"><i class="fa-solid fa-triangle-exclamation"></i><div class="v6-row-title">${esc(p.error)}</div><button class="v6-btn v6-btn-ghost" data-retry>Try again</button></div>`;
         const days = p.days, n = days.reduce((a, d) => a + d.timeline.length, 0);
         const warn = [];

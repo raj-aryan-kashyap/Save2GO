@@ -6,6 +6,356 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-24 · Batch 61: parked list closed — decisions, device QA checklist
+
+**Follow-up (r101):** added local-only open counters for the 90-day review — `open_weather`, `open_tonights_sky`, `open_sky_planner`, `toggle_sky_overlay`, `open_currency`, `open_holiday` (aap.js, one line each). Service worker `save2go-v5-r100` → `r101`.
+
+**Release:** no app code change, so no service worker bump (`save2go-v5-r100` stays) · files: `QA_DEVICE_CHECKLIST.md` (new), `UX_BACKLOG.md`, `README.md`, `UX_CHANGELOG.md` · no screenshots (docs only) · no backend change
+
+**Why:** after batches 57–60 built every parked decision that needed code, 39 notes were still open on 29 items, and all of them were either a product call or something the desktop harness can't do (a real phone, the live Apps Script, real people). Leaving them as "come back later" hid what is actually left. Decisions come from `outputs/brief/DECISIONS_PARKED.md` (design/product/QA lead, 24 Dec 2026); every note it covered was used as written, so nothing had to be decided fresh.
+
+### 1 · Parked list: 39 open → 0
+
+| Before (after batch 60) | After (batch 61) |
+|---|---|
+| 39 open notes on 29 items (Device check 20, Decision 8, Deploy check 4, Half done 3, Research 2, Note 1, Verify 1) | **0 open.** 104 notes on 57 items: **15 Decided** (13 this batch + 2 from batch 59), **28 Tracked** (each names a QA case), **61 Resolved** (37 of them built in batches 57–60) |
+| Summary table listed the open notes | "Parked list — closed 24 Dec 2026 (decided, built, or tracked for device QA)": one row per item with Decided / Tracked / Resolved counts |
+| ◐ ×8, ☐ ×1 | ◐ → ☑ for UX-0-17, UX-0-21, UX-0-22, UX-A-09, UX-A-27, UX-A-31, UX-A-32, UX-E-33 ("Code complete 24 Dec 2026; device QA tracked in QA_DEVICE_CHECKLIST.md"; UX-A-32 closed by decision). UX-B-35 stays ☐ with "Tracked: QA_DEVICE_CHECKLIST.md §2 (needs a real iPhone)". Totals: ☑ 253 · ◐ 0 · ☐ 1 |
+
+Decided this batch (no code): wind follows Distance units (UX-0-20); no `defer`, icon subset or JS minify, and the Tailwind rebuild note stays, now also in README (UX-0-21, 2 notes); 90-day review on **24 Mar 2027** (UX-0-26, 2 notes); no guest profile (UX-A-32, 3 notes); the blunt trip-link sentence stays (UX-A-37); the empty-map card may return (UX-B-32); no "active layers" chip row (UX-B-39, 2 notes); the light-pollution credit stays (UX-D-26). Two mixed notes were split into a Decided line and a Tracked line (UX-0-21 Lighthouse/timing, UX-B-39 VoiceOver order).
+
+### 2 · New `QA_DEVICE_CHECKLIST.md`
+
+| Section | Cases | Closes |
+|---|---|---|
+| 1 · After redeploying the Apps Script | 1.1–1.17: console self-check, check_user, Maps links, star/visited reach the Sheet, offline queue, add a spot + no duplicate on retry, edit / remove / restore, Merge into one, rename moves trips + taken name refused, trip tombstones (one and two devices), Delete my profile on a test profile, purge **only on a copy** | UX-E-01, UX-E-28 (×2), UX-E-29; server halves of UX-A-07, A-13, A-30, E-26, F-27, 0-22 |
+| 2 · iPhone (installed + Safari) | 2.1–2.22: notch / home indicator, install tip + in-app browsers, Update ready, startup images / cold launch, icon, Dynamic Type (largest + accessibility), keyboard after sheet search, share sheet, Export my data, .ics into iOS Calendar, Messages link opens Safari, long-press drag, location steps (app + Safari), VoiceOver on Trips, day tabs, sheets, map overlays, landscape | UX-A-09, B-35, A-12, A-31, 0-04, C-33, F-12, 0-22, F-38, F-13, F-06, A-27, F-23, B-39, 0-23 |
+| 3 · Android (installed + Chrome) | 3.1–3.10: share target, font size, share sheet, location (app + Chrome), long-press, landscape, cold launch + maskable icon, Google Calendar, gesture bar | UX-E-33, 0-04, F-12, A-27, F-06, 0-23, A-31, F-38, B-35 |
+| 4 · Windows high contrast | 4.1–4.4 (Night sky + Desert) | UX-0-11 |
+| 5 · Performance | 5.1–5.4: Lighthouse mobile 80+, warm < 2 s / cold < 5 s on a mid-range phone, panning with pin labels, < 600 KB first load | UX-0-21, UX-B-34 |
+| 6 · User research | 6.1 replace-by-default search (script; pass 5/5 expect replace, ≥ 4/5 without opening the sheet) · 6.2 cold journey walk (script; pass median first trip < 6 min, 0 stuck > 90 s at touchpoint 2–3, no touchpoint < 3) | UX-C-17, UX-0-17 |
+| 7 · 90-day usage review, 24 Mar 2027 | Settings › Privacy and data › Usage counts, a table per tool, and a known gap: weather / sky / holiday *opens* aren't counted yet | UX-0-26 |
+
+Each case has steps, expected result, the backlog item / note it closes, and Pass/Fail/Notes columns; an index maps every tracked note to its case.
+
+### 3 · README and backlog
+
+- `README.md`: "Before you deploy" (Apps Script → `APPS_SCRIPT_CHANGES.md`, SW bump, Tailwind, QA → `QA_DEVICE_CHECKLIST.md`) and "Rebuilding tailwind.build.css" (copied from the `index.html` head comment, plus the SW bump and rollback).
+- `UX_BACKLOG.md`: "Next usage review: 24 Mar 2027" in the product promise section; batch 61 sentence in Change tracking.
+
+**Tests:** all 15 JS files pass `node -e "new Function(…)"` (no JS changed); backlog re-parsed: 0 open parked notes, 15 Decided / 28 Tracked / 61 Resolved, ☑ 253 · ◐ 0 · ☐ 1; every Tracked line names a case that exists in the checklist. Docs: [QA_DEVICE_CHECKLIST.md](QA_DEVICE_CHECKLIST.md) · [APPS_SCRIPT_CHANGES.md](APPS_SCRIPT_CHANGES.md).
+
+---
+
+## 2026-12-24 · Batch 60: strings from code, next-step nudges, honest location, launch images, overlays off other tabs, slimmer sky places, instant star taps
+
+**Release:** `save2go-v5-r99` → `save2go-v5-r100` · files: aap.js, map.js, ui_v6.js, spots_v6.js, itin_tab_v6.js, style.css, index.html, sw.js, splash/ (12 new PNGs), Save2Go_UI_Strings.xlsx, UX_BACKLOG.md, USER_FLOWS.md · screenshots: `ux-changes/batch-60/` · no backend change · no new Tailwind classes (tailwind.build.css unchanged)
+
+**Why these:** every row marked "60" in DECISIONS_PARKED.md (24 Dec 2026). All were decided; this batch builds them.
+
+### 1 · The strings workbook comes from the code (UX-0-12)
+
+| | Before | After |
+|---|---|---|
+| Source of truth | hand-kept `Save2Go_UI_Strings.xlsx` (558 rows, "Context / Current / Replacement"), out of date ("Recalculate", "Re-plan trip", "Calibrating Canvas"); 0 code references | the code. The workbook is generated from it: sheet **UI Strings**, first row "Generated from code on 24 Dec 2026 — edit the code, not this file", columns Area/screen · Element · String · File:line |
+| Strings listed | 558 (hand-picked) | 1,591: index.html 610 (visible text + aria-label / title / placeholder / alt, comments and scripts skipped); JS 981 (v6Notify / toast / s2gBanner messages, dialog titles and buttons, setAttribute aria-labels, `aria-label=` / `title=` / `placeholder=` in templates, button and row labels in templates, `.textContent =`) across 13 files |
+| Old content | — | kept as sheet **Archive** (with a one-line note) |
+| How | — | a Python + openpyxl script in the sandbox (not added to the app). Known gaps: strings built in code paths the patterns don't see (e.g. a label returned from a ternary like "Location off") |
+
+Found on the way: index.html:2648 still holds a hidden legacy bubble title "Recalculate Results" (listed in the workbook; not changed here).
+
+### 2 · "Plan a day with these 3 spots" and "Shared by <name>" (UX-0-17)
+
+| | Before | After |
+|---|---|---|
+| After saving spots | only the first-spot win card | on the **3rd** spot this profile saves in one city on this phone: the tip card (same component as the win, ✕ to close, polite live region, closes after 20 s) says "Plan a day with these 3 spots · You've saved 3 spots in Spain. Save2Go can turn them into a day plan." · **New trip** opens the trip form with that city filled (tested: tfCity = "Spain", Trips tab). Once per city per profile (`s2g_firstrun_v1[user].plan3`; a 4th save shows nothing). Never over the welcome, win or install tip |
+| Shared viewer label | "Read-only · shared by link" | "Shared by Sam · read-only" when the link carries a name (`by`); app-made links carry none and none was added (no new personal data in links), so they keep "Read-only · shared by link" |
+
+![after](ux-changes/batch-60/017-after-plan-a-day-3-spots.png)
+![after](ux-changes/batch-60/017-after-shared-by-name-read-only.png)
+
+### 3 · °F only where Fahrenheit is the norm (UX-0-20)
+
+| Locale stub | Before | After |
+|---|---|---|
+| en-US / en-BS / es-PR / en-LR | °F | °F (68°F for 20 °C) |
+| en-GB / de-DE / en-CA | °C | °C |
+| my-MM | °F (Myanmar was in the list) | °C |
+| List | US, LR, MM, BS, BZ, KY, PW, FM, MH, PR, GU, VI, AS, MP | US, BS, BZ, KY, PW, PR, GU, VI, AS, MP, FM, MH, LR (CLDR) |
+
+### 4 · "Location off · Turn on" where position is needed (UX-A-27, parked piece)
+
+| Feature (location blocked: permission "denied" + failing geolocation stubs) | Before | After |
+|---|---|---|
+| Saved spots, sort Nearest (distances) | "Turn on location to sort by distance. Showing by area for now." + "Turn on location" | "**Location off** · no distances. Showing by area for now." + **Turn on** → batch 14 platform steps (tested: dialog opens) |
+| Routes › From my location | "Location is off or not allowed. Type the start as coordinates…" (nothing to tap) | "Location off · type the start as coordinates, e.g. 48.8584, 2.2945, or turn location on." + **Turn on** (steps / ask; fills the start when a fix arrives within 30 s) |
+| Recenter (after the first blocked dialog) | "Location is off. Showing Paris." + "How to turn it on" | "Location off · Showing Paris." + **Turn on** |
+| Shared logic | per feature | `s2gLocOff` (map.js): label by state, Turn on = the hub's location action (never asked → batch 38 ask, blocked → steps, off → new request) |
+
+![after](ux-changes/batch-60/a27-after-saved-spots-location-off-turn-on.png)
+![after](ux-changes/batch-60/a27-after-turn-on-opens-steps.png)
+
+### 5 · iPhone launch images (UX-A-31, parked piece)
+
+| | Before | After |
+|---|---|---|
+| `apple-touch-startup-image` | none (iOS showed a plain frame before the first paint) | 12 portrait PNGs in `splash/`: 640×1136, 750×1334, 828×1792, 1125×2436, 1170×2532, 1179×2556, 1206×2622, 1242×2208, 1242×2688, 1284×2778, 1290×2796, 1320×2868 — each with an exact `device-width / device-height / -webkit-device-pixel-ratio / portrait` media query (all 12 checked: image size = query × ratio) |
+| Look | — | #0b0f17 (manifest / first frame colour), the 72 px rounded mark horizontally centred at the height of html::before and the loader (119 px above the middle), so splash → first frame → loader is one still image |
+| Size / SW | — | 13–30 KB each, 293 KB total → not precached in sw.js (iOS copies them at Add to Home Screen) |
+
+![after](ux-changes/batch-60/a31-after-splash-390x844-preview.png)
+
+### 6 · Map overlays only on the Map tab; 360×640 checked (UX-B-39, parked piece)
+
+| | Before | After |
+|---|---|---|
+| Overlays visible on Saved spots / Trips (route HUD, sky spot HUD, day bar, legend, off-screen chips forced on) | 2 (route HUD at 168 px over the Saved spots header, sky spot HUD over the list) | 0; all back unchanged on Map (CSS `body:not(.v6-tab-map)`, register B-25) |
+| Overlap script, 14 combinations, 360×640 | 1/14, 2,227 px² (day + route + sky + HUD + snackbar: snackbar on the route HUD and the recenter button) | **0/14** — while a snackbar needs room, passive lane items step aside in order (spots pill → first-run card → sky legend; faded, not removed) and return when it goes |
+| Same, 780×390 (script now also counts the rail buttons) | 6/14 (spots pill under the recenter button, 352–1,540 px²) | **0/14** (pill stops 64 px from the right, like the day bar and legend) |
+| Same, 390×780 | 0/14 | 0/14 |
+| Active-layers chip row | not built | not built, by decision (clutter; each layer keeps its own off control) |
+
+![before](ux-changes/batch-60/b39-before-route-hud-over-saved-spots.png)
+![after](ux-changes/batch-60/b39-after-saved-spots-no-map-overlays.png)
+![after](ux-changes/batch-60/b39-after-360x640-all-layers-snack-no-overlap.png)
+
+### 7 · Saved stargazing places store half as much (UX-D-32)
+
+| | Before | After |
+|---|---|---|
+| Stored per place | 16 days × 24 h hourly (384 slots × 18 fields) | hourly up to sunrise after night 7 (174–176 slots) + one summary per night for nights 8–16 (averages, the night's low, 3 sample hour times for the moon, dark-hours range) on `daily[i].nightSum` |
+| 3 places (Matera, Tekapo, Moab), `compass_sg_planner_v1` | 337,171 characters | 168,365 (−50 %) |
+| Existing places | — | migrated once on load (`_sgpMigrateSaved`); every write (save, update, background refresh, replace, undo) stores the slim copy; the result in memory stays full until reload |
+| Nights 8–16 still render | — | `_sgpNightOf()` turns the summary into 3 night hours: 7-night strip, date picker on night 10 and the 3 saved cards render without errors; scores nights 1–7 identical, nights 8–16 median ±1, max 16 points (low-confidence nights) |
+
+### 8 · Star / visited acknowledged inside the tap (UX-E-37, parked piece)
+
+| (310 rows, tap → 2 rAF) | Before (batch 51) | After |
+|---|---|---|
+| Tap → first frame with the pop | 33–111 ms, 2 of 9 over 100 ms | **21–36 ms, 9 of 9 under 100 ms** |
+| Script in the tap | 17–21 ms | 2–7 ms |
+| Order | write queue + compass_cache JSON + location ping + row patch, then paint | button state / aria-pressed / label / icon / row visited look + pop first; the rest after the next frame. A quick second tap reads the visible state (star → unstar in 2 taps: posts Starred, Normal; final Normal) |
+
+### 9 · "Opened in Safari" in the shared viewer (UX-F-13, decision)
+
+| Stub | Before | After |
+|---|---|---|
+| iPhone Safari, not standalone | no hint | "Opened in Safari — your copy will be saved in Safari. To save it in the Save2Go app, open the app and paste this link." + **Copy link** (toast "Link copied · open Save2Go and paste it") |
+| iPhone home-screen app (`navigator.standalone`) / iPhone Chrome (CriOS) / desktop | — | no note |
+
+![after](ux-changes/batch-60/f13-after-ios-safari-viewer-note.png)
+
+**Tests:** `node` syntax check on aap.js, map.js, ui_v6.js, spots_v6.js, itin_tab_v6.js; harness at 390×780 (and 360×640, 780×390): overlays per tab before/after, 14-combination overlap script in 3 sizes, 9 timed star/visited taps + double tap, °F/°C for 8 locale stubs, blocked-location stubs for Nearest / From my location / recenter and Turn on, 3 real Open-Meteo places migrated (bytes, scores, renders), shared-viewer stubs (iOS Safari, standalone, CriOS, desktop, `by` name), 3-spot suggestion and New trip city, 12 startup images vs their media queries; Sheet POSTs intercepted; localStorage restored (36 keys, identical).
+
+---
+
+## 2026-12-24 · Batch 59: 12 px text floor, one bottom feedback slot, sticky Build trip, and four small decisions
+
+**Release:** `save2go-v5-r98` → `save2go-v5-r99` · files: style.css, ui_v6.js, filter_v6.js, aap.js, map.js, itinerary.js, smart_search.js, itin_map_v6.js, planner_v6.js, itin_tab_v6.js, spots_v6.js, trip_form_v6.js, index.html, sw.js, ux-skills/DESIGN_SYSTEM.md, UX_BACKLOG.md · screenshots: `ux-changes/batch-59/` · no backend change · no new Tailwind classes (tailwind.build.css unchanged)
+
+**Why these:** every row marked "59" in DECISIONS_PARKED.md (24 Dec 2026). All were decided; this batch builds them.
+
+### 1 · 12 px floor for legacy text (UX-0-04)
+
+| | Before | After |
+|---|---|---|
+| Text elements under 12 px, whole DOM after launch (scan below) | 76 (7–11 px: legacy filter sheet, sky spot panel, map weather/currency widgets, filter capsule badges, sync / GPS badges, debug HUD…) | 4 — the allowed exceptions: 3 tab-bar labels + 1 chip count badge, all 11 px |
+| Visible text under 12 px on Map, Saved spots, Trips (+ trip day, stop sheet) and the sheets: filters, weather, sky, planner, currency, route, add, hub, settings, trip form (V6 + legacy) | Map 4, every other screen 0 (V6 overrides from batches 49/53 were already ≥ 12) | same 4 on Map (exceptions), 0 elsewhere |
+| How | — | one rule at the end of style.css: non-icon elements with `text-[7px]`…`text-[11.5px]` (~350 uses in index.html, aap.js, map.js, itinerary.js, smart_search.js) render at `--fs-xs` (rem, follows text size); icons keep their size. 9 V6 rules moved `--fs-2xs` → `--fs-xs` (search mode, layer dropdown, hourly rain, day-bar side, plan reason, stop time, tags, overview date, suggestion source). 5 legacy rules 8–10 → 12 (badge 11). itinerary.js inline 7.5 / 6 / 9 / 11 px → `calc(12 * var(--fs-u))` |
+| Map labels (px) | itinerary map badge 8 px, Leaflet credit 8 px | 11 px (decided exception: canvas / divIcon text can't follow the OS setting; canvas score labels were already 12–15) |
+| Clipping | — | no horizontal overflow and no clipped text (scrollWidth > clientWidth on overflow-hidden, non-ellipsis elements) on the 3 tabs and 11 sheets at 390×780 and at 360×640; the only hits are screen-reader-only live regions |
+
+Scan: walk every text node, take its parent's computed `font-size`, skip `.sr-only`, `script`, `option`; "visible" also requires `checkVisibility` and a rect inside the viewport; sheets are scanned whole (scrolled content counted).
+
+### 2 · One bottom feedback slot; remaining callers on v6Notify / s2gBanner / s2gBusy (UX-0-15)
+
+| | Before | After |
+|---|---|---|
+| Toast position | top, under the header and chips (top 116 px) | the snackbar's slot: 20 px above the tab bar; 12 px above a sheet footer or the keyboard; 8 px above the map overlay lane. With a snackbar showing, the toast stacks 8 px above it (390×780 map: snackbar 576–628, toast 528–568; filter sheet: toast bottom 684, footer top 711; Saved spots: toast bottom 684, tab bar 704) |
+| Toast shape | `max-content` width, slid down 8 px | same width and slide as the snackbar (min(420 px, 100vw − 24 px), up 12 px; Reduce Motion fades); stays dark (nothing to act on) |
+| Waits for dialogs / pauses on hold | yes / yes — but a toast timing out under a dialog erased the one waiting (found in testing) | yes / yes (held 3.8 s, still on); the waiting toast survives a timeout and shows when the dialog closes |
+| Direct calls | 60 `v6Toast(…)` + 31 `v6Snack(…)`, 9 `v6Notify` | 0 + 0, 90 `v6Notify` (same tone and time per call; `opts.ms: 0` still sticky; an action-less "snackbar" is now a toast) |
+| Old banners | `#hiddenPinsAlertBanner` (hand-built card), `#aiAssistStatusBanner` (inline-coloured div with emoji), `.v6-trips-note` ×4, `.v6-noloc-banner`, `.v6-rte-netnote`, weather sheet's own error markup | `s2gBanner` / new `s2gBannerHTML` (string form for lists with delegated clicks) / `s2gLoadState`; same text and actions ("Show them", ✕ → mini bubble; "Show trips in all cities" still works by `data-act`); AI error is `role=alert` |
+| Spinners | 3 `fa-spinner` (2 smart-search send buttons, trip form planning card) + weather "Trying…" `fa-spin` button | `s2gBusy` + `.s2g-busy-ring`, `.s2g-spin`, `s2gLoadState` retry; still with Reduce Motion |
+
+DESIGN_SYSTEM.md §4 now records the decision (one bottom slot) and the caller counts.
+
+![after](ux-changes/batch-59/0-15-toast-stacked-above-snackbar-bottom-slot.png)
+![after](ux-changes/batch-59/0-15-trips-note-as-inline-banner.png)
+![after](ux-changes/batch-59/0-15-hidden-pins-banner-s2gBanner.png)
+
+### 3 · Legacy trip form: Build trip stays above the keyboard (UX-0-23)
+
+| | Before | After |
+|---|---|---|
+| "Build trip" with a 350 px keyboard (visualViewport stubbed to 430 px, name field focused) | 584–628 px, under the keyboard (the form lifted, the button stayed at the end of the scroll) | 362–406 px, stuck to the bottom of the visible sheet (`data-kb-sticky`, batch 52 `s2gKbLift`); disabled look is a solid fill while stuck (50 % opacity let the form show through) |
+
+![after](ux-changes/batch-59/0-23-after-build-trip-sticky-above-keyboard.png)
+
+### 4 · Settings: "Map tiles" row removed (UX-A-13)
+
+| | Before | After |
+|---|---|---|
+| Settings rows | 16, incl. "Map tiles: Stadia \| CARTO" | 15; the provider credit stays in About › Credits and the map © button; a stored choice is still honoured (map.js unchanged) |
+
+### 5 · Currency: "Your currency" (UX-D-15)
+
+| | Before | After |
+|---|---|---|
+| FROM label / picker title / button name | "You pay" / "You pay in" / "Change currency you pay in" | "Your currency" / "Your currency" / "Change your currency"; still kept between visits; no Settings row |
+
+![after](ux-changes/batch-59/d-15-currency-your-currency-label.png)
+
+### 6 · "Export to calendar" (UX-F-16)
+
+| | Before | After |
+|---|---|---|
+| Share and export rows | "Add trip to calendar", "Add this day to calendar" | "Export to calendar", "Export this day to calendar" |
+| Day menu | "Share or add to calendar" | "Share or export to calendar" |
+| Other copy | calendar toast "… — open it to add them"; Privacy "add your trip to your calendar" | "… — open it in your calendar app"; "use Share and export › Export to calendar". "Add" now only means adding stops |
+
+### 7 · Trip draft and "Remove data from this phone" (UX-F-29)
+
+| | Before | After |
+|---|---|---|
+| Remove data from this phone | `localStorage.clear()` — but an opened New trip form re-saved `s2g_trip_draft_<user>` on `pagehide` during the reload (reproduced: draft back after pagehide) | wipe flag stops the save, draft keys removed explicitly, then clear (stubbed clear: draft gone) |
+| Delete my profile (batch 58) | already removed `s2g_trip_draft_<slug>`; but the pagehide save would then write `s2g_trip_draft_guest` (currentUser set to null first) | verified removed (test profile "ZZ test") and the same flag blocks the guest write |
+| Plain Log out | keeps the draft | unchanged (keeps it; per-profile key) |
+
+**Tests:** harness at 390×780 and 360×640, fresh boot after every change; `node` syntax check on all 11 touched JS files; 0 page errors; 0 Sheet POSTs; no destructive dialog confirmed (wipe paths were run with `localStorage.clear` stubbed, the profile clear on a fake profile); localStorage restored from the snapshot (`[true, 36]`), tab closed.
+
+---
+
+## 2026-12-24 · Batch 58: client half of the batch 57 script (trip tombstones, Delete my profile, Merge into one, purge counts)
+
+**Release:** `save2go-v5-r97` → `save2go-v5-r98` · files: itin_tab_v6.js, itinerary.js, aap.js, spots_v6.js, index.html, style.css, sw.js, UX_BACKLOG.md, USER_FLOWS.md · screenshots: `ux-changes/batch-58/`
+
+**Why these:** the client rows marked "57/58" and "58" in DECISIONS_PARKED.md. Every change falls back cleanly while the old Apps Script is still deployed (no tombstones → today's behaviour; unknown action → "Not available yet"). Nothing real was deleted, renamed, purged or merged: all POSTs were intercepted and answered by stubs.
+
+### 1 · Trips deleted on another device stay deleted (UX-F-27, UX-F-35, register I-06)
+
+| | Before | After |
+|---|---|---|
+| Trip deleted on phone A, still on phone B | B kept it and its next save brought it back online | after each load, B drops it if B's last edit (`updatedAt`) is older than the tombstone (`get_itineraries&tombstones=1`) |
+| Where it goes | — | Recently deleted, row says "deleted on another device 23 Dec · kept 7 more days"; Restore re-uploads it (clears `deleted_at`); snackbar "“Test_1” was deleted on another device · it's in Recently deleted · Show" |
+| Edited on B after the delete | — | kept; card and trip banner: "Deleted on another device · Keep it / Remove" (44 px buttons) with both times; its queued save waits for the answer (flush sent 0 POSTs); Keep it → one `save`; Remove → normal delete with Undo + Recently deleted |
+| Old script (plain array) / failed load | — | `s2gTripTombstones = null` → nothing dropped (9 of 9 trips kept, tested both) |
+
+![after](ux-changes/batch-58/after_trip_card_deleted_elsewhere.png)
+![after](ux-changes/batch-58/after_trip_banner_keep_remove.png)
+![after](ux-changes/batch-58/after_recently_deleted_other_device.png)
+
+### 2 · Delete my profile (UX-0-22)
+
+| | Before | After |
+|---|---|---|
+| Removing a profile | only "Remove data from this phone"; trips and the name stayed in the Sheet | Privacy and data › "Delete my profile…" |
+| Step 1 | — | what is deleted (this profile's 9 trips online and here, the name, its filters/searches/drafts/choices/usage counts) and what stays (shared spots, other profiles) + "Export my data" (opens the export sheet) + Continue |
+| Step 2 | — | type the profile name (trimmed, case-insensitive; "Ary" keeps Delete disabled) → `delete_my_profile` {user, confirm_name} as a readable cors request |
+| Success (stub `trips_deleted: 9`) | — | removes only this profile's keys (`compass_itins_`, `v6_itin_pending_`, `compass_itin_sync_`, `s2g_filters_`, saved searches, `s2g_trip_draft_`, `s2g_trip_prefs_`, `s2g_metrics_` …, its entries in trash/backups/tombstone questions/first-run/resume/pending profile/device list/name cache, `compass_user`) → landing, then "Deleted Aryan · 9 trips removed online. Saved spots stay."; another profile's trips and draft untouched |
+| Failure / no reply | — | "The Sheet couldn’t delete your profile. Nothing on this phone was deleted." / "Couldn’t reach the Sheet…" + Try again (a repeat is harmless) |
+| Offline | — | "Needs a connection. Nothing was deleted." (0 POSTs) |
+| Old script ("Invalid Action Key", no `api`) | — | "Not available yet — the Sheet needs an update. Nothing was deleted." button disabled, localStorage unchanged |
+
+![after](ux-changes/batch-58/after_delete_profile_step1.png)
+![after](ux-changes/batch-58/after_delete_profile_old_script.png)
+![after](ux-changes/batch-58/after_delete_profile_failure.png)
+![after](ux-changes/batch-58/after_delete_profile_landing.png)
+
+### 3 · Merge into one (UX-E-16)
+
+| | Before | After |
+|---|---|---|
+| Spot saved 2–6 times | "Saved 3 times · Show all" listed each save; the extra copies could only be removed one card at a time | "Merge into one" (44 px) under the open group → sheet "Which save do you want to keep?" (radios, default starred/visited/most detailed) → Keep this one |
+| What happens | — | the other saves go through the batch 56/57 soft remove: hidden now, Recently removed for 7 days, `remove_spot` (with `user`) sent only after 10 s; one snackbar "Merged Sainte-Chapelle into one · 2 copies removed · Undo" (s2gUndo) |
+| Tested | — | Undo inside the window → both back, 0 POSTs; without Undo → 2 `remove_spot` after 11 s, then Restore → 2 `restore_spot` (stubbed) |
+
+![after](ux-changes/batch-58/after_twins_merge_button.png)
+![after](ux-changes/batch-58/after_merge_sheet.png)
+![after](ux-changes/batch-58/after_merge_undo_snack.png)
+
+### 4 · Purge and rename checked (UX-A-13, UX-A-30)
+
+| | Before | After |
+|---|---|---|
+| Admin purge (stubbed, never run for real) | — | sends `confirm:"PURGE"`; new reply → "412 history rows deleted. Profiles kept: 7. Spots and trips weren’t touched."; old reply → old wording; wrong password / no connection stay inline (unchanged since batch 57) |
+| Rename (stubbed `trips_moved: 3`) | — | "Renamed to ARYAN · 3 trips moved" (unchanged since batch 57) |
+
+**Tests:** harness at 390 px with stubbed Sheet replies (new script, old script / unknown action, failure, offline) for every flow; `node` syntax check on aap.js, itin_tab_v6.js, itinerary.js, spots_v6.js; localStorage restored from the start snapshot after the profile-deletion tests ([true, 36]).
+
+---
+
+## 2026-12-24 · Batch 57: Apps Script fixes (check_user, safe rename, client_id, Maps links, tombstones, purge) + client wiring
+
+**Release:** `save2go-v5-r96` → `save2go-v5-r97` · files: google_sheet_appscript.gs.txt (**redeploy needed**, v3.6.0), APPS_SCRIPT_CHANGES.md (new), aap.js, spots_v6.js, itinerary.js, map.js, style.css, sw.js, UX_BACKLOG.md · screenshots + script tests: `ux-changes/batch-57/`
+
+**Why these:** the server halves of the parked decisions (DECISIONS_PARKED.md rows "57" and "57/58"). Every change is backward-compatible: new columns are added at the right end of row 1 only when first needed, old replies keep their shape, and the app falls back when the old script is still deployed (unknown action, missing fields, no `api` in the reply). Every new reply carries `api: 57`; the app remembers it in `s2g_server_v`.
+
+### 1 · One name, not the list (UX-A-07, UX-A-21)
+
+| | Before | After |
+|---|---|---|
+| Server | only `get_users` (every profile name to anyone with the URL) | `check_user` (GET or POST) → `{exists, name}` for one name, trimmed, case-insensitive; `get_users` kept for old apps |
+| App launch | `get_users` on every launch | one `check_user` probe; with the new script no list download (GETs at boot: `check_user`, spot list, `get_itineraries`) |
+| Use another profile / offline profile sync / new name | `get_users` + local search | `check_user` (`via: check_user`); old script → `get_users` (`via: get_users`), tested both |
+| Typing a new name | checked against the cached list | also checked by `check_user` 450 ms after typing stops; "maya" → "Sign in as Maya", Create disabled |
+| Queued profile whose name now exists (A-21) | treated as ours | same, but only when this phone's queue marker says it was attempted; otherwise "Pick a new profile name" (both cases tested) |
+
+### 2 · Safe rename (UX-A-30)
+
+| | Before | After |
+|---|---|---|
+| Taken new name | overwrote anyway | `code: name_taken`, nothing changed; the sheet says so |
+| Old name missing | appended the new name | `code: not_found`, nothing created |
+| Trips | stayed under the old name | ItineraryVault rows move (tombstones too; duplicate trip id keeps the newer copy) → `trips_moved` |
+| App message | "Renamed to X. N trips saved online under the new name." | "Renamed to X · N trips moved" (old script → old message) |
+
+### 3 · No duplicate rows on retry; who added it (UX-E-26, UX-E-29, UX-E-28)
+
+| | Before | After |
+|---|---|---|
+| `append_new_spot` | `client_id` ignored; a retry after a lost reply added a 2nd row | stored in a new `client_id` column; a repeat returns the same `id` with `duplicate: true` (mock: 4 rows stay 4) |
+| `ai_assist_write` | Try again could add every spot again | per-spot `client_id`, same across retries; repeats skipped (`items: [{id, client_id, duplicate}]`) |
+| Who added | not stored | `added_by` column = the app's `user`; spot card fact "Added by Maya" / "Added by you", hidden when unknown |
+| AI timeout copy | "Check Saved spots before you try again" | with the new script: "Trying again is safe…" |
+
+![after](ux-changes/batch-57/after_spot_card_added_by.png)
+
+### 4 · Replies matched to the queued change (UX-E-01, register I-13)
+
+| | Before | After |
+|---|---|---|
+| Star / visited / edit / remove / restore | `{result}` only; any success cleared the queue entry | each request sends `client_id` + `user`; the script echoes `{result, id, client_id}`; a reply naming a different id → "Not saved" with Retry (tested: wrong echo → `failed`, flush → `sent`, queue empty) |
+| `remove_spot` | `removed_by` = `user` or "Unknown Explorer" | the profile the app sent; Recently removed says "removed by you 24 Dec" (or the other profile's name) |
+
+![after](ux-changes/batch-57/after_recently_removed_by.png)
+
+### 5 · Maps links were dropped (UX-E-28 bug)
+
+| | Before | After |
+|---|---|---|
+| Spot list | `maps_url: ""` for all 683 spots (header key is `mapsurl`, code asked for `maps_url`) | both keys read; `parsed_query` same fix |
+| New spots | link never written (same bug in `append_new_spot`), onEdit coordinate trigger never ran | written as `mapsurl`; trigger finds the column |
+| Open in Maps | opened any string | only http(s) links; else the coordinates; else "No map location saved" (tested: `javascript:` link → coordinates; empty → disabled) |
+
+### 6 · Trip delete tombstones (UX-F-27 / UX-F-35, server half)
+
+| | Before | After |
+|---|---|---|
+| Delete | row removed, so another phone's copy came back | row kept with `deleted_at`, data cleared; a later save (Restore) clears it |
+| `get_itineraries` | array | same array; with `&tombstones=1` → `{itineraries, tombstones:[{id, deleted_at}]}`; the app reads both shapes and keeps `window.s2gTripTombstones` (dropping trips: batch 58) |
+
+### 7 · Purge and delete my profile (UX-A-13, UX-0-22, server half)
+
+| | Before | After |
+|---|---|---|
+| Admin purge | password only; deleted History **and every profile** | needs `confirm:"PURGE"` + password; History only; reply `history_rows_deleted`, `users_kept`; the app sends PURGE and shows the counts |
+| Delete my profile | not possible | `delete_my_profile` (user + typed name): that profile's trips + registry row only, never spots → `trips_deleted`, `profile_deleted` (button: batch 58) |
+
+**Tests:** server — Node mock of SpreadsheetApp/LockService (`ux-changes/batch-57/apps_script_mock_test.js`): 34/34 pass (log alongside). Client — harness with stubbed script replies in three modes: new format (check_user, echoes, tombstones), old format (no `api`, check_user answered with the spot list → get_users fallback, echo-less success accepted), unknown action (`Invalid Action Key` → edits stay "needs script"). POSTs intercepted, no real Sheet reads or writes. Rename and purge were checked in the mock and by code review, not run in the UI (safety rule: no confirming rename/purge). `node` syntax check on every JS file touched. localStorage restored (36 keys, identical).
+
+---
+
 ## 2026-12-24 · Batch 56: edit and remove spots, shared links without a profile, "updated from another device"
 
 **Release:** `save2go-v5-r95` → `save2go-v5-r96` · files: aap.js, spots_v6.js, ui_v6.js, filter_v6.js, itin_tab_v6.js, index.html, style.css, sw.js, google_sheet_appscript.gs.txt (**redeploy needed**), UX_BACKLOG.md, USER_FLOWS.md · screenshots: `ux-changes/batch-56/`

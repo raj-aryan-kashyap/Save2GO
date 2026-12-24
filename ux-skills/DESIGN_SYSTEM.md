@@ -17,6 +17,8 @@ Code is the source of truth (`style.css` `:root` blocks, `ui_v6.js` helpers). Th
 
 **Type in rem (UX-0-04, batch 53, 24 Dec 2026):** the type tokens are `calc(N * var(--fs-u))` with `--fs-u: 0.0625rem` (1/16 rem, = 1 px at the default root), so they follow the browser / phone text size; iPhone Safari sets the root from Dynamic Type (`font: -apple-system-body`) and `--fs-u: calc(1rem / 17)`. For a one-off text size write `calc(N * var(--fs-u))`, never a bare px. Map and tab-bar chrome cap at 130 % with `min(token, 1.3 × default)`; text controls use `min-height`, not `height`.
 
+**12 px floor (UX-0-04, batch 59, 24 Dec 2026):** no text under `--fs-xs` (12 px at the default size). `--fs-2xs` (11 px) is only for the tab-bar labels and tiny count badges (`.v6-chip-count`, `.custom-filter-count`, `.v6-shared-no`). Legacy Tailwind `text-[7px]`…`text-[11.5px]` on non-icon elements render at `--fs-xs` (one override at the end of style.css; icons keep their size). Map labels drawn by Leaflet / canvas stay in px but ≥ 11 px (canvas text can't follow the phone's text size). DOM-wide count of text under 12 px went from 76 to 4 (the 4 allowed exceptions).
+
 **Rule for new CSS:** use a token. If you need a literal, add a comment that says why (dense badge, display number, Leaflet). Dev check: `python3 count.py style.css <line>` counts the literal `font-size` / `padding` / `gap` / `border-radius` / `box-shadow` / `transition` values in V6 CSS. That count went from 1,479 to 335 in batch 49 (the 335 includes `none`, `0` and `50%`).
 
 ## 2 · One accent (UX-B-24)
@@ -48,21 +50,23 @@ Switches keep `role="switch"`, `aria-checked`, and the ✓ knob from batch 33.
 
 | Kind (call `v6Notify(kind, msg, opts)`) | Surface | Duration | Role | Position |
 |---|---|---|---|---|
-| `confirm` (saved, copied, synced) | dark toast with ✓ | 3 s (+60 ms per character) | status | top, under the header and chips |
-| `info` | dark toast | 3 s | status | top |
-| `warn` (offline, partial) | dark toast with ⚠ and ✕ | ≥ 6 s | status | top, above dialogs |
-| `error` | dark toast with ⓘ and ✕, `opts.retry` → "Try again" | until dismissed | alert | top, above dialogs |
-| `undo` | light snackbar with Undo (`s2gUndo`) | 8 s, paused while held; listed in Recent changes | status | bottom, 12 px above the tab bar / sheet footer / keyboard |
-| `action` (one next step: Show, Retry, Back to tasks) | light snackbar | 8 s | status | bottom (or `opts.top`) |
+| `confirm` (saved, copied, synced) | dark toast with ✓ | 3 s (+60 ms per character) | status | bottom slot |
+| `info` | dark toast | 3 s (`opts.ms: 0` = stays until replaced) | status | bottom slot |
+| `warn` (offline, partial) | dark toast with ⚠ and ✕ | ≥ 6 s (`ms: 0` = sticky) | status | bottom slot, above dialogs |
+| `error` | dark toast with ⓘ and ✕, `opts.retry` → "Try again" | until dismissed (or `opts.ms`) | alert | bottom slot, above dialogs |
+| `undo` | light snackbar with Undo (`s2gUndo`) | 8 s, paused while held; listed in Recent changes | status | bottom slot |
+| `action` (one next step: Show, Retry, Back to tasks) | light snackbar; without `opts.label` it is a plain toast | 8 s | status | bottom slot (or `opts.top`) |
 | error at the source, still visible later | inline banner `s2gBanner(host, {tone, title, text, action, onDismiss})` → `.v6-inline` | until fixed | alert (error) / status | in the content |
 | loading / load failed | `s2gLoadState(el, 'loading' \| 'error', {title, text, retry})`: one skeleton (`.v6-skel`) and one error block | n/a | status / alert | in the content |
 | must decide / blocked | `v6Confirm` / `v6Alert` (dialog queue) | until answered | alertdialog | centre |
 
-Rules: one toast and one snackbar visible at a time. Toasts raised under a dialog wait until it closes. Snackbars never cover a sheet's primary button. Reduce Motion fades instead of sliding. The snackbar uses the light surface on purpose: it marks "you can act on this". Toasts are dark.
+**Decision (24 Dec 2026, batch 59): one bottom feedback slot.** Toasts and snackbars both appear in the bottom slot: 20 px above the tab bar, raised 12 px above an open sheet's footer or the on-screen keyboard, and on the map 8 px above the batch-50 overlay lane (`s2gBottomNeed()` in filter_v6.js is the one calculation). When both are visible the snackbar (the one you can act on) sits nearest the thumb and the toast stacks 8 px above it. Both have the same width (min(420 px, 100vw − 24 px)) and slide up 12 px (Reduce Motion: fade). A message with no action is a toast (dark, no button); the light snackbar always has a button. Before: toasts at the top under the header and chips, snackbars at the bottom.
+
+Rules: one toast and one snackbar visible at a time. Toasts raised under a dialog wait until it closes (a toast timing out no longer drops the one waiting, batch 59). Snackbars never cover a sheet's primary button. Reduce Motion fades instead of sliding. The snackbar uses the light surface on purpose: it marks "you can act on this". Toasts are dark.
 
 **One implementation each:** toast = `toast()` in ui_v6.js; snackbar = `snack()` + `s2gUndo` in filter_v6.js; banner = `s2gBanner` + `.v6-inline`; skeleton = `.v6-skel` / `.v6-skel-rows` / `.v6-lskel`, which now share one fill (`--skel-bg`), one pulse (`--skel-dur`) and one Reduce Motion rule; error block = `_s2gLoadState` (aap.js), exposed as `s2gLoadState`.
 
-**Callers not migrated yet (low priority, they already use the right surface):** about 60 direct `v6Toast(…)` / `v6Snack(…)` calls in aap.js, itin_tab_v6.js, trip_form_v6.js and spots_v6.js; about 30 per-screen inline note classes (`.v6-trips-note`, `.v6-noloc-banner`, `.v6-rte-netnote`, `.v6-qa-err`, `.v6-cd-err`, …); the legacy `#hiddenPinsAlertBanner` and `#aiAssistStatusBanner`; and 3 `fa-spinner` uses (smart_search.js ×2, trip_form_v6.js planning card). Move each one to `v6Notify` / `s2gBanner` / `s2gBusy` when that screen is next changed.
+**Callers (batch 59, 24 Dec 2026):** every direct `v6Toast(…)` / `v6Snack(…)` call in the app files now goes through `v6Notify` (before: 60 `v6Toast` + 31 `v6Snack` calls and 9 `v6Notify`; after: 0 + 0 and 90 — the only `v6Toast` / `v6Snack` left are the two definitions and `v6Notify`'s own body). Tones map 1:1 (`ok` → `confirm`, `warn` → `warn`, `error` → `error`, none/`info` → `info`; a tone in a variable uses `s2gToneKind(tone)`), and `opts.ms` keeps each caller's time, including 0 (sticky). `v6Toast` / `v6Snack` stay defined for old code. Banners: `#hiddenPinsAlertBanner`, `#aiAssistStatusBanner`, the Trips list notes (`.v6-trips-note` ×4), `.v6-noloc-banner` and `.v6-rte-netnote` are `s2gBanner` / `s2gBannerHTML` (the string form for lists with delegated clicks); the weather sheet's copy of the error block is `s2gLoadState`. Spinners: the 3 `fa-spinner` uses are `s2gBusy` (smart-search send buttons, `.s2g-busy-ring`) and `.s2g-spin` (trip form "Planning N days…"). Not banners, so left as they are: field-level messages under an input (`.v6-qa-err`, `.v6-qa-saveerr`, `.v6-cd-err`, `.v6-tf-err`, `.v6-field-msg`, `.v6-lookup-msg`, `.v6-fmsg`) are tier-1 inline errors; row/legend captions (`.v6-day-note`, `.v6-tz-note`, `.v6-sl-donehint`, …) are text, not status. `ui_v6.js` calls its own `toast()` internally (it is the implementation). `fa-circle-notch fa-spin` status icons (route status, AI search busy, delete/creating buttons) are a separate follow-up.
 
 ## 5 · Increase Contrast and appearance (UX-0-11)
 
@@ -79,4 +83,7 @@ Rules: one toast and one snackbar visible at a time. Toasts raised under a dialo
 - **Bottom lane:** `layoutOverlays()` in ui_v6.js stacks, from the tab bar up: sky spot HUD (full width) → day bar → sky legend → spots pill / first-run card, 8 px apart. The legend gets `is-compact` when stacked. In short landscape the day bar and legend share one row (`body.s2g-lane-pair`). New bottom overlays: add the id to `LANE` instead of giving it a fixed `bottom`.
 - **Left column:** + button, satellites and holiday button use `--s2g-lane-base` so they start above the sky spot HUD.
 - **Snackbar:** `placeSnack` puts it 8 px above `s2gOverlayLaneTop()` on the map (above sheet footers / keyboard elsewhere).
+- **Only on Map (batch 60):** route HUD, sky spot HUD, day bar, sky legend, off-screen chips and approximate bubbles are `display:none` while another tab is active (`body:not(.v6-tab-map)`).
+- **Short screens (batch 60):** when a snackbar doesn't fit between the top band (info pill, route HUD, rail) and the lane, passive lane items step aside in order — spots pill → first-run card → sky legend — with `.s2g-yield` (opacity 0, no pointer events) and return when the snackbar goes. Overlap script: 0/14 at 390×780, 360×640 and 780×390.
+- **Location-dependent features (UX-A-27, batch 60):** say "Location off · Turn on" on their own line (`s2gLocOff` in map.js: `label()`, `turnOn()`), never fail silently.
 - **Red light (UX-D-29):** `html.s2g-red` (SVG matrix, red only) while a sky surface shows; filled accents switch to `--v6-accent-fill: #1f1f1f`.

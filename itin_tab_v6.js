@@ -36,8 +36,8 @@
     const dayIdx = () => { try { return activeItineraryDayTracker || 0; } catch (_) { return 0; } };
     const today = () => (has('_getLocalYMD') ? _getLocalYMD(0) : new Date().toISOString().slice(0, 10));
     const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-    const toast = (m, ms) => { if (has('v6Toast')) v6Toast(m, ms); };
-    const snack = (m, label, fn, ms) => { if (has('v6Snack')) v6Snack(m, label, fn, ms || 6000); else toast(m); };
+    const toast = (m, ms) => { if (has('v6Notify')) v6Notify('info', m, { ms: ms }); };
+    const snack = (m, label, fn, ms) => { if (has('v6Notify')) v6Notify('action', m, { label: label, fn: fn, ms: ms || 6000 }); else toast(m); };
     const isStar = s => ['high', '🔥', 'must do', 'starred'].includes(String((s && s.priority) || '').toLowerCase());
 
     function fmtT(min) {
@@ -158,13 +158,13 @@
     const delWindow = new Set(), delTimers = new Map(), delSent = new Set();
     const trashUser = () => { try { return String(currentUser || ''); } catch (_) { return ''; } };
     function trashAll() { try { const a = JSON.parse(localStorage.getItem(TRASH_KEY) || '[]'); return Array.isArray(a) ? a.filter(e => e && e.it && Date.now() - e.at < TRASH_MS) : []; } catch (_) { return []; } }
-    function trashSave(a) { try { if (a.length) localStorage.setItem(TRASH_KEY, JSON.stringify(a)); else localStorage.removeItem(TRASH_KEY); } catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't keep a copy in Recently deleted: phone storage is full. Undo still works for a few seconds.", 6000, 'warn'); } }
+    function trashSave(a) { try { if (a.length) localStorage.setItem(TRASH_KEY, JSON.stringify(a)); else localStorage.removeItem(TRASH_KEY); } catch (_) { if (typeof window.v6Notify === 'function') window.v6Notify('warn', "Couldn't keep a copy in Recently deleted: phone storage is full. Undo still works for a few seconds.", { ms: 6000 }); } }
     const trashList = () => trashAll().filter(e => e.user === trashUser());
-    function trashAdd(it, idx) { const a = trashAll().filter(e => !(e.it.id === it.id && e.user === trashUser())); a.push({ user: trashUser(), at: Date.now(), idx, it }); trashSave(a); }
+    function trashAdd(it, idx, extra) { const a = trashAll().filter(e => !(e.it.id === it.id && e.user === trashUser())); a.push(Object.assign({ user: trashUser(), at: Date.now(), idx, it }, extra || {})); trashSave(a); }   // extra: { remote, deletedAt } (batch 58)
     function trashRemove(id) { trashSave(trashAll().filter(e => !(e.it.id === id && e.user === trashUser()))); }
     const pending = () => { try { return JSON.parse(localStorage.getItem(pendKey()) || '{}'); } catch (_) { return {}; } };
     // UX-A-28 (batch 14, 21 Dec 2026): a full phone storage no longer fails silently (before: the error was swallowed)
-    const setPending = p => { try { localStorage.setItem(pendKey(), JSON.stringify(p)); } catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't save this change on the phone: storage is full. Stay online so it can sync.", 0, 'error'); } };
+    const setPending = p => { try { localStorage.setItem(pendKey(), JSON.stringify(p)); } catch (_) { if (typeof window.v6Notify === 'function') window.v6Notify('error', "Couldn't save this change on the phone: storage is full. Stay online so it can sync.", { ms: 0 }); } };
     // UX-F-15 (batch 12, 18 Dec 2026): honest sync wording. The trip POST is no-cors, so its reply can't be read and
     // nothing confirms the Sheet stored it. Before: green check + "Saved" as soon as the fetch resolved.
     // Now: "Saved on this phone · syncing" → "Saved on this phone · sent 14:05" (neutral, no green check);
@@ -236,6 +236,7 @@
         const p = pending();
         for (const id of Object.keys(p)) {
             if (p[id] === 'delete') { if (delWindow.has(id)) continue; delSent.add(id); await syncV6({ id }, 'delete'); }   // UX-F-27: not during the Undo window
+            else if (tombConflict(id)) continue;   // UX-F-27 (batch 58): deleted on another device — waits for Keep it / Remove
             else { const it = itins().find(i => i.id === id); if (it) await syncV6(it, 'save'); else { const q = pending(); delete q[id]; setPending(q); } }
         }
         paintSync();
@@ -287,7 +288,7 @@
         const df = tripDiff(L, C);
         const n = rnAll(); n[key] = { at: Date.now(), cloudAt: C.updatedAt || 0, localAt: L.updatedAt || 0, hadEdits, words: diffWords(df) }; rnSave(n);
         const open = active() && active().id === C.id && !$('itineraryDetailView').classList.contains('hidden');
-        if (open && has('v6Snack')) v6Snack(`“${C.title}” updated from another device · ${diffWords(df)}`, 'View changes', () => showRemoteChanges(C.id), 8000);
+        if (open && has('v6Notify')) v6Notify('action', `“${C.title}” updated from another device · ${diffWords(df)}`, { label: 'View changes', fn: () => showRemoteChanges(C.id), ms: 8000 });
     }
     function remoteNoteFor(id) { const n = rnAll()[bkUser() + '|' + id]; return n && Date.now() - n.at < BK_MS ? n : null; }
     function latestBackup(id) { const a = bkAll()[bkUser() + '|' + id] || []; return a.length ? a[a.length - 1] : null; }
@@ -341,6 +342,78 @@
     window.v6KeepMine = keepMine; window.v6ShowRemoteChanges = showRemoteChanges;
     window.v6MergeAfterLoad = b => mergeAfterLoad(b);   // QA hook (batch 56)
 
+    // ── UX-F-27 / UX-F-35 (batch 58, 24 Dec 2026): trips deleted on another device stay deleted ──────────────────
+    // Before: a trip deleted on phone A came back from phone B, which still held it and saved it again (the old script
+    // deleted the row and kept no record). The batch 57 script keeps a tombstone (deleted_at) and get_itineraries
+    // &tombstones=1 lists them (window.s2gTripTombstones, set by itinerary.js; null with the old script = no change).
+    // Now, after each trip load: a trip whose last edit on this phone (updatedAt) is older than its tombstone is taken
+    // off this phone and put in Recently deleted ("Deleted on another device", Restore for 7 days). A trip edited here
+    // AFTER the other device deleted it is kept and asks: "Deleted on another device · Keep it / Remove" (card + trip
+    // banner); its queued save waits for the answer so it doesn't silently bring the trip back online.
+    const TC_KEY = 's2g_trip_tomb_conflict_v1';
+    function tcAll() { try { const o = JSON.parse(localStorage.getItem(TC_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; } }
+    function tcSave(o) { try { if (Object.keys(o).length) localStorage.setItem(TC_KEY, JSON.stringify(o)); else localStorage.removeItem(TC_KEY); } catch (_) {} }
+    function tombConflict(id) { return tcAll()[bkUser() + '|' + id] || null; }
+    const tombDate = t => new Date(t).toLocaleString(s2gUiLocale(), Object.assign({ day: 'numeric', month: 'short' }, s2gTimeOpts()));
+    function applyTombstones() {
+        const tombs = window.s2gTripTombstones;
+        if (!tombs || typeof tombs !== 'object') return false;   // old script / failed load: current behaviour
+        const u = bkUser(), tc = tcAll(), dropped = [];
+        Object.keys(tc).forEach(k => { if (k.indexOf(u + '|') === 0 && !tombs[k.slice(u.length + 1)]) delete tc[k]; });   // restored elsewhere → no question
+        Object.keys(tombs).forEach(id => {
+            const at = Date.parse(tombs[id]); if (!isFinite(at)) return;
+            const i = savedItineraries.findIndex(x => x.id === id);
+            if (i < 0) { delete tc[u + '|' + id]; return; }
+            const it = savedItineraries[i], lu = it.updatedAt || 0;
+            if (lu > at) { tc[u + '|' + id] = { deletedAt: at, localAt: lu, at: (tc[u + '|' + id] || {}).at || Date.now() }; return; }
+            savedItineraries.splice(i, 1);
+            trashAdd(JSON.parse(JSON.stringify(it)), i, { remote: true, deletedAt: at });
+            const q = pending(); if (q[id]) { delete q[id]; setPending(q); }   // an older queued save would bring it back
+            delete tc[u + '|' + id];
+            try { if (activeItineraryId === id) activeItineraryId = null; } catch (_) {}
+            dropped.push(it.title || 'Untitled trip');
+        });
+        tcSave(tc);
+        if (dropped.length) {
+            const msg = dropped.length === 1 ? `“${dropped[0]}” was deleted on another device · it's in Recently deleted` : `${dropped.length} trips were deleted on another device · they're in Recently deleted`;
+            if (has('v6Notify')) v6Notify('action', msg, { label: 'Show', fn: () => window.v6OpenRecentlyDeleted && window.v6OpenRecentlyDeleted(), ms: 8000 });
+            try { if (!$('itineraryDetailView').classList.contains('hidden') && !active()) closeItineraryDetailView(); } catch (_) {}
+        }
+        return dropped.length > 0;
+    }
+    function tombKeep(id) {
+        const tc = tcAll(); delete tc[bkUser() + '|' + id]; tcSave(tc);
+        const it = itins().find(x => x.id === id); if (!it) return;
+        syncV6(it, 'save');   // saving clears deleted_at on the Sheet, so the other devices get it back too
+        if (!$('itineraryDetailView').classList.contains('hidden')) render(); else if (has('renderItineraryMasterDashboardWorkspace')) renderItineraryMasterDashboardWorkspace();
+        toast(`Kept “${it.title}” · syncing it to your other devices`, 3500);
+    }
+    function tombRemove(id) {
+        const tc = tcAll(); delete tc[bkUser() + '|' + id]; tcSave(tc);
+        const q = pending(); if (q[id] === 'save') { delete q[id]; setPending(q); }
+        if (has('v6DeleteTripSoft')) v6DeleteTripSoft(id);   // same path as Delete trip: Undo + Recently deleted
+    }
+    window.v6TombKeep = tombKeep; window.v6TombRemove = tombRemove; window.v6ApplyTombstones = applyTombstones;   // QA hooks
+    function tombLine(it, k) {
+        const c = tombConflict(it.id); if (!c) return '';
+        return `<div class="v6-trip-tomb" id="${k}-d" role="group" aria-label="Deleted on another device"><span><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Deleted on another device</span>` +
+            `<button type="button" class="v6-btn v6-btn-ghost" data-act="tkeep" data-id="${esc(it.id)}" aria-label="Keep ${esc(it.title)}">Keep it</button>` +
+            `<button type="button" class="v6-btn v6-btn-ghost" data-act="tremove" data-id="${esc(it.id)}" aria-label="Remove ${esc(it.title)}">Remove</button></div>`;
+    }
+    function paintTombNote(it, host) {
+        const c = tombConflict(it.id); if (!c || !has('s2gBanner')) return;
+        const el = s2gBanner(host, { tone: 'warn', icon: 'fa-trash-can', title: 'Deleted on another device',
+            text: `Deleted there ${tombDate(c.deletedAt)}. You changed it on this phone later (${tombDate(c.localAt)}), so it's still here.`,
+            action: { label: 'Keep it', fn: () => tombKeep(it.id) }, replace: false });
+        if (!el) return;
+        el.classList.add('v6-remote-note', 'v6-tomb-note');
+        const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'v6-btn v6-btn-ghost v6-inline-act'; rm.textContent = 'Remove';
+        rm.addEventListener('click', () => tombRemove(it.id));
+        const acts = document.createElement('div'); acts.className = 'v6-remote-acts';
+        const keep = el.querySelector('.v6-inline-act'); acts.append(keep, rm);
+        el.appendChild(acts);
+    }
+
     // Merge after a cloud load: newer local edits win; deletes made offline stay deleted
     async function mergeAfterLoad(localBefore) {
         const p = pending();
@@ -359,6 +432,7 @@
                 if (tripSig(L) !== tripSig(C)) remoteReplaced(L, C, hadEdits);
             }
         });
+        if (applyTombstones()) changed = true;   // UX-F-27 / UX-F-35 (batch 58)
         hydrateAll();
         if (changed && has('_saveItineraries')) _saveItineraries();
         if (Object.keys(pending()).length && navigator.onLine) await flushPending();
@@ -551,7 +625,8 @@
                 `<div class="v6-row-sub">${byFilter.length < itins().length ? `Searched ${byFilter.length} of ${itins().length} trips (filters are on). ` : ''}Trip names, cities and stops are searched.</div>` +
                 `<div class="v6-empty-acts"><button class="v6-btn v6-btn-ghost" data-act="clearq">Clear search</button><button class="v6-btn v6-btn-ghost" data-act="spotsq">Search spots instead</button></div></div>`;
         } else if (itinQuery) {
-            html = `<div class="v6-trips-note is-query" role="status"><span>${vis.length} of ${byFilter.length} ${byFilter.length === 1 ? 'trip matches' : 'trips match'} ${qq}</span><button data-act="clearq">Clear search</button></div>`;
+            // UX-0-15 (batch 59, 24 Dec 2026): Trips list notes are the one inline banner (s2gBannerHTML → .v6-inline). Before: .v6-trips-note rows.
+            html = s2gBannerHTML({ icon: 'fa-magnifying-glass', html: `${vis.length} of ${byFilter.length} ${byFilter.length === 1 ? 'trip matches' : 'trips match'} ${qq}`, act: { label: 'Clear search', attrs: 'data-act="clearq"' }, cls: 'v6-trips-inline' });
         }
         // UX-F-20: the action says what it changes; with both filters on, one tap shows every trip and the note says so
         const byCity = listCities.length > 0, both = starOnly && byCity;
@@ -563,14 +638,14 @@
         }
         const hidden = itins().length - byFilter.length;
         const by = both ? 'Starred and the city filter' : starOnly ? 'the Starred filter' : `the city filter (${esc(cities.join(', '))})`;
-        if (hidden && byFilter.length && (vis.length || !itinQuery)) html += `<div class="v6-trips-note"><span>${hidden} trip${hidden !== 1 ? 's' : ''} hidden by ${by}</span><button data-act="${showAct}">${showLbl}</button></div>`;
-        else if (ovr && !itinQuery) html += `<div class="v6-trips-note" role="status"><span>Showing trips in all cities · the map still shows ${esc(cities.join(', '))} only</span><button data-act="cityagain">Filter by city again</button></div>`;
+        if (hidden && byFilter.length && (vis.length || !itinQuery)) html += s2gBannerHTML({ icon: 'fa-filter', html: `${hidden} trip${hidden !== 1 ? 's' : ''} hidden by ${by}`, act: { label: showLbl, attrs: `data-act="${showAct}"` }, cls: 'v6-trips-inline' });
+        else if (ovr && !itinQuery) html += s2gBannerHTML({ icon: 'fa-earth-europe', html: `Showing trips in all cities · the map still shows ${esc(cities.join(', '))} only`, act: { label: 'Filter by city again', attrs: 'data-act="cityagain"' }, cls: 'v6-trips-inline' });
         // UX-F-14 (batch 22, 21 Dec 2026): a failed load with trips already on the phone shows them plus one inline row.
         // Before: nothing said the list might be out of date. Now: "Couldn't refresh your trips · Try again".
         let lst = ''; try { lst = has('_getItinSyncState') ? _getItinSyncState().status : ''; } catch (_) {}
         // UX-F-14 (batch 47, 24 Dec 2026): the note says how old the phone's copy is ("· last updated 3 h ago").
         let lok = ''; try { lok = has('_itinLastOkText') ? _itinLastOkText() : ''; } catch (_) {}
-        if (lst === 'error') html = `<div class="v6-trips-note is-warn" role="status"><span>${navigator.onLine === false ? "You're offline · showing trips saved on this phone" : "Couldn't refresh your trips · showing the copy on this phone"}${lok ? ' · ' + lok.replace(/^L/, 'l') : ''}</span><button data-act="retryload">Try again</button></div>` + html;
+        if (lst === 'error') html = s2gBannerHTML({ tone: 'warn', icon: navigator.onLine === false ? 'fa-cloud' : 'fa-triangle-exclamation', html: `${navigator.onLine === false ? "You're offline · showing trips saved on this phone" : "Couldn't refresh your trips · showing the copy on this phone"}${lok ? ' · ' + lok.replace(/^L/, 'l') : ''}`, act: { label: 'Try again', attrs: 'data-act="retryload"' }, cls: 'v6-trips-inline' }) + html;
         const sec = (title, arr, cls) => arr.length ? `<div class="v6-trips-sec ${cls || ''}">${title}</div>` + arr.map(card).join('') : '';
         html += sec('Happening now', groups.now) + sec('Upcoming', groups.upcoming);
         if (groups.past.length) {
@@ -588,6 +663,8 @@
             if (b) {
                 e.stopPropagation();
                 if (b.dataset.act === 'star') return toggleItineraryStar(b.dataset.id);
+                if (b.dataset.act === 'tkeep') return tombKeep(b.dataset.id);       // UX-F-27 (batch 58)
+                if (b.dataset.act === 'tremove') return tombRemove(b.dataset.id);
                 if (b.dataset.act === 'past') { pastOpen = !pastOpen; return renderMaster(); }
                 if (b.dataset.act === 'clearq') { window.v6ItinSearch(''); const si = $('v6SearchInput'); if (si) si.focus(); return; }   // UX-C-27
                 if (b.dataset.act === 'spotsq') { const q = itinQuery; window.v6ItinSearch(''); if (has('v6SearchSpotsFrom')) v6SearchSpotsFrom(q); return; }
@@ -628,13 +705,14 @@
             mid = `<div class="v6-trip-next">Up next · <b>${esc(ti.next.spot_name)}</b> · ${when}${fmtT(ti.next.sch_start)}</div>`;
         } else if (ti.status === 'now') mid = `<div class="v6-trip-next">All of today's stops are visited</div>`;
         const k = 'v6t-' + String(it.id).replace(/[^\w-]/g, '_');
-        const desc = [k + '-b', k + '-s', pending()[it.id] ? k + '-u' : '', mid ? k + '-n' : '', stop ? k + '-h' : '', k + '-f'].filter(Boolean).join(' ');
+        const desc = [k + '-b', k + '-s', tombConflict(it.id) ? k + '-d' : '', pending()[it.id] ? k + '-u' : '', mid ? k + '-n' : '', stop ? k + '-h' : '', k + '-f'].filter(Boolean).join(' ');
         if (mid) mid = mid.replace('<div class="v6-trip-next">', `<div class="v6-trip-next" id="${k}-n">`);
         return `<div class="v6-trip is-${ti.status}${it.starred ? ' is-starred' : ''}" id="itin-master-card-${esc(it.id)}" data-id="${esc(it.id)}">
             <div class="v6-trip-top"><button type="button" class="v6-trip-title v6-trip-open" id="${k}-t" aria-describedby="${desc}">${esc(it.title)}</button>
               <button type="button" class="v6-trip-star" data-act="star" data-id="${esc(it.id)}" aria-label="Star ${esc(it.title)}" aria-pressed="${!!it.starred}"><i class="fa-${it.starred ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i></button>
               <span class="v6-trip-badge" id="${k}-b">${badge}</span></div>
             <div class="v6-trip-sub" id="${k}-s">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)} · ${ti.days} day${ti.days !== 1 ? 's' : ''}${base}</div>
+            ${tombLine(it, k)}
             ${pending()[it.id] ? `<div class="v6-trip-unsynced" id="${k}-u"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Not synced yet · saved on this phone</div>` : ''}
             ${mid}
             ${stop ? `<div class="v6-trip-hit" id="${k}-h"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Stop: ${esc(stop)}</div>` : ''}
@@ -723,7 +801,8 @@
         }
         if (has('_injectItinHolidayBanner') && day.date) { try { _injectItinHolidayBanner(top, it, day.date); } catch (_) {} }
         sentenceCase(top);
-        try { paintRemoteNote(it, top); } catch (e) { console.warn('[UX-F-35]', e); }   // UX-F-35 (batch 56): after sentenceCase so names keep their case
+        try { paintRemoteNote(it, top); } catch (e) { console.warn('[UX-F-35]', e); }
+        try { paintTombNote(it, top); } catch (e) { console.warn('[UX-F-27]', e); }   // UX-F-27 (batch 58): Keep it / Remove   // UX-F-35 (batch 56): after sentenceCase so names keep their case
 
         // day summary
         const walkKm = T.reduce((a, x, i) => a + (i && x._travelMode === 'walk' && P() ? (P().travel(coords(hydrate(T[i - 1])), coords(hydrate(x))).km || 0) : 0), 0);
@@ -764,8 +843,10 @@
             const noLoc = T.filter(x => !x.isSkipped && !coords(hydrate(x))).map(hydrate);
             const manyNoLoc = noLoc.length >= 3;
             if (manyNoLoc) {
-                const bn = document.createElement('div'); bn.className = 'v6-noloc-banner';
-                bn.innerHTML = `<i class="fa-solid fa-circle-question" aria-hidden="true"></i><span>${noLoc.length} stops have no location, so travel times to them are guesses (~)</span>${has('s2gOpenApproxSheet') ? '<button type="button" class="v6-btn v6-btn-ghost" data-act="fixloc" data-stop="all">Add locations</button>' : ''}`;
+                // UX-0-15 (batch 59, 24 Dec 2026): the one inline banner (was .v6-noloc-banner); same text and "Add locations" (delegated data-act).
+                const bn = document.createElement('div'); bn.className = 'v6-noloc-host';
+                bn.innerHTML = s2gBannerHTML({ icon: 'fa-circle-question', html: `${noLoc.length} stops have no location, so travel times to them are guesses (~)`,
+                    act: has('s2gOpenApproxSheet') ? { label: 'Add locations', attrs: 'data-act="fixloc" data-stop="all"' } : null });
                 box.appendChild(bn);
             }
             const list = document.createElement('ol'); list.className = 'v6-ag'; list.setAttribute('aria-label', 'Stops');
@@ -1157,7 +1238,7 @@
           </div>
           <div class="v6-grp">
             <button class="v6-row" data-d="plan"><i class="fa-solid fa-wand-magic-sparkles v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Plan this day again</span><span class="v6-row-sub">Keeps visited, booked and pinned stops</span></span></button>
-            <button class="v6-row" data-d="share"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share or add to calendar</span></span></button>
+            <button class="v6-row" data-d="share"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share or export to calendar</span></span></button>
             <button class="v6-row v6-danger" data-d="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove this day</span><span class="v6-row-sub">${n ? `${n} stop${n !== 1 ? 's' : ''}${done ? `, ${done} done` : ''} will be removed` : 'It has no stops'}</span></span></button>
           </div>`, body => {
             // UX-F-17 (batch 46, 24 Dec 2026): one Undo per edit session. Before: every blur toasted "Saved on this phone"
@@ -1823,7 +1904,7 @@
         const r = (ics.match(/BEGIN:VALARM/g) || []).length;
         download(`${slug(it.title)}${day ? '-day-' + (dayIdx() + 1) : ''}.ics`, ics, 'text/calendar');
         // UX-F-38 (batch 22): the toast says how many reminders the file holds
-        toast(`Calendar file with ${n} stop${n !== 1 ? 's' : ''} · ${r ? r + ' reminder' + (r !== 1 ? 's' : '') : 'no reminders'} — open it to add them`, 4000);
+        toast(`Calendar file with ${n} stop${n !== 1 ? 's' : ''} · ${r ? r + ' reminder' + (r !== 1 ? 's' : '') : 'no reminders'} — open it in your calendar app`, 4000);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -1916,6 +1997,9 @@
         // (calendar file, print / PDF) are separate groups. "Print or save as PDF" stays: it is the only way to get a
         // PDF with notes and booking codes (a shared link or text carries neither). "Add trip to calendar" lives here
         // only (removed from Trip actions, so it appears once).
+        // UX-F-16 (batch 59, 24 Dec 2026): Before: "Add trip to calendar" / "Add this day to calendar" / "Share or add to
+        // calendar". Now: "Export to calendar" / "Export this day to calendar" / "Share or export to calendar" — "Add" is
+        // kept for adding stops only (distinct verbs).
         openSheet('Share and export', `
           ${withCodes ? `<div class="v6-grp"><div class="v6-row"><span class="v6-row-main"><span class="v6-row-title" id="v6ShareCodesLbl">Include booking codes</span><span class="v6-row-sub">In the text and calendar file. Off by default so codes don't end up in group chats.</span></span>
               <button class="v6-switch" data-codes aria-pressed="${shareCodesFor === it.id}" aria-labelledby="v6ShareCodesLbl"><span></span></button></div></div>` : ''}
@@ -1927,8 +2011,8 @@
           <div class="v6-sheet-cap">Export</div>
           <div class="v6-grp">
             <button class="v6-row" data-s="print"><i class="fa-solid fa-print v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Print or save as PDF</span><span class="v6-row-sub">Everything, including notes and booking codes</span></span></button>
-            <button class="v6-row" data-s="cal-trip"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add trip to calendar</span><span class="v6-row-sub" data-sub="cal">${s0.cal}</span></span></button>
-            <button class="v6-row" data-s="cal-day"><i class="fa-regular fa-calendar v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add this day to calendar</span></span></button>
+            <button class="v6-row" data-s="cal-trip"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Export to calendar</span><span class="v6-row-sub" data-sub="cal">${s0.cal}</span></span></button>
+            <button class="v6-row" data-s="cal-day"><i class="fa-regular fa-calendar v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Export this day to calendar</span></span></button>
             ${remRow()}
           </div>`, body => body.addEventListener('click', async e => {
             const sw = e.target.closest('[data-codes]');
@@ -1980,6 +2064,14 @@
     // be opened), then saves and opens the copy. The decoded trip stays in memory; the link isn't needed again.
     // Close with no profile goes to the profile screen as before. Two error messages: incomplete link / old browser.
     let sharedTrip = null, sharedMap = null;
+    // UX-F-13 (batch 60): iPhone/iPad Safari in a normal tab (not the home-screen app, not Chrome/Firefox/Edge/in-app browsers)
+    function isIosSafariTab() {
+        const nav = window.navigator, ua = nav.userAgent || '';
+        const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && nav.maxTouchPoints > 1);
+        if (!ios || !/Safari\//.test(ua) || /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|Instagram|FBAN|FBAV|Line\//.test(ua)) return false;
+        const standalone = nav.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+        return !standalone;
+    }
     function sharedError(kind) {
         const box = $('v6SharedTrip');
         const msg = kind === 'browser' ? 'This browser can’t open shared trips. Open the link in Safari or Chrome (an up-to-date version).' : 'This link looks incomplete. Ask for it to be sent again.';
@@ -1999,9 +2091,18 @@
         const first = o.d[0] && o.d[0][0], last = o.d.length ? o.d[o.d.length - 1][0] : null;
         const pts = []; o.d.forEach(([, stops]) => stops.forEach(st => { if (st[4] != null && st[5] != null) pts.push([+st[4], +st[5], st[1]]); }));
         let n = 0;
+        // UX-0-17 (batch 60, 24 Dec 2026): "Shared by <name> · read-only" when the link carries the sharer's name
+        // (field `by` / `u`). Links made by this app don't include a name, and none is added (no new personal data in
+        // links), so today's links keep "Read-only · shared by link".
+        const by = String(o.by || o.u || '').trim().slice(0, 40);
+        const roTag = by ? `Shared by ${esc(by)} · read-only` : 'Read-only · shared by link';
+        // UX-F-13 (batch 60, 24 Dec 2026): on iPhone a link tapped in Messages opens Safari, not the installed app, so a
+        // copy saved here lands in Safari's storage. Say so, with Copy link to paste in the app. Before: no hint.
+        const linkHref = location.href;
+        const safariNote = isIosSafariTab() ? `<div class="v6-shared-safari" role="note"><i class="fa-solid fa-compass" aria-hidden="true"></i><span>Opened in Safari — your copy will be saved in Safari. To save it in the Save2Go app, open the app and paste this link.</span><button type="button" class="v6-btn v6-btn-ghost" data-copylink>Copy link</button></div>` : '';
         box.innerHTML = `<div class="v6-shared-in">
             <div class="v6-shared-head"><div><div class="v6-sheet-title" id="v6SharedTitle">${esc(o.t)}</div><div class="v6-row-sub">${esc(o.c || '')} · ${fmtRange(first, last)}</div>
-              <div class="v6-shared-ro"><span class="v6-shared-tag"><i class="fa-solid fa-eye" aria-hidden="true"></i> Read-only · shared by link</span> <span class="v6-row-sub">Notes and booking codes aren’t included.</span></div></div>
+              <div class="v6-shared-ro"><span class="v6-shared-tag"><i class="fa-solid fa-eye" aria-hidden="true"></i> ${roTag}</span> <span class="v6-row-sub">Notes and booking codes aren’t included.</span></div>${safariNote}</div>
               <button class="v6-sheet-close" data-x aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
             <div class="v6-shared-body">${pts.length && window.L ? '<div id="v6SharedMap" class="v6-shared-map" role="img" aria-label="Map of ' + pts.length + ' stops"></div>' : ''}${o.d.map(([ds, stops], k) => `<div class="v6-gl">Day ${k + 1} · ${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'short' })}</div><div class="v6-grp">${stops.map(s => { const no = s[4] != null ? ++n : 0; return `<div class="v6-row"><span class="v6-shared-t">${fmtT(s[2])}</span><span class="v6-row-main"><span class="v6-row-title">${no ? `<b class="v6-shared-no" aria-hidden="true">${no}</b> ` : ''}${esc(s[1])}</span><span class="v6-row-sub">${esc(s[6] || '')}</span></span>${s[4] != null ? `<a class="v6-x" href="https://www.google.com/maps/search/?api=1&query=${s[4]},${s[5]}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(s[1])} in Maps"><i class="fa-solid fa-location-dot"></i></a>` : ''}</div>`; }).join('') || '<div class="v6-row"><span class="v6-row-sub">No stops</span></div>'}</div>`).join('')}
               <div id="v6SharedWho" class="v6-shared-who" hidden></div></div>
@@ -2009,6 +2110,8 @@
         box.classList.remove('hidden');
         box.setAttribute('aria-labelledby', 'v6SharedTitle');
         box.querySelectorAll('[data-x]').forEach(b => b.onclick = closeShared);
+        const cpl = box.querySelector('[data-copylink]');   // UX-F-13 (batch 60)
+        if (cpl) cpl.onclick = async () => { await copy(linkHref); toast('Link copied · open Save2Go and paste it'); };
         // a small map of the stops (same tiles as the app), numbered like the list
         try {
             if (sharedMap) { sharedMap.remove(); sharedMap = null; }
@@ -2201,17 +2304,18 @@
         }
         window.v6RestoreTrip = id => restoreTrip(id, false);
         window.v6OpenRecentlyDeleted = openTrash;
+        // UX-F-27 (batch 58): rows taken off this phone because another device deleted the trip say so (e.remote)
         function openTrash() {
             const list = trashList();
             const row = e => {
                 const d = e.it.days || [], n = d.reduce((a, x) => a + ((x && x.timeline) || []).length, 0);
                 const left = Math.max(1, Math.ceil((e.at + TRASH_MS - Date.now()) / 86400000));
                 return `<div class="v6-row" role="listitem"><span class="v6-row-main"><span class="v6-row-title">${esc(e.it.title || 'Untitled trip')}</span>
-                    <span class="v6-row-sub">${d.length} day${d.length !== 1 ? 's' : ''} · ${n} stop${n !== 1 ? 's' : ''} · deleted ${fmtD(new Date(e.at).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })} · kept ${left} more day${left !== 1 ? 's' : ''}</span></span>
+                    <span class="v6-row-sub">${d.length} day${d.length !== 1 ? 's' : ''} · ${n} stop${n !== 1 ? 's' : ''} · ${e.remote ? 'deleted on another device' : 'deleted'} ${fmtD(new Date(e.remote && e.deletedAt ? e.deletedAt : e.at).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })} · kept ${left} more day${left !== 1 ? 's' : ''}</span></span>
                     <button type="button" class="v6-btn v6-btn-ghost" data-restore="${esc(e.it.id)}" aria-label="Restore ${esc(e.it.title || 'trip')}">Restore</button></div>`;
             };
             openSheet('Recently deleted',
-                `<p class="v6-row-sub" style="margin:0 0 8px">Trips you deleted stay here on this phone for 7 days. Restore puts a trip back and syncs it to your other devices again.</p>` +
+                `<p class="v6-row-sub" style="margin:0 0 8px">Trips you deleted, here or on another device, stay here on this phone for 7 days. Restore puts a trip back and syncs it to your other devices again.</p>` +
                 (list.length ? `<div class="v6-grp" role="list">${list.slice().reverse().map(row).join('')}</div>` : '<p class="v6-row-sub">Nothing here.</p>'),
                 body => body.addEventListener('click', ev => {
                     const b = ev.target.closest('[data-restore]'); if (!b) return;

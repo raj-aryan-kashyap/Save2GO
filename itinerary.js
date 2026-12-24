@@ -466,8 +466,23 @@ async function loadUserItineraries() {
             return;
         }
 
-        const res       = await fetch(`${backendBase}?action=get_itineraries&user=${encodeURIComponent(user)}`);
-        const cloudRows = await res.json();
+        // UX-F-27 / UX-F-35 (batch 57, 24 Dec 2026): ask for tombstones too. The batch 57 script then answers
+        // { itineraries, tombstones: [{ id, deleted_at }] }; the old script ignores the parameter and answers the plain
+        // array, so both shapes are read. Tombstones are kept in window.s2gTripTombstones ({ id: deleted_at ISO }) for
+        // the trip list to drop trips another phone deleted (client half: batch 58).
+        // UX-F-27 (batch 58, 24 Dec 2026): null = "no tombstone list this load" (old script, or the fetch failed), so a
+        // list from an earlier load is never applied again to trips edited since.
+        window.s2gTripTombstones = null;
+        const res       = await fetch(`${backendBase}?action=get_itineraries&user=${encodeURIComponent(user)}&tombstones=1`);
+        const cloudReply = await res.json();
+        let cloudRows = cloudReply;
+        if (cloudReply && !Array.isArray(cloudReply) && Array.isArray(cloudReply.itineraries)) {
+            if (typeof window.s2gNoteServer === 'function') window.s2gNoteServer(cloudReply);
+            cloudRows = cloudReply.itineraries;
+            const tombs = {};
+            (Array.isArray(cloudReply.tombstones) ? cloudReply.tombstones : []).forEach(t => { if (t && t.id) tombs[String(t.id)] = String(t.deleted_at || ''); });
+            window.s2gTripTombstones = tombs;
+        }
 
         if (Array.isArray(cloudRows) && cloudRows.length > 0) {
             // Each cloud row: { user, itin_id, data: <itinerary object>, last_updated }
@@ -920,7 +935,7 @@ async function forceClearItinerarySavedCache() {
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     if(typeof toggleSettingsMenu === 'function') toggleSettingsMenu(false);
     renderItineraryMasterDashboardWorkspace();
-    v6Toast('Trips removed from this phone');
+    v6Notify('info', 'Trips removed from this phone');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1186,7 +1201,7 @@ function injectActiveSpotToItineraryDay(dayIndex, fallbackRowId, event) {
         if (actionBtn) resolvedRowId = actionBtn.getAttribute('data-row-id');
     }
     // UX-A-29 (batch 39, 23 Dec 2026): nothing to decide → tier-3 toast. Before: two modal v6Alert dialogs.
-    const _t3 = (m, t) => { if (typeof v6Toast === 'function') v6Toast(m, 4000, t); else v6Alert(m); };
+    const _t3 = (m, t) => { if (typeof v6Notify === 'function') v6Notify(s2gToneKind(t), m, { ms: 4000 }); else v6Alert(m); };
     if (!resolvedRowId) { _t3('Open a spot first, then add it to a day.', 'warn'); return; }
 
     const numericId = parseInt(resolvedRowId);
@@ -1286,7 +1301,7 @@ function saveGeneratedWizardSequenceToActiveDay() {
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     toggleItineraryWizardModalTray(false);
     renderItineraryMasterDashboardWorkspace();
-    v6Toast(`Added ${injectionCounter} ${injectionCounter === 1 ? 'spot' : 'spots'} to Day ${activeItineraryDayTracker}`, 2600, 'ok');
+    v6Notify('confirm', `Added ${injectionCounter} ${injectionCounter === 1 ? 'spot' : 'spots'} to Day ${activeItineraryDayTracker}`, { ms: 2600 });
 }
 
 function toggleItineraryCreationDrawerForm(show) {
@@ -1583,7 +1598,7 @@ function compileItineraryFromSequencePatternForm() {
     const chosenCity = document.getElementById('itin-new-city').value;
     // UX-A-29 (batch 39, 23 Dec 2026): form errors are tier 1 (inline at the field). Before: a modal v6Alert.
     if (!chosenCity) { if (!(window.s2gInlineError && s2gInlineError(document.getElementById('itin-new-city'), 'Choose which city this day is in.'))) v6Alert('Pick a city', 'Choose which city this day is in.'); return; }
-    if (itinSelectedCategorySequence.length === 0) { if (typeof v6Toast === 'function') v6Toast('Choose at least one type of place to build the day from.', 5000, 'warn'); else v6Alert('Pick a type of place', 'Choose at least one category to build the day from.'); return; }
+    if (itinSelectedCategorySequence.length === 0) { if (typeof v6Notify === 'function') v6Notify('warn', 'Choose at least one type of place to build the day from.', { ms: 5000 }); else v6Alert('Pick a type of place', 'Choose at least one category to build the day from.'); return; }
 
     let calculatedTrackIds = [];
     let utilizedRowIds = new Set();
@@ -1612,7 +1627,7 @@ function compileItineraryFromSequencePatternForm() {
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     toggleItineraryCreationDrawerForm(false);
     renderItineraryMasterDashboardWorkspace();
-    v6Toast(`Planned ${calculatedTrackIds.length} ${calculatedTrackIds.length === 1 ? 'spot' : 'spots'} for Day ${activeItineraryDayTracker}`, 2600, 'ok');
+    v6Notify('confirm', `Planned ${calculatedTrackIds.length} ${calculatedTrackIds.length === 1 ? 'spot' : 'spots'} for Day ${activeItineraryDayTracker}`, { ms: 2600 });
 }
 
 function openThematicConfirm(title, desc, confirmText, callback, theme = 'pink', cancelCb = null) {
@@ -1834,7 +1849,7 @@ function v6GoSaveFirstSpots() {
     setTimeout(() => {
         const si = document.getElementById('v6SearchInput');
         if (si) { try { si.focus({ preventScroll: true }); } catch (_) { si.focus(); } }
-        if (typeof v6Toast === 'function') v6Toast('Search for a place, then save it to your spots', 4000);
+        if (typeof v6Notify === 'function') v6Notify('info', 'Search for a place, then save it to your spots', { ms: 4000 });
     }, 250);
 }
 function _itinPaintFirstRunCard(btn) {
@@ -2607,10 +2622,10 @@ function _s2gPushRestoreUndo(itin, back) {
         syncItineraryToCloud(itin, 'save');
         renderDetailViewTimeline();
         _updateBurgerMenuUndoBtn();
-        if (typeof v6Toast === 'function' && navigator.onLine !== false) v6Toast('Moved stops are back');
+        if (typeof v6Notify === 'function' && navigator.onLine !== false) v6Notify('info', 'Moved stops are back');
     };
     if (window.s2gUndo) window.s2gUndo.push({ label: 'Plan restored', undo, ttl: 9000 });
-    else if (typeof v6Toast === 'function') v6Toast('Plan restored');
+    else if (typeof v6Notify === 'function') v6Notify('info', 'Plan restored');
 }
 async function _s2gUndoRecalcFromBanner(e) {
     if (e) e.stopPropagation();
@@ -2784,7 +2799,7 @@ async function _s2gUndoRecalcFromGuidance(e) {
     if (!itin) return;
     if (_s2gRecalcLiveUndo(itin)) return;   // UX-0-07 (batch 52)
     const anchor = itin._recalcBaseSnapshot || itin._preRecalcSnapshot;
-    if (!anchor) { if (typeof v6Toast === 'function') v6Toast('Nothing to undo'); return; }
+    if (!anchor) { if (typeof v6Notify === 'function') v6Notify('info', 'Nothing to undo'); return; }
     const ok = (typeof v6Confirm === 'function')
         ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before you moved unfinished stops, and any suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
         : window.confirm('Restore the plan from before?');
@@ -2961,11 +2976,12 @@ function renderDetailViewTimeline() {
             const emptyMsg = activeDay.isSuggested
                 ? 'No activities fit this suggested day. Venue hours or durations may conflict.'
                 : 'No activities scheduled for this day';
+            // UX-0-04 (batch 59, 24 Dec 2026): empty message 11 px → 12 px (rem)
             emptyDiv.innerHTML = `
             <div style="font-size:2.5rem;opacity:0.2;color:rgb(148 163 184);">
                 <i class="fa-solid fa-mug-hot"></i>
             </div>
-            <p style="font-size:11px;font-weight:600;color:rgb(71 85 105);">${emptyMsg}</p>`;
+            <p style="font-size:calc(12 * var(--fs-u, 1px));font-weight:600;color:rgb(71 85 105);">${emptyMsg}</p>`;
             container.appendChild(emptyDiv);
         }
         // Dim + block all content below the banner (empty-state illustration included).
@@ -3017,9 +3033,10 @@ function renderDetailViewTimeline() {
                 <div style="position:absolute;left:0;right:0;top:0;height:1px;background:${lineCol};"></div>
                 <span style="
                     position:absolute;left:4px;top:-8px;
-                    font-size:7.5px;font-weight:800;color:${lblCol};
+                    /* UX-0-04 (batch 59, 24 Dec 2026): hour label 7.5 px + 6 px am/pm → 12 px (rem) */
+                    font-size:calc(12 * var(--fs-u, 1px));font-weight:800;color:${lblCol};
                     white-space:nowrap;line-height:1;letter-spacing:0.02em;">
-                    ${lbl.main}<span style="font-size:6px;margin-left:1px;">${lbl.ampm}</span>
+                    ${lbl.main}<span style="margin-left:1px;">${lbl.ampm}</span>
                 </span>`;
         } else {
             // Half-hour mark: full-width dashed line using a repeating gradient
@@ -3462,7 +3479,8 @@ function renderDetailViewTimeline() {
 
     // ── Footer ────────────────────────────────────────────────────────────────
     const tlFooter = document.createElement('div');
-    tlFooter.style.cssText = 'margin:24px 16px 0;padding:20px 0;text-align:center;font-size:9px;font-weight:900;color:rgb(51 65 85);letter-spacing:0.12em;opacity:0.6;border-top:1px solid rgba(30,41,59,0.8);';
+    // UX-0-04 (batch 59, 24 Dec 2026): footer 9 px → 12 px (rem)
+    tlFooter.style.cssText = 'margin:24px 16px 0;padding:20px 0;text-align:center;font-size:calc(12 * var(--fs-u, 1px));font-weight:900;color:rgb(51 65 85);letter-spacing:0.12em;opacity:0.6;border-top:1px solid rgba(30,41,59,0.8);';
     tlFooter.textContent = 'End of the day';
     container.appendChild(tlFooter);
 }
@@ -3506,7 +3524,10 @@ function toggleItinerarySpotStar(dayIndex, spotIndex) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 rowId: spot.rowid, action: 'toggle_priority', value: newPriority,
-                spot: spot.spot_name || '', deviceMeta: meta
+                spot: spot.spot_name || '', deviceMeta: meta,
+                // UX-E-01 (batch 57, 24 Dec 2026): client_id + user on every write (this legacy no-cors path can't read the echo)
+                client_id: typeof window.s2gNewClientId === 'function' ? window.s2gNewClientId('w') : undefined,
+                user: (typeof currentUser !== 'undefined' && currentUser) || ''
             })
         }).catch(() => {});
     })();

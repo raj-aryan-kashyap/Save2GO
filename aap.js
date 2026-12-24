@@ -134,7 +134,9 @@ function s2gTimeOpts() { const h12 = s2gHourCycle() === 'h12'; return { hour: h1
 // Data stays in °C everywhere (scores, clothing advice); only what is shown is converted. Wind follows
 // Distance units (miles → mph), so a US phone reads °F, mph and miles with no setting touched.
 const S2G_TEMP_KEY = 's2g_temp_units';
-const S2G_F_REGIONS = ['US', 'LR', 'MM', 'BS', 'BZ', 'KY', 'PW', 'FM', 'MH', 'PR', 'GU', 'VI', 'AS', 'MP'];
+// UX-0-20 (batch 60, 24 Dec 2026): decided list = regions where CLDR prefers Fahrenheit. Before: also MM (Myanmar
+// uses °C day to day). Now: US, BS, BZ, KY, PW, PR, GU, VI, AS, MP, FM, MH, LR → °F; everywhere else °C (UK °C).
+const S2G_F_REGIONS = ['US', 'BS', 'BZ', 'KY', 'PW', 'PR', 'GU', 'VI', 'AS', 'MP', 'FM', 'MH', 'LR'];
 function s2gTempPref() { let p = 'auto'; try { p = localStorage.getItem(S2G_TEMP_KEY) || 'auto'; } catch (_) {} return (p === 'c' || p === 'f') ? p : 'auto'; }
 function s2gAutoTempUnit() { return S2G_F_REGIONS.includes(s2gRegionOf(s2gDeviceLocale())) ? 'f' : 'c'; }
 function s2gTempUnit() { const p = s2gTempPref(); return p === 'auto' ? s2gAutoTempUnit() : p; }
@@ -341,10 +343,46 @@ function s2gRememberDeviceProfile(name, oldName) {
 // UX-A-07 (batch 55): "Use another profile" — the person types the exact name; one get_users read, case-insensitive,
 // trimmed. Returns { state: 'found', name } | { state: 'none' } | { state: 'offline' } | { state: 'error' }.
 // Only the match is shown; other names never reach the screen.
+// ── UX-A-07 / UX-E-01 (batch 57, 24 Dec 2026): server version + one-name check ──────────────────────────────────
+// The batch 57 Apps Script adds `api: 57` to its replies. s2g_server_v remembers the highest version seen, so the app
+// can use the new actions (check_user, trips_moved, client_id echoes) and fall back cleanly while the old script is
+// still deployed. s2gCheckUser(name) asks for ONE name (?action=check_user) → { state: 'found'|'none'|'offline'|'error',
+// name, via }. Only when the reply isn't a check_user answer (the old script ignores unknown GET actions and returns
+// the whole spot list) does it fall back to get_users, as before. Before: every lookup downloaded every profile name.
+const S2G_SERVER_V_KEY = 's2g_server_v';
+window.s2gServerV = function () { try { return parseInt(localStorage.getItem(S2G_SERVER_V_KEY) || '0', 10) || 0; } catch (_) { return 0; } };
+window.s2gNoteServer = function (j) {
+    try { if (j && typeof j === 'object' && !Array.isArray(j) && typeof j.api === 'number' && j.api > window.s2gServerV()) localStorage.setItem(S2G_SERVER_V_KEY, String(j.api)); } catch (_) {}
+    return j;
+};
+/** New client id for one write: matched against the reply's client_id (register I-13). */
+window.s2gNewClientId = p => (p || 'w') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+/** True unless the reply names a different client_id (an old script sends none, so it can't contradict). */
+window.s2gReplyMatches = (j, cid) => !(j && j.client_id && cid && String(j.client_id) !== String(cid));
+async function s2gCheckUser(typed) {
+    const name = String(typed || '').trim().replace(/\s+/g, ' ');
+    if (!name) return { state: 'none' };
+    if (navigator.onLine === false) return { state: 'offline' };
+    let j = null;
+    try {
+        const r = await fetch(`${BACKEND_URL}?action=check_user&name=${encodeURIComponent(name)}`);
+        if (!r.ok) throw new Error('check_user ' + r.status);
+        j = await r.json();
+    } catch (e) { return { state: navigator.onLine === false ? 'offline' : 'error' }; }
+    if (j && typeof j === 'object' && !Array.isArray(j) && typeof j.exists === 'boolean') {
+        window.s2gNoteServer(j);
+        return j.exists ? { state: 'found', name: String(j.name || name), via: 'check_user' } : { state: 'none', via: 'check_user' };
+    }
+    return null;   // not a check_user answer → the old script is deployed; the caller falls back to get_users
+}
+window.s2gCheckUser = s2gCheckUser;
+
 async function s2gLookupProfile(typed) {
     const t = String(typed || '').trim().replace(/\s+/g, ' ').toLowerCase();
     if (!t) return { state: 'none' };
     if (navigator.onLine === false) return { state: 'offline' };
+    const c = await s2gCheckUser(typed);   // UX-A-07 (batch 57): one name, not the list
+    if (c) return c;
     let list;
     try {
         const r = await fetch(`${BACKEND_URL}?action=get_users`);
@@ -355,7 +393,7 @@ async function s2gLookupProfile(typed) {
     registeredUsersList = list.slice();
     try { localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList)); } catch (_) {}
     const hit = list.find(u => String(u).trim().replace(/\s+/g, ' ').toLowerCase() === t);
-    return hit ? { state: 'found', name: String(hit) } : { state: 'none' };
+    return hit ? { state: 'found', name: String(hit), via: 'get_users' } : { state: 'none', via: 'get_users' };
 }
 window.s2gLookupProfile = s2gLookupProfile;
 window.s2gDeviceProfiles = s2gDeviceProfiles;
@@ -492,7 +530,7 @@ function _s2gSyncUseLocation(placeEl, pt, closeFn) {
         btn.addEventListener('click', () => {
             if (typeof closeFn === 'function') closeFn();
             if (typeof handleGpsBadgeClickAction === 'function') handleGpsBadgeClickAction({ stopPropagation() {}, preventDefault() {} });
-            if (typeof v6Toast === 'function') v6Toast('Turning on location…');
+            if (typeof v6Notify === 'function') v6Notify('info', 'Turning on location…');
         });
         placeEl.insertAdjacentElement('afterend', btn);
     }
@@ -714,6 +752,21 @@ async function populateUserDropdown() {
     // and on failure a bare create form.
     window._s2gUsersLoad = 'loading';
     if (typeof window.v6RenderLanding === 'function') window.v6RenderLanding();
+    // UX-A-07 (batch 57, 24 Dec 2026): when the Sheet runs the batch 57 script, the full name list is not downloaded
+    // any more; typed names are checked one at a time (s2gCheckUser, also while typing a new name). One cheap probe
+    // with a name this phone already knows tells the versions apart. Old script → get_users as before.
+    try {
+        let probe = null;
+        if (window.s2gServerV() < 57) {
+            let known = ''; try { known = currentUser || (s2gDeviceProfiles()[0] || ''); } catch (_) {}
+            probe = await s2gCheckUser(known || 'check');
+        }
+        if (window.s2gServerV() >= 57 || (probe && probe.via === 'check_user')) {
+            window._s2gUsersLoad = 'ok';
+            if (typeof window.v6RenderLanding === 'function') window.v6RenderLanding();
+            return;
+        }
+    } catch (_) {}
     try {
         const response = await fetch(`${BACKEND_URL}?action=get_users`);
         if (!response.ok) throw new Error('Failed to reach server');
@@ -784,21 +837,30 @@ async function s2gFlushPendingProfile() {
     if (q.status === 'conflict') { _s2gAskNewProfileName(q); return; }
     _s2gProfileFlushBusy = true;
     try {
-        let list;
-        try {
-            const r = await fetch(`${BACKEND_URL}?action=get_users`);
-            if (!r.ok) throw new Error('get_users ' + r.status);
-            list = await r.json();
-        } catch (e) { console.warn('[profile] still offline, keeping the queue', e); return; }
-        if (!Array.isArray(list)) return;
-        registeredUsersList = list.slice();
-        try { localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList)); } catch (_) {}
-        const taken = list.some(u => String(u).toLowerCase() === String(q.name).toLowerCase());
+        // UX-A-07 / UX-A-21 (batch 57, 24 Dec 2026): ask about this one name (check_user); get_users only when the old
+        // script is deployed. If the name exists and this phone's queue marker says we already tried to send it
+        // (attempted / sending), it is ours: the earlier send reached the sheet. Otherwise someone else took it.
+        let taken;
+        const c = await s2gCheckUser(q.name);
+        if (c && (c.state === 'offline' || c.state === 'error')) { console.warn('[profile] still offline, keeping the queue'); return; }
+        if (c) taken = c.state === 'found';
+        else {
+            let list;
+            try {
+                const r = await fetch(`${BACKEND_URL}?action=get_users`);
+                if (!r.ok) throw new Error('get_users ' + r.status);
+                list = await r.json();
+            } catch (e) { console.warn('[profile] still offline, keeping the queue', e); return; }
+            if (!Array.isArray(list)) return;
+            registeredUsersList = list.slice();
+            try { localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList)); } catch (_) {}
+            taken = list.some(u => String(u).toLowerCase() === String(q.name).toLowerCase());
+        }
         if (taken) {
             if (q.attempted || q.status === 'sending') {
                 // our earlier send (made while the connection was failing) reached the sheet after all
                 _s2gSetPendingProfile(null);
-                if (typeof window.v6Notify === 'function') v6Notify('confirm', 'Profile synced'); else if (typeof v6Toast === 'function') v6Toast('Profile synced', 3000, 'ok');   // UX-0-15 (batch 49): via v6Notify
+                if (typeof window.v6Notify === 'function') v6Notify('confirm', 'Profile synced');   // UX-0-15 (batch 49): via v6Notify
                 if (typeof window.v6FlushItinSync === 'function') window.v6FlushItinSync();
                 return;
             }
@@ -820,7 +882,7 @@ async function s2gFlushPendingProfile() {
         try { localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList)); } catch (_) {}
         _s2gSetPendingProfile(null);
         if (typeof _fillUserDropdowns === 'function') _fillUserDropdowns(registeredUsersList);
-        if (typeof window.v6Notify === 'function') v6Notify('confirm', 'Profile synced'); else if (typeof v6Toast === 'function') v6Toast('Profile synced', 3000, 'ok');   // UX-0-15 (batch 49): via v6Notify
+        if (typeof window.v6Notify === 'function') v6Notify('confirm', 'Profile synced');   // UX-0-15 (batch 49): via v6Notify
         if (typeof window.v6FlushItinSync === 'function') window.v6FlushItinSync();
     } finally { _s2gProfileFlushBusy = false; }
 }
@@ -903,7 +965,7 @@ async function handleInitialLoginSubmit() {
     catch (e) {
         console.error('[landing] submit failed', e);
         _s2gSetCreateBusy(false);
-        if (typeof v6Toast === 'function') v6Toast('Couldn\u2019t create your profile. Check your connection and try again.', 0, 'warn');
+        if (typeof v6Notify === 'function') v6Notify('warn', 'Couldn\u2019t create your profile. Check your connection and try again.', { ms: 0 });
     }
     finally { _s2gLoginBusy = false; }
 }
@@ -922,6 +984,17 @@ async function _s2gHandleInitialLoginSubmit() {
         if (isDup) return;
 
         _s2gSetCreateBusy(true);
+        // UX-A-07 (batch 57, 24 Dec 2026): the batch 57 script doesn't send the name list any more, so the name is
+        // checked on its own right before it is created (register_new_user would otherwise silently reuse it).
+        if (navigator.onLine !== false && window.s2gServerV() >= 57) {
+            const c = await s2gCheckUser(newName);
+            if (c && c.state === 'found') {
+                if (!registeredUsersList.some(u => String(u).toLowerCase() === c.name.toLowerCase())) registeredUsersList.push(c.name);
+                _s2gSetCreateBusy(false);
+                validateLandingRegisterInput();
+                return;
+            }
+        }
         let _regFailed = false, _attempted = false;
         if (navigator.onLine === false) {
             _regFailed = true;   // UX-A-21 (batch 23): offline → queue, don't try
@@ -946,7 +1019,7 @@ async function _s2gHandleInitialLoginSubmit() {
         // "isn't online yet" warning and no retry.
         if (_regFailed) {
             _s2gSetPendingProfile({ name: newName, at: Date.now(), attempted: _attempted, status: 'pending' });
-            if (typeof v6Toast === 'function') setTimeout(() => v6Toast('Saved on this phone · will sync when online', 6000, 'warn'), 800);
+            if (typeof v6Notify === 'function') setTimeout(() => v6Notify('warn', 'Saved on this phone · will sync when online', { ms: 6000 }), 800);
         }
         selectedUser = newName;
 
@@ -1029,6 +1102,18 @@ function validateLandingRegisterInput() {
     } else {
         nameTakenWarn.classList.add('hidden');
         _setBeginBtnState(beginBtn, true);
+        // UX-A-07 (batch 57, 24 Dec 2026): with the batch 57 script the list isn't downloaded, so check this one name
+        // after a short pause in typing; a hit is kept in memory only and shows the same "Sign in as …" message.
+        if (window.s2gServerV() >= 57 && navigator.onLine !== false) {
+            clearTimeout(validateLandingRegisterInput._t);
+            validateLandingRegisterInput._t = setTimeout(async () => {
+                const c = await s2gCheckUser(val);
+                if (c && c.state === 'found' && input.value.trim() === val) {
+                    if (!registeredUsersList.some(u => String(u).toLowerCase() === c.name.toLowerCase())) registeredUsersList.push(c.name);
+                    validateLandingRegisterInput();
+                }
+            }, 450);
+        }
     }
 }
 
@@ -1176,7 +1261,7 @@ async function updateCloudAction(rowId, action, value) {
     // spot_name in inline onclick strings breaks on any name containing a
     // single-quote (e.g. "Jim's Bar"). We look it up from travelSpots instead.
     // UX-E-05 (batch 21, 21 Dec 2026): a just-saved spot has no sheet id until the sync; don't send a change for it.
-    if (/^pending-/.test(String(rowId))) { if (typeof window.v6Toast === 'function') window.v6Toast('Still syncing this spot. Try again in a moment.', 3000, 'info'); return; }
+    if (/^pending-/.test(String(rowId))) { if (typeof window.v6Notify === 'function') window.v6Notify('info', 'Still syncing this spot. Try again in a moment.', { ms: 3000 }); return; }
     const target = travelSpots.find(s => s.rowid === rowId);
     const resolvedSpotName = target ? (target.spot_name || '') : '';
 
@@ -1228,7 +1313,8 @@ function _s2gSpotQueuePut(e) {
     // Decision B (batch 34): still one entry per spot + action (last value wins), but `prev` keeps the value the
     // server last confirmed (from the first unsent change), not the previous unsent one.
     const prev = (q[k] && 'prev' in q[k]) ? q[k].prev : e.prev;
-    q[k] = Object.assign({}, e, { prev, ts: Date.now(), state: navigator.onLine === false ? 'offline' : 'sending' });
+    // UX-E-01 (batch 57, 24 Dec 2026): each queued value gets its own client id; the reply must echo it (I-13)
+    q[k] = Object.assign({}, e, { prev, cid: window.s2gNewClientId('w'), ts: Date.now(), state: navigator.onLine === false ? 'offline' : 'sending' });
     _s2gSpotQueueSave(q);
     if (typeof window.s2gUndoNoteSync === 'function') window.s2gUndoNoteSync();   // UX-0-07 (batch 52): offline undo wording
 }
@@ -1272,7 +1358,7 @@ function _s2gRedoSpotWrites(entries) {
 function _s2gUndoneSnack(label, redo, rowIds) {
     const flash = () => rowIds.map(r => document.querySelector(`.v6-sl-row[data-id="${String(r).replace(/["\\]/g, '')}"]`));
     if (window.s2gUndo) { window.s2gUndo.push({ label, undo: redo, ttl: 8000 }); if (window.s2gUndoFlash) window.s2gUndoFlash(flash); }
-    else if (typeof window.v6Toast === 'function') window.v6Toast(label, 3000, 'ok');
+    else if (typeof window.v6Notify === 'function') window.v6Notify('confirm', label, { ms: 3000 });
 }
 // Undo every failed change (from the warning toast)
 window.s2gUndoFailedSpotWrites = function () {
@@ -1306,9 +1392,14 @@ async function _s2gSpotWriteSend(key) {
     let outcome = 'failed';
     try {
         // text/plain body (no custom header) keeps this a simple CORS request, like register_new_user
-        const r = await fetch(API_URL, { method: 'POST', mode: 'cors', body: JSON.stringify({ rowId: e.rowId, action: e.action, value: e.value, spot: e.spot, deviceMeta: cachedHardwareString }) });
+        // UX-E-01 (batch 57, 24 Dec 2026): client_id + user ride along. The batch 57 script echoes client_id; a reply
+        // that names another id is not a confirmation of this value (it is kept as "Not saved", with Retry).
+        // The old script sends no client_id, so its { result: "success" } still counts, as before.
+        if (!e.cid) { e.cid = window.s2gNewClientId('w'); _s2gSpotQueueSave(q); }
+        const r = await fetch(API_URL, { method: 'POST', mode: 'cors', body: JSON.stringify({ rowId: e.rowId, action: e.action, value: e.value, spot: e.spot, client_id: e.cid, user: (typeof currentUser !== 'undefined' && currentUser) || '', deviceMeta: cachedHardwareString }) });
         let j = null; try { j = await r.json(); } catch (_) {}
-        outcome = (j && j.result === 'error') ? 'failed' : (r.ok || r.type === 'opaque' ? 'sent' : 'failed');
+        window.s2gNoteServer(j);
+        outcome = (j && j.result === 'error') ? 'failed' : (!window.s2gReplyMatches(j, e.cid) ? 'failed' : (r.ok || r.type === 'opaque' ? 'sent' : 'failed'));
     } catch (_) {
         outcome = navigator.onLine === false ? 'offline' : 'failed';
     }
@@ -1354,7 +1445,7 @@ function _s2gAfterSpotSaved(v) {
     const show = () => Promise.resolve(syncing).catch(() => {}).then(() => { if (typeof window.v6SpotsReveal === 'function') window.v6SpotsReveal(target); });
     const hidden = typeof window.v6SpotsIsShown === 'function' && !window.v6SpotsIsShown(target);
     if (hidden) target.force = true;
-    if (typeof window.v6Snack === 'function') window.v6Snack(hidden ? `Saved ${v.name}. Hidden by your filters` : `Saved ${v.name}`, hidden ? 'Show anyway' : 'Show', show, 8000);
+    if (typeof window.v6Notify === 'function') window.v6Notify('action', hidden ? `Saved ${v.name}. Hidden by your filters` : `Saved ${v.name}`, { label: hidden ? 'Show anyway' : 'Show', fn: show, ms: 8000 });
     // UX-E-28 (batch 56, 24 Dec 2026): an add can be undone from Account › Recent changes ("Added X · Undo"), without
     // replacing the "Saved X · Show" snack. Undo removes the new row softly (Recently removed keeps it for 7 days).
     if (window.s2gUndo && typeof window.s2gUndoAdd === 'function') window.s2gUndo.push({ label: `Added ${v.name}`, undo: () => window.s2gUndoAdd({ id: v.id, name: v.name, city: v.city }), ttl: 8000, silent: true });
@@ -1432,7 +1523,7 @@ async function submitNewSpotToCloud() {
 // before a sync; shown in Saved spots as rows "Will add when online" / "Adding…" / "Not added yet". Retry dedupe:
 // the same cid is reused while the form values don't change, and an entry that was tried before is dropped if the
 // synced list already has that name + city with the same link (the earlier try reached the sheet after all).
-// client_id is sent for a future server-side check; the current Apps Script ignores it (no redeploy needed).
+// client_id is sent with every try; since batch 57 the Apps Script uses it to skip a retry it already saved (after redeploy).
 const _S2G_ADD_Q = 's2g_spot_adds';
 let _s2gAddFormBusy = false, _s2gAddFormEntry = null, _s2gAddFlushing = null;
 const _s2gEscAdd = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1458,10 +1549,15 @@ async function _s2gPostAdd(e) {   // → { out: 'sent' | 'offline' | 'failed', w
         const r = await fetch(API_URL, { method: 'POST', mode: 'cors', signal: ac ? ac.signal : undefined, body: JSON.stringify({
             action: 'append_new_spot', city: e.city || 'Global', spot_name: e.name, category: e.category || 'General',
             instagram_url: e.url || '', maps_url: e.mapsUrl || '', notes: e.notes || '', priority: e.priority || 'Normal',
-            client_id: e.cid, deviceMeta: cachedHardwareString }) });
+            client_id: e.cid, user: (typeof currentUser !== 'undefined' && currentUser) || '', deviceMeta: cachedHardwareString }) });
         let j = null; try { j = await r.json(); } catch (_) {}
+        window.s2gNoteServer(j);
         if (j && j.result === 'error') return { out: 'failed', why: 'server' };
-        return (r.ok || r.type === 'opaque') ? { out: 'sent', id: j && j.id != null ? j.id : null } : { out: 'failed', why: 'server' };   // UX-E-28 (batch 56): the new script returns the row id
+        // UX-E-26 / UX-E-29 (batch 57, 24 Dec 2026): the batch 57 script stores client_id, skips a retry it already has
+        // (duplicate: true, same id back) and echoes client_id; `user` becomes the spot's added_by. A reply naming a
+        // different client_id is not a confirmation of this spot.
+        if (!window.s2gReplyMatches(j, e.cid)) return { out: 'failed', why: 'bad_reply' };
+        return (r.ok || r.type === 'opaque') ? { out: 'sent', id: j && j.id != null ? j.id : null, duplicate: !!(j && j.duplicate) } : { out: 'failed', why: 'server' };   // UX-E-28 (batch 56): the new script returns the row id
     } catch (err) {
         if (navigator.onLine === false) return { out: 'offline' };
         return { out: 'failed', why: err && err.name === 'AbortError' ? 'timeout' : 'net' };
@@ -1481,9 +1577,9 @@ function _s2gQueueAddFromForm(entry, state) {
     toggleQuickAddModal(false);
     _s2gAddRefreshRows();
     const n = _s2gAddQueue().length;
-    if (typeof window.v6Snack === 'function') window.v6Snack(state === 'offline'
+    if (typeof window.v6Notify === 'function') window.v6Notify('action', state === 'offline'
         ? `Saved ${e.name} on this phone. It will be added when you're online${n > 1 ? ` (${n} waiting)` : ''}`
-        : `Kept ${e.name} on this phone. It will be sent again when the server answers`, 'Show', () => { if (typeof window.v6SpotsReveal === 'function') window.v6SpotsReveal({ rowid: 'queued-' + e.cid }); }, 8000);
+        : `Kept ${e.name} on this phone. It will be sent again when the server answers`, { label: 'Show', fn: () => { if (typeof window.v6SpotsReveal === 'function') window.v6SpotsReveal({ rowid: 'queued-' + e.cid }); }, ms: 8000 });
     if (typeof window.s2gOnSpotSaved === 'function') { try { window.s2gOnSpotSaved({ name: e.name, city: e.city, queued: true }); } catch (_) {} }   // UX-A-32 (batch 48)
     return true;
 }
@@ -1529,8 +1625,8 @@ window.s2gFlushSpotAdds = function () {
     })().finally(() => { _s2gAddFlushing = null; _s2gAddRefreshRows(); });
     return _s2gAddFlushing.then(sent => {
         const left = _s2gAddQueue().length;
-        if (sent && typeof window.v6Toast === 'function') window.v6Toast(sent === 1 ? 'Added 1 spot saved while offline' : `Added ${sent} spots saved while offline`, 3500, 'ok');
-        if (left && _s2gAddQueue().some(x => x.state === 'failed') && typeof window.v6Toast === 'function') window.v6Toast(`${left} ${left === 1 ? 'spot' : 'spots'} not added yet. Kept on this phone; Retry from Saved spots.`, 5000, 'warn');
+        if (sent && typeof window.v6Notify === 'function') window.v6Notify('confirm', sent === 1 ? 'Added 1 spot saved while offline' : `Added ${sent} spots saved while offline`, { ms: 3500 });
+        if (left && _s2gAddQueue().some(x => x.state === 'failed') && typeof window.v6Notify === 'function') window.v6Notify('warn', `${left} ${left === 1 ? 'spot' : 'spots'} not added yet. Kept on this phone; Retry from Saved spots.`, { ms: 5000 });
         return sent;
     });
 };
@@ -1563,12 +1659,12 @@ window.__s2gEditingId = null;
 function _s2gEditQ() { try { const o = JSON.parse(localStorage.getItem(_S2G_EDIT_Q) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (_) { return {}; } }
 function _s2gEditQSave(o) {
     try { if (Object.keys(o).length) localStorage.setItem(_S2G_EDIT_Q, JSON.stringify(o)); else localStorage.removeItem(_S2G_EDIT_Q); return true; }
-    catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't keep this change on the phone: storage is full. Stay online so it can be sent.", 0, 'error'); return false; }
+    catch (_) { if (typeof window.v6Notify === 'function') window.v6Notify('error', "Couldn't keep this change on the phone: storage is full. Stay online so it can be sent.", { ms: 0 }); return false; }
 }
 function _s2gSpotTrash() { try { const a = JSON.parse(localStorage.getItem(_S2G_SPOT_TRASH) || '[]'); return Array.isArray(a) ? a.filter(e => e && e.spot && Date.now() - e.at < _S2G_SPOT_TRASH_MS) : []; } catch (_) { return []; } }
 function _s2gSpotTrashSave(a) {
     try { if (a.length) localStorage.setItem(_S2G_SPOT_TRASH, JSON.stringify(a)); else localStorage.removeItem(_S2G_SPOT_TRASH); }
-    catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't keep a copy in Recently removed: phone storage is full. Undo still works for a few seconds.", 6000, 'warn'); }
+    catch (_) { if (typeof window.v6Notify === 'function') window.v6Notify('warn', "Couldn't keep a copy in Recently removed: phone storage is full. Undo still works for a few seconds.", { ms: 6000 }); }
 }
 const _s2gSpotById = id => (travelSpots || []).find(x => String(x.rowid) === String(id));
 function _s2gSpotsChanged() {
@@ -1605,8 +1701,13 @@ async function _s2gPostSpotEdit(body) {   // → { out: 'sent' | 'offline' | 'fa
     const ac = typeof AbortController === 'function' ? new AbortController() : null;
     const t = ac ? setTimeout(() => ac.abort(), 20000) : null;
     try {
-        const r = await fetch(API_URL, { method: 'POST', mode: 'cors', signal: ac ? ac.signal : undefined, body: JSON.stringify(Object.assign({ user: (typeof currentUser !== 'undefined' && currentUser) || '', deviceMeta: cachedHardwareString }, body)) });
+        // UX-E-01 (batch 57, 24 Dec 2026): every edit / remove / restore carries a client_id; the batch 57 script echoes it
+        // and only a matching (or, from the old script, absent) echo counts as confirmed. `user` becomes removed_by.
+        const cid = body.client_id || window.s2gNewClientId('e');
+        const r = await fetch(API_URL, { method: 'POST', mode: 'cors', signal: ac ? ac.signal : undefined, body: JSON.stringify(Object.assign({ user: (typeof currentUser !== 'undefined' && currentUser) || '', deviceMeta: cachedHardwareString, client_id: cid }, body)) });
         let j = null; try { j = JSON.parse(await r.text()); } catch (_) {}
+        window.s2gNoteServer(j);
+        if (j && j.result === 'success' && !window.s2gReplyMatches(j, cid)) return { out: 'failed', why: 'bad_reply' };
         if (j && j.result === 'success') return { out: 'sent' };
         if (j && j.result === 'error') return /invalid action|unknown action/i.test(String(j.error || '')) ? { out: 'needs_script' } : { out: 'failed', why: 'server' };
         return { out: 'failed', why: r.ok ? 'bad_reply' : 'server' };   // an unreadable reply is not proof it was saved
@@ -1641,11 +1742,11 @@ window.s2gFlushSpotEdits = function () {
         return res;
     })().finally(() => { _s2gEditFlushing = null; try { if (typeof renderList === 'function') renderList(); } catch (_) {} if (again) setTimeout(window.s2gFlushSpotEdits, 300); });
     return _s2gEditFlushing.then(res => {
-        if (res.needs && !_s2gEditNeedsSaid && typeof window.v6Toast === 'function') {
+        if (res.needs && !_s2gEditNeedsSaid && typeof window.v6Notify === 'function') {
             _s2gEditNeedsSaid = true;
-            window.v6Toast(`Kept on this phone. ${res.needs === 1 ? 'This spot change' : `${res.needs} spot changes`} will sync after the Sheet is updated.`, 7000, 'warn');
+            window.v6Notify('warn', `Kept on this phone. ${res.needs === 1 ? 'This spot change' : `${res.needs} spot changes`} will sync after the Sheet is updated.`, { ms: 7000 });
         }
-        if (res.failed && typeof window.v6Toast === 'function') window.v6Toast(`Couldn't send ${res.failed === 1 ? '1 spot change' : `${res.failed} spot changes`}. Kept on this phone; Retry from Saved spots.`, 6000, 'warn');
+        if (res.failed && typeof window.v6Notify === 'function') window.v6Notify('warn', `Couldn't send ${res.failed === 1 ? '1 spot change' : `${res.failed} spot changes`}. Kept on this phone; Retry from Saved spots.`, { ms: 6000 });
         return res;
     });
 };
@@ -1663,7 +1764,7 @@ function _s2gSpotUsedIn(id) {   // "Day 2 of Paris trip" for the first trip that
     return '';
 }
 function _s2gNotYetSaved(s) {
-    if (typeof window.v6Toast === 'function') window.v6Toast(s && s._queued ? 'This spot is still waiting to be added. You can edit or remove it once it is saved.' : 'Still syncing this spot. Try again in a moment.', 3500, 'info');
+    if (typeof window.v6Notify === 'function') window.v6Notify('info', s && s._queued ? 'This spot is still waiting to be added. You can edit or remove it once it is saved.' : 'Still syncing this spot. Try again in a moment.', { ms: 3500 });
 }
 // Remove (soft): hide here now, tell the Sheet after the Undo window
 window.s2gRemoveSpot = function (id, opts) {
@@ -1685,14 +1786,14 @@ window.s2gRemoveSpot = function (id, opts) {
     const label = `Removed ${copy.spot_name || 'spot'}${used ? ` · still a stop in ${used}` : ''}`;
     if (!opts.silent) {
         if (window.s2gUndo) window.s2gUndo.push({ label, undo: () => window.s2gRestoreSpot(id, true), ttl: 10000 });
-        else if (typeof window.v6Snack === 'function') window.v6Snack(label, 'Undo', () => window.s2gRestoreSpot(id, true), 10000);
+        else if (typeof window.v6Notify === 'function') window.v6Notify('undo', label, { undo: () => window.s2gRestoreSpot(id, true), ms: 10000 });
     }
     return true;
 };
 window.s2gRestoreSpot = function (id, viaUndo) {
     const key = String(id);
     const e = _s2gSpotTrash().find(x => String(x.spot.rowid) === key);
-    if (!e) { if (typeof window.v6Toast === 'function') window.v6Toast('That spot is no longer in Recently removed.', 3500, 'info'); return false; }
+    if (!e) { if (typeof window.v6Notify === 'function') window.v6Notify('info', 'That spot is no longer in Recently removed.', { ms: 3500 }); return false; }
     _s2gSpotTrashSave(_s2gSpotTrash().filter(x => String(x.spot.rowid) !== key));
     const q = _s2gEditQ(), cur = q[key];
     // not sent yet → the Sheet still lists it, only this phone changes; already sent (or maybe sent) → restore_spot
@@ -1704,7 +1805,7 @@ window.s2gRestoreSpot = function (id, viaUndo) {
     travelSpots = _s2gApplyEditQueue(travelSpots);
     _s2gSpotsChanged();
     if (!notSent) window.s2gFlushSpotEdits();
-    if (!viaUndo && typeof window.v6Toast === 'function') window.v6Toast(`${e.spot.spot_name || 'Spot'} is back in your list`, 3500, 'ok');
+    if (!viaUndo && typeof window.v6Notify === 'function') window.v6Notify('confirm', `${e.spot.spot_name || 'Spot'} is back in your list`, { ms: 3500 });
     return true;
 };
 // Edit: the Add sheet in edit mode
@@ -1741,7 +1842,7 @@ window.s2gOpenEditSpot = function (id) {
 };
 function _s2gSubmitEdit() {
     const id = window.__s2gEditingId, s = _s2gSpotById(id);
-    if (!s) { toggleQuickAddModal(false); if (typeof window.v6Toast === 'function') window.v6Toast('That spot is no longer in your list.', 3500, 'info'); return; }
+    if (!s) { toggleQuickAddModal(false); if (typeof window.v6Notify === 'function') window.v6Notify('info', 'That spot is no longer in your list.', { ms: 3500 }); return; }
     const v = typeof window.v6ValidateAddSpot === 'function' ? window.v6ValidateAddSpot() : null; if (!v) return;
     const next = { spot_name: v.name, city: v.city || 'Global', category: v.category || 'General', notes: v.notes || '', instagram_url: v.url || '', maps_url: v.mapsUrl || '' };
     const fields = {}, prev = {};
@@ -1750,14 +1851,14 @@ function _s2gSubmitEdit() {
     let loc = null;
     if ('maps_url' in fields && next.maps_url) { let dec = next.maps_url; try { dec = decodeURIComponent(dec); } catch (_) {} const m = dec.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || dec.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/); if (m) loc = { lat: +m[1], lng: +m[2] }; }
     toggleQuickAddModal(false);
-    if (!Object.keys(fields).length && !loc) { if (typeof window.v6Toast === 'function') window.v6Toast('No changes to save', 2500, 'info'); return; }
+    if (!Object.keys(fields).length && !loc) { if (typeof window.v6Notify === 'function') window.v6Notify('info', 'No changes to save', { ms: 2500 }); return; }
     const prevLoc = loc ? { lat: s.latitude, lng: s.longitude } : null;
     _s2gApplySpotEdit(id, fields, loc);
     const name = next.spot_name;
     const off = navigator.onLine === false ? ' · will sync when online' : '';
     const undo = () => _s2gApplySpotEdit(id, prev, prevLoc && parseFloat(prevLoc.lat) ? { lat: +prevLoc.lat, lng: +prevLoc.lng } : null);
     if (window.s2gUndo) window.s2gUndo.push({ label: `Saved changes to ${name}${off}`, undo, ttl: 8000 });
-    else if (typeof window.v6Snack === 'function') window.v6Snack(`Saved changes to ${name}${off}`, 'Undo', undo, 8000);
+    else if (typeof window.v6Notify === 'function') window.v6Notify('undo', `Saved changes to ${name}${off}`, { undo: undo, ms: 8000 });
 }
 function _s2gApplySpotEdit(id, fields, loc) {
     const s = _s2gSpotById(id); if (!s) return;
@@ -1776,11 +1877,11 @@ window.s2gUndoAdd = function (t) {
     const hit = (travelSpots || []).filter(s => !s._pending && (t.id != null ? String(s.rowid) === String(t.id) : (n(s.spot_name) === n(t.name) && n(s.city || 'Global') === n(t.city || 'Global'))))
         .sort((a, b) => (parseInt(b.rowid, 10) || 0) - (parseInt(a.rowid, 10) || 0))[0];
     if (!hit) {   // the sync hasn't brought the new row yet: remove it as soon as it does
-        if (!t.waited && window.__s2gAddSync) { if (typeof window.v6Toast === 'function') window.v6Toast(`Removing ${t.name} once it has synced…`, 3000, 'info'); Promise.resolve(window.__s2gAddSync).catch(() => {}).then(() => window.s2gUndoAdd(Object.assign({}, t, { waited: true }))); return; }
-        if (typeof window.v6Toast === 'function') window.v6Toast(`Couldn't find ${t.name} yet. Remove it from its card after the next sync.`, 6000, 'warn'); return;
+        if (!t.waited && window.__s2gAddSync) { if (typeof window.v6Notify === 'function') window.v6Notify('info', `Removing ${t.name} once it has synced…`, { ms: 3000 }); Promise.resolve(window.__s2gAddSync).catch(() => {}).then(() => window.s2gUndoAdd(Object.assign({}, t, { waited: true }))); return; }
+        if (typeof window.v6Notify === 'function') window.v6Notify('warn', `Couldn't find ${t.name} yet. Remove it from its card after the next sync.`, { ms: 6000 }); return;
     }
     window.s2gRemoveSpot(hit.rowid, { silent: true, now: true });
-    if (typeof window.v6Toast === 'function') setTimeout(() => window.v6Toast(`Removed ${t.name}. It's in Recently removed for 7 days.`, 4000, 'info'), 0);
+    if (typeof window.v6Notify === 'function') setTimeout(() => window.v6Notify('info', `Removed ${t.name}. It's in Recently removed for 7 days.`, { ms: 4000 }), 0);
 };
 
 // ----------------- UI / TABS / MENUS -----------------
@@ -1889,9 +1990,9 @@ function triggerCuteSpeechBubbleHUD(message, anchorElement, event) {
         window.v6Notify(/^Added|^Saved/.test(m) ? 'confirm' : 'info', m);
         return;
     }
-    if (typeof window.v6Toast === 'function') {
+    if (typeof window.v6Notify === 'function') {
         const m = String(message || '');
-        window.v6Toast(m, 3000, /^Added|^Saved/.test(m) ? 'ok' : 'info');
+        window.v6Notify(s2gToneKind(/^Added|^Saved/.test(m) ? 'ok' : 'info'), m, { ms: 3000 });
         return;
     }
     const hud      = document.getElementById('globalToastSpeechBubbleHUD');
@@ -2394,18 +2495,23 @@ async function _aiAssistStep3(text) {
         // The write may still land on the server, so don't invite a blind retry that could add duplicates.
         _aiAssistRetryFn = function() { _aiAssistStep3(text); };
         _aiAssistShowPanel('error');
-        _aiAssistShowError('Saving is taking too long', 'The spots may still have been added. Check Saved spots before you try again, so they aren\u2019t added twice.', true);   // UX-E-24 (batch 41): "Saved Spots" → "Saved spots"
+        // UX-E-26 (batch 57): with the batch 57 script a retry can't add them twice (client_id), so say that instead
+        _aiAssistShowError('Saving is taking too long', window.s2gServerV() >= 57 ? 'The spots may still have been added. Trying again is safe: spots that already arrived aren\u2019t added twice.' : 'The spots may still have been added. Check Saved spots before you try again, so they aren\u2019t added twice.', true);   // UX-E-24 (batch 41): "Saved Spots" → "Saved spots"
     });
     const ctrl = _aiAssistAbort;
 
+    // UX-E-26 (batch 57, 24 Dec 2026): each kept spot gets one client_id, stored on the spot so every retry sends the
+    // same id; the batch 57 script skips ids it already has and returns their existing row ids. `user` → added_by.
+    try { (_aiAssistParsedData || []).forEach(sp => { if (sp && typeof sp === 'object' && !sp.client_id) sp.client_id = window.s2gNewClientId('ai'); }); } catch (_) {}
     try {
         const resp = await fetch(API_URL, {
             method : 'POST',
             mode   : 'cors',
-            body   : JSON.stringify({ action: 'ai_assist_write', data: _aiAssistParsedData, review: _aiAssistReviewStats || undefined }),   // UX-E-03 (batch 51): review counts ride along (Measure line; the script ignores them today)
+            body   : JSON.stringify({ action: 'ai_assist_write', data: _aiAssistParsedData, user: (typeof currentUser !== 'undefined' && currentUser) || '', review: _aiAssistReviewStats || undefined }),   // UX-E-03 (batch 51): review counts ride along (Measure line; the script ignores them today)
             signal : signal,
         });
         const json = await resp.json();
+        window.s2gNoteServer(json);
         if (ctrl !== _aiAssistAbort) return;
         _aiAssistClearTimers();
         _aiAssistAbort = null;
@@ -2659,22 +2765,19 @@ function _aiAssistSyncSubmitBtn() {
     if (hint && hasText) hint.hidden = true;
 }
 
+// UX-0-15 (batch 59, 24 Dec 2026): AI Assist status goes through the one inline banner (s2gBanner → .v6-inline).
+// Before: inline-styled green/red div with an emoji icon. Now: same text and tone (success → ok ✓, error → error, role=alert).
 function _aiAssistShowStatus(type, icon, text) {
     const banner = document.getElementById('aiAssistStatusBanner');
-    const iconEl = document.getElementById('aiAssistStatusIcon');
-    const textEl = document.getElementById('aiAssistStatusText');
     if (!banner) return;
     banner.classList.remove('hidden');
-    banner.style.background = type === 'success' ? 'rgba(34,197,94,0.08)'           : 'rgba(248,113,113,0.08)';
-    banner.style.border     = type === 'success' ? '1px solid rgba(34,197,94,0.22)' : '1px solid rgba(248,113,113,0.22)';
-    banner.style.color      = type === 'success' ? '#86efac'                        : '#fca5a5';
-    if (iconEl) iconEl.textContent = icon;
-    if (textEl) textEl.textContent = text;
+    if (typeof window.s2gBanner === 'function') { window.s2gBanner(banner, { tone: type === 'success' ? 'ok' : 'error', text }); return; }
+    banner.textContent = (icon ? icon + ' ' : '') + text;
 }
 
 function _aiAssistHideStatus() {
     const banner = document.getElementById('aiAssistStatusBanner');
-    if (banner) banner.classList.add('hidden');
+    if (banner) { banner.classList.add('hidden'); banner.textContent = ''; }
 }
 
 /* ── FAB Radial Satellite Menu ───────────────────────────────────────────────
@@ -3870,15 +3973,18 @@ function checkForNearbyHiddenSpots() {
 
 function showHiddenPinsBannerHUD(count) {
     const banner   = document.getElementById('hiddenPinsAlertBanner');
-    const subtitle = document.getElementById('hiddenPinsAlertBannerSubtitle');
     if (!banner) return;
 
     hiddenPinsLastTriggeredCount = count;
 
-    if (subtitle) {
-        const word = count === 1 ? 'spot' : 'spots';
-        const verb = count === 1 ? "it's" : "they're";
-        subtitle.textContent = `Saved spots are nearby but hidden by your filter.`;
+    // UX-0-15 (batch 59, 24 Dec 2026): built with the one inline banner (s2gBanner). Before: a hand-built card in
+    // index.html with "Show them" and "Dismiss" buttons. Now: same title / text, action "Show them", ✕ = Dismiss
+    // (folds into the mini bubble as before).
+    if (typeof window.s2gBanner === 'function') {
+        window.s2gBanner(banner, { tone: 'info', icon: 'fa-map-pin', title: 'Nearby spots are hidden',
+            text: 'Saved spots are nearby but hidden by your filter.',
+            action: { label: 'Show them', fn: () => unhideHiddenPinsBannerAction() },
+            onDismiss: () => dismissHiddenPinsBannerToMiniBubble() });
     }
 
     // Make sure the bubble is gone before showing the banner
@@ -4289,20 +4395,16 @@ function _wdColdLoad(lat, lon) {
         if (window.s2gMetrics) s2gMetrics.count('wx_cold_fail');   // UX-D-05 Measure (batch 55): wx_cold_fail vs wx_retry_ok
         _wdColdRetried = false;
         const off = navigator.onLine === false;
-        loading.setAttribute('role', 'alert');
-        loading.innerHTML =
-            '<div class="v6-wx-err"><i class="fa-solid fa-cloud-bolt" aria-hidden="true"></i>' +
-            `<p class="v6-wx-err-title">Couldn\u2019t load weather</p>` +
-            `<p class="v6-wx-err-text">${off ? 'You\u2019re offline. Connect, then try again.' : 'Check your connection and try again.'}</p>` +
-            '<button type="button" id="wdRetryBtn" class="v6-btn v6-btn-primary">Try again</button></div>';
-        const btn = document.getElementById('wdRetryBtn');
-        if (btn) btn.addEventListener('click', () => {
-            btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-rotate fa-spin" aria-hidden="true"></i> Trying…';
-            const key = `${parseFloat(lat).toFixed(3)},${parseFloat(lon).toFixed(3)}`;
-            _wdDataCache.delete(key);
-            _wdColdLoad(lat, lon);
-            _wdColdRetried = true;   // UX-D-05 Measure (batch 55)
-        });
+        // UX-0-15 (batch 59, 24 Dec 2026): the one load-error block (_s2gLoadState) instead of a copy of its markup with
+        // its own "Trying…" fa-spin button. Same title, text and Try again (disabled on tap; the skeleton comes back).
+        _s2gLoadState(loading, 'error', { icon: 'fa-cloud-bolt', title: 'Couldn\u2019t load weather',
+            text: off ? 'You\u2019re offline. Connect, then try again.' : 'Check your connection and try again.',
+            retry: () => {
+                const key = `${parseFloat(lat).toFixed(3)},${parseFloat(lon).toFixed(3)}`;
+                _wdDataCache.delete(key);
+                _wdColdLoad(lat, lon);
+                _wdColdRetried = true;   // UX-D-05 Measure (batch 55)
+            } });
         const st = document.getElementById('wdSyncStatus'); if (st) st.innerHTML = '';
         const cond = document.getElementById('wdCondition'); if (cond) cond.textContent = 'No data yet';
     };
@@ -4379,6 +4481,7 @@ function _wdStartStatusTick() {
 
 // ── Open ──────────────────────────────────────────────────────────────────────
 function openWeatherDrawer() {
+    if (window.s2gMetrics) s2gMetrics.count('open_weather');   // UX-0-26 review (batch 61, 24 Dec 2026): which tools people open
     const overlay = document.getElementById('weatherDrawerOverlay');
     const sheet   = document.getElementById('weatherDrawerSheet');
     if (!overlay || !sheet) return;
@@ -5342,7 +5445,7 @@ function _sgShareText(o) {
 async function sgShareTonight() {
     if (window.s2gMetrics) s2gMetrics.count('sky_share');   // UX-D-33 Measure (batch 55): shares per sessions
     const text = _sgShareText(window._sgShareCtx);
-    const toast = (m, ms, tone) => { if (typeof window.v6Toast === 'function') window.v6Toast(m, ms, tone); };
+    const toast = (m, ms, tone) => { if (typeof window.v6Notify === 'function') window.v6Notify(s2gToneKind(tone), m, { ms: ms }); };
     if (!text) { toast('Tonight\u2019s sky hasn\u2019t loaded yet. Try again in a moment.', 3000, 'info'); return; }
     try { const k = 's2g_sky_shares'; localStorage.setItem(k, String((parseInt(localStorage.getItem(k) || '0', 10) || 0) + 1)); } catch (_) {}   // Measure: local only
     const url = /^https?:/.test(location.href) ? location.origin + location.pathname : '';
@@ -5443,6 +5546,7 @@ function _sgSkyVerdict(o) {
 
 /** Switch tab UI only (no data ops) */
 function _wdSwitchTabUI(tab) {
+    if (tab === 'stargazing' && window.s2gMetrics) s2gMetrics.count('open_tonights_sky');   // UX-0-26 review (batch 61)
     _wdActiveTab = tab;
     const btnW   = document.getElementById('wdTabWeather');
     const btnS   = document.getElementById('wdTabStargazing');
@@ -5981,6 +6085,7 @@ const _SGP_MAX_SAVED = 10;
 
 /** Open the planner panel with a slide-in animation. */
 function _sgpOpenPlanner() {
+    if (window.s2gMetrics) s2gMetrics.count('open_sky_planner');   // UX-0-26 review (batch 61, 24 Dec 2026): which tools people open
     const panel = document.getElementById('sgPlannerPanel');
     if (!panel) return;
     panel.classList.remove('hidden', 'sgp-slide-out');
@@ -6219,6 +6324,7 @@ async function _sgpFetch7Day(lat, lon) {
 function _sgpNightOf(hourly, daily, i) {
     const day = daily[i], next = daily[i + 1];
     if (!day) return { hours: [], partial: false };
+    if (day.nightSum) return _sgpNightFromSum(day.nightSum);   // UX-D-32 (batch 60): saved place, nights 8–16
     const from = day.sunset || null;
     const to   = next && next.sunrise ? next.sunrise : null;
     let hours;
@@ -7034,12 +7140,53 @@ function _sgpReadSaved() {
 }
 /** Write the list; true on success. On failure the previous stored value is untouched (setItem is atomic). */
 function _sgpWriteSaved(list) {
-    try { localStorage.setItem(_SGP_LS_KEY, JSON.stringify(list)); return true; }
+    try { localStorage.setItem(_SGP_LS_KEY, JSON.stringify((list || []).map(_sgpSlim))); return true; }   // UX-D-32 (batch 60): slim copy
     catch (e) { console.warn('[Planner] save failed:', e && e.name); return false; }
 }
+
+// ── UX-D-32 (batch 60, 24 Dec 2026): saved stargazing places keep hourly data for nights 1–7 only ──
+// Before: every saved place stored all 16 days × 24 hours × 18 fields (384 hourly slots). Now: the hours up to
+// sunrise after night 7 are kept as they are; nights 8–16 (already shown as less reliable) keep one summary each
+// (night averages, the night's low, 3 sample hour times for the moon, dark-hours range) on daily[i].nightSum, and
+// _sgpNightOf() turns that summary back into 3 night hours, so the planner strip and saved cards still show
+// nights 8–16. A fresh fetch (open or refresh a place) is full again in memory; only the stored copy is slim.
+// Existing saved places are migrated once on load (_sgpMigrateSaved). The in-memory result is never changed.
+const _SGP_SUM_KEYS = ['temp', 'precip', 'precipMm', 'cloudCover', 'cloudCoverLow', 'cloudCoverMid', 'cloudCoverHigh', 'humidity', 'dewPoint', 'visibility', 'windSpeed', 'cape', 'liftedIndex', 'wind250'];
+function _sgpSlim(loc) {
+    const wd = loc && loc.weatherData;
+    if (!wd || wd.slim || !Array.isArray(wd.hourly) || !Array.isArray(wd.daily) || wd.daily.length <= 7) return loc;
+    const hourly = wd.hourly, daily = wd.daily;
+    const cut = (daily[7] && daily[7].sunrise) || (daily[7] && daily[7].date + 'T12:00');
+    const nd = daily.map((d, i) => {
+        if (i < 7) return d;
+        const n = _sgpNightOf(hourly, daily, i), hs = n.hours;
+        const avg = {};
+        _SGP_SUM_KEYS.forEach(k => { const v = hs.map(h => h[k]).filter(x => x != null && isFinite(x)); avg[k] = v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; });
+        const codes = hs.map(h => h.code).filter(x => x != null), cc = {}; codes.forEach(c => cc[c] = (cc[c] || 0) + 1);
+        avg.code = codes.length ? +Object.keys(cc).sort((a, b) => cc[b] - cc[a])[0] : null;
+        const temps = hs.map(h => h.temp).filter(x => x != null);
+        const t = hs.length ? [...new Set([hs[0].time, hs[Math.floor(hs.length / 2)].time, hs[hs.length - 1].time])] : [];
+        return Object.assign({}, d, { nightSum: { n: hs.length, a: avg, lo: temps.length ? Math.min(...temps) : null, t, from: n.from || null, to: n.to || null, s: n.startH, e: n.endH, p: !!n.partial, x: hs.some(h => h.ecmwfBlended) } });
+    });
+    return Object.assign({}, loc, { weatherData: Object.assign({}, wd, { hourly: hourly.filter(h => h.time < cut), daily: nd, slim: 1 }) });
+}
+function _sgpNightFromSum(s) {
+    const hours = (s.t || []).map((time, k, arr) => Object.assign({}, s.a, { time, isDay: false, ecmwfBlended: !!s.x, fromSummary: true }, (k === arr.length - 1 && s.lo != null) ? { temp: s.lo } : {}));
+    return { hours, from: s.from, to: s.to, partial: !!s.p && hours.length > 0, startH: hours.length ? s.s : null, endH: hours.length ? s.e : null, summary: true };
+}
+/** One-time migration of stored places; keeps byte counts for the changelog / support info. */
+function _sgpMigrateSaved() {
+    try {
+        const raw = localStorage.getItem(_SGP_LS_KEY); if (!raw) return;
+        const list = JSON.parse(raw); if (!Array.isArray(list) || !list.some(l => l && l.weatherData && !l.weatherData.slim)) return;
+        const before = raw.length;
+        if (_sgpWriteSaved(list)) window.__sgpSlimStats = { places: list.length, before, after: (localStorage.getItem(_SGP_LS_KEY) || '').length };
+    } catch (_) {}
+}
+setTimeout(_sgpMigrateSaved, 0);
 function _sgpStorageFull() {
     const msg = 'Couldn\u2019t save: storage is full. Remove a saved place and try again.';
-    if (typeof window.v6Toast === 'function') window.v6Toast(msg, 0, 'error'); else alert(msg);
+    if (typeof window.v6Notify === 'function') window.v6Notify('error', msg, { ms: 0 }); else alert(msg);
 }
 function _sgpSameLoc(a, b) { return a && b && Math.abs(a.lat - b.lat) < 0.1 && Math.abs(a.lon - b.lon) < 0.1; }
 function _sgpEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
@@ -7076,7 +7223,7 @@ function _sgpToggleSave() {
 function _sgpSaveResult(result) {
     const saved = _sgpReadSaved();
     const idx   = saved.findIndex(s => _sgpSameLoc(s, result));
-    const snack = (m, label, fn) => { if (typeof window.v6Snack === 'function') window.v6Snack(m, label || null, fn || null, label ? 8000 : 3000); };
+    const snack = (m, label, fn) => { if (typeof window.v6Notify === 'function') window.v6Notify('action', m, { label: label || null, fn: fn || null, ms: label ? 8000 : 3000 }); };
     if (idx !== -1) {
         const next = saved.slice(); next[idx] = result;
         if (!_sgpWriteSaved(next)) { _sgpStorageFull(); return 'error'; }
@@ -7145,10 +7292,10 @@ function _sgpReplaceSaved(removeIdx, result) {
     _sgpCloseLimit();
     if (!_sgpWriteSaved(next)) { _sgpStorageFull(); _sgpAfterSaveChange(); return; }
     _sgpAfterSaveChange();
-    if (typeof window.v6Snack === 'function') window.v6Snack(`Removed ${removed.name || 'a place'} and saved ${result.name || 'this place'}`, 'Undo', () => {
+    if (typeof window.v6Notify === 'function') window.v6Notify('undo', `Removed ${removed.name || 'a place'} and saved ${result.name || 'this place'}`, { undo: () => {
         if (!_sgpWriteSaved(before)) { _sgpStorageFull(); return; }
         _sgpAfterSaveChange();
-    }, 8000);
+    }, ms: 8000 });
 }
 
 // UX-D-21 (batch 32, 23 Dec 2026): removing a saved stargazing place can be undone.
@@ -7167,19 +7314,19 @@ function _sgpRemoveWithUndo(realIndex) {
     const wasShown = !!(curr && _sgpSameLoc(curr, removed));
     _sgpAfterSaveChange();
     const name = removed.name || 'saved place';
-    if (typeof window.v6Snack === 'function') window.v6Snack(`Removed ${name}`, 'Undo', () => {
+    if (typeof window.v6Notify === 'function') window.v6Notify('undo', `Removed ${name}`, { undo: () => {
         const now = _sgpReadSaved();
         if (now.some(s => _sgpSameLoc(s, removed))) { _sgpAfterSaveChange(); return; }   // already back (e.g. saved again)
         if (now.length >= _SGP_MAX_SAVED) {
             const msg = `Couldn’t put ${name} back: you already keep ${_SGP_MAX_SAVED} places. Remove one first.`;
-            if (typeof window.v6Toast === 'function') window.v6Toast(msg, 0, 'error'); else alert(msg);
+            if (typeof window.v6Notify === 'function') window.v6Notify('error', msg, { ms: 0 }); else alert(msg);
             return;
         }
         now.splice(Math.min(realIndex, now.length), 0, removed);   // same position, same cached forecast
         if (!_sgpWriteSaved(now)) { _sgpStorageFull(); return; }
         _sgpAfterSaveChange();
-        if (typeof window.v6Snack === 'function') window.v6Snack(`${name} is back`, null, null, 3000);
-    }, 8000);
+        if (typeof window.v6Notify === 'function') window.v6Notify('info', `${name} is back`, { ms: 3000 });
+    }, ms: 8000 });
     return wasShown;
 }
 
@@ -7206,7 +7353,7 @@ function _sgpAutoRefreshSaved(result) {
         const idx   = saved.findIndex(s => Math.abs(s.lat - result.lat) < 0.1 && Math.abs(s.lon - result.lon) < 0.1);
         if (idx !== -1) {
             saved[idx] = result;
-            localStorage.setItem(_SGP_LS_KEY, JSON.stringify(saved));
+            _sgpWriteSaved(saved);   // UX-D-32 (batch 60): slim copy (was a raw setItem of the full 16-day hourly data)
             _sgpRenderSaved();
         }
     } catch (_) {}
@@ -7586,6 +7733,7 @@ async function _resolveCityCountry(cityName) {
 let _cdPopSeq = 0;
 
 function openCurrencyDrawer() {
+    if (window.s2gMetrics) s2gMetrics.count('open_currency');   // UX-0-26 review (batch 61, 24 Dec 2026): which tools people open
     const overlay = document.getElementById('currencyDrawerOverlay');
     const sheet   = document.getElementById('currencyDrawerSheet');
     if (!overlay || !sheet) return;
@@ -7873,7 +8021,7 @@ function openConverterCurrencyPicker(side) {
     const search = document.getElementById('cdPickerSearch');
     if (!panel) return;
 
-    if (title) title.textContent = side === 'from' ? 'You pay in' : 'Convert to';   // UX-D-17: sentence case, names the job
+    if (title) title.textContent = side === 'from' ? 'Your currency' : 'Convert to';   // UX-D-17: sentence case, names the job · UX-D-15 (batch 59): was "You pay in"
 
     panel.classList.remove('hidden');
     panel.style.maxHeight  = '0px';
@@ -9181,8 +9329,10 @@ function handleAdaptiveDirectionClick(buttonElement, event) {
     const lat = targetSpot.latitude ? String(targetSpot.latitude).trim() : "";
     const lng = targetSpot.longitude ? String(targetSpot.longitude).trim() : "";
     
-    if (mapsUrl !== "" && mapsUrl !== "N/A") {
-        window.open(mapsUrl, '_blank');
+    // UX-E-28 (batch 57, 24 Dec 2026): after the redeploy every spot arrives with its Maps link (the script used to drop
+    // it). Only http(s) links are opened; anything else falls back to the coordinates, then to the "no location" bubble.
+    if (mapsUrl !== "" && mapsUrl !== "N/A" && /^https?:\/\//i.test(mapsUrl)) {
+        window.open(mapsUrl, '_blank', 'noopener');
     } else if (lat !== "" && lat !== "0" && lng !== "" && lng !== "0") {
         window.open(`https://maps.google.com/?q=${lat},${lng}`, '_blank');
     } else {
@@ -9415,7 +9565,7 @@ function renderList() {
         const latVal = spot.latitude ? String(spot.latitude).trim() : "";
         const lngVal = spot.longitude ? String(spot.longitude).trim() : "";
         const hasCoordinates = latVal !== "" && latVal !== "0" && lngVal !== "" && lngVal !== "0";
-        const hasValidMapDestination = (directMapsUrl !== "" && directMapsUrl !== "N/A") || hasCoordinates;
+        const hasValidMapDestination = (/^https?:\/\//i.test(directMapsUrl))   /* UX-E-28 (batch 57): only a real http(s) link counts */  || hasCoordinates;
 
         const uniqueCardContainerId = `list-flip-wrapper-node-${idx}`;
 
@@ -9611,8 +9761,11 @@ function rteOnInputChange() {
     const offline = navigator.onLine === false;
     let note = document.getElementById('rteNetNote');
     if (!note) {
-        note = document.createElement('p'); note.id = 'rteNetNote'; note.className = 'v6-rte-netnote hidden';
-        note.innerHTML = '<i class="fa-solid fa-cloud" aria-hidden="true"></i><span>Routes need a connection. Saved routes still show on the map.</span>';
+        // UX-0-15 (batch 59, 24 Dec 2026): the reason is the one inline banner (s2gBanner, was a .v6-rte-netnote line);
+        // still the button's aria-describedby and still shown only offline.
+        note = document.createElement('div'); note.id = 'rteNetNote'; note.className = 'v6-rte-nethost hidden';
+        if (typeof window.s2gBanner === 'function') window.s2gBanner(note, { tone: 'info', icon: 'fa-cloud', text: 'Routes need a connection. Saved routes still show on the map.' });
+        else note.textContent = 'Routes need a connection. Saved routes still show on the map.';
         showBtn.insertAdjacentElement('afterend', note);
     }
     note.classList.toggle('hidden', !offline);
@@ -9646,13 +9799,37 @@ function rteClearInputs() {
 // ── UX-B-05 (batch 15, 21 Dec 2026): "From my location" / "To a saved spot" pickers ──────────────
 // Before: a route needed a pasted Google Maps link or two typed coordinates. Now the common case
 // (here → a saved spot) is two picks. Both fill the Coordinates fields, so rteShowRoute is unchanged.
-function _rteStatus(msg, tone) {
+function _rteStatus(msg, tone, act) {
     const el = document.getElementById('rteStatus'); if (!el) return;
     const icon = tone === 'is-error' ? 'fa-triangle-exclamation' : tone === 'is-busy' ? 'fa-circle-notch fa-spin' : tone === 'is-ok' ? 'fa-check' : 'fa-circle-info';
     el.className = `v6-rte-status ${tone || ''}`;
     el.innerHTML = msg ? `<i class="fa-solid ${icon}" aria-hidden="true"></i><span></span>` : '';
     if (msg) el.querySelector('span').textContent = msg;
+    // UX-A-27 (batch 60): optional action on the feature's own line ("Location off · Turn on")
+    if (msg && act && act.label) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'v6-btn v6-btn-ghost v6-rte-status-btn'; b.textContent = act.label;
+        b.addEventListener('click', act.fn); el.appendChild(b);
+    }
     el.classList.toggle('hidden', !msg);
+}
+// UX-A-27 (batch 60, 24 Dec 2026): "From my location" says "Location off · Turn on" instead of only failing.
+// Before: blocked / off → "Location is off or not allowed. Type the start as coordinates…" with nothing to tap.
+// Now: the same coordinates hint plus a Turn on button (ask / platform steps); once a fix arrives the start is
+// filled in automatically (polls for up to 30 s while the route sheet is open).
+function _rteLocOff() {
+    const LO = window.s2gLocOff;
+    const lead = LO ? LO.label() : 'Location off';
+    const can = !LO || LO.canTurnOn();
+    _rteStatus(`${lead} · type the start as coordinates, e.g. 48.8584, 2.2945, or turn location on.`, 'is-error', can ? { label: 'Turn on', fn: () => {
+        if (LO) LO.turnOn();
+        let n = 0; clearInterval(_rteLocOff._t);
+        _rteLocOff._t = setInterval(() => {
+            n++;
+            const ok = typeof _s2gHasRealFix !== 'undefined' && _s2gHasRealFix && userLat && userLon;
+            if (ok) { clearInterval(_rteLocOff._t); _rteFillCoords('start', userLat, userLon, 'My location'); _rteStatus('Start set to your location.', 'is-ok'); }
+            else if (n > 30) clearInterval(_rteLocOff._t);
+        }, 1000);
+    } } : null);
 }
 // UX-B-29 (batch 16, 21 Dec 2026): remember what each picker filled in, so the route HUD can say
 // "My location → Louvre" (kept only while the field still holds the value the picker wrote).
@@ -9692,13 +9869,14 @@ function rteUseMyLocation() {
         return;
     }
     if (!navigator.geolocation) { _rteStatus("This phone can't share its location. Type the start as coordinates, e.g. 48.8584, 2.2945.", 'is-error'); return; }
+    if (window.s2gLocationState && window.s2gLocationState() === 'blocked') { if (_rteInputTab !== 'coords') rteSetInputTab('coords'); _rteLocOff(); return; }   // UX-A-27 (batch 60)
     _rteStatus('Finding your location…', 'is-busy');
     navigator.geolocation.getCurrentPosition(pos => {
         _rteFillCoords('start', pos.coords.latitude, pos.coords.longitude, 'My location');
         _rteStatus('Start set to your location.', 'is-ok');
     }, () => {
         if (_rteInputTab !== 'coords') rteSetInputTab('coords');
-        _rteStatus('Location is off or not allowed. Type the start as coordinates, e.g. 48.8584, 2.2945.', 'is-error');
+        _rteLocOff();   // UX-A-27 (batch 60): was "Location is off or not allowed. Type the start as coordinates…" (no action)
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
 }
 /** List saved spots that have their own coordinates, cities you're viewing first. */
@@ -10291,6 +10469,7 @@ async function executePurgeWithPassword() {
             body: JSON.stringify({
                 action: 'purge_server_history',
                 user: currentUser || 'System Admin',
+                confirm: 'PURGE',   // UX-A-13 (batch 57, 24 Dec 2026): the batch 57 script needs this as well as the password
                 password
             })
         });
@@ -10310,7 +10489,11 @@ async function executePurgeWithPassword() {
 
         if (outcome.result === 'success') {
             syncData(true);
-            openSettingsResultModal('success', 'Online history deleted', 'Server records and logs have been cleared.');
+            // UX-A-13 (batch 57): exact counts from the batch 57 script (profiles are kept); old script → old wording
+            const body = typeof outcome.history_rows_deleted === 'number'
+                ? `${outcome.history_rows_deleted} history ${outcome.history_rows_deleted === 1 ? 'row' : 'rows'} deleted. Profiles kept: ${outcome.users_kept}. Spots and trips weren\u2019t touched.`
+                : 'Server records and logs have been cleared.';
+            openSettingsResultModal('success', 'Online history deleted', body);
         } else {
             openSettingsResultModal('error', 'Couldn\u2019t delete', outcome.error || 'The server gave an unexpected answer. Nothing was confirmed as deleted.');
         }
@@ -10392,7 +10575,7 @@ function triggerClearItineraryData() {
                 renderItineraryMasterDashboardWorkspace();
             }
             // UX-A-29 (batch 39, 23 Dec 2026): reversible result → tier-3 toast (was a result modal)
-            if (typeof v6Toast === 'function') v6Toast('Trips removed from this phone. They come back next time you sync.', 5000, 'ok'); else openSettingsResultModal('success', 'Trips removed from this phone', 'They come back next time you sync.');
+            if (typeof v6Notify === 'function') v6Notify('confirm', 'Trips removed from this phone. They come back next time you sync.', { ms: 5000 }); else openSettingsResultModal('success', 'Trips removed from this phone', 'They come back next time you sync.');
         }
     });
 }
@@ -10450,10 +10633,10 @@ function _s2gSwitchProfileNow(user, restore) {
 
     const msg = restore ? `Back to ${user}`
         : `Switched to ${user}` + (waiting ? `. ${prev.user}\u2019s ${waiting === 1 ? '1 change waits' : waiting + ' changes wait'} on this phone` : '');
-    if (typeof window.v6Snack === 'function') {
+    if (typeof window.v6Notify === 'function') {
         // UX-A-23 (batch 52, 24 Dec 2026): the snackbar shows the new profile's initials (two letters when names share a first letter)
         const ava = typeof window.s2gInitials === 'function' ? window.s2gInitials(user) : '';
-        window.v6Snack(msg, restore ? null : 'Undo', restore ? null : () => _s2gSwitchProfileNow(prev.user, prev), restore ? 3000 : 8000, { ava });
+        window.v6Notify('action', msg, { label: restore ? null : 'Undo', fn: restore ? null : () => _s2gSwitchProfileNow(prev.user, prev), ms: restore ? 3000 : 8000, ...{ ava } });
     }
     if (typeof loadUserItineraries === 'function') loadUserItineraries();   // background, itineraries only
 }
@@ -10507,7 +10690,7 @@ function switchUserSessionViaSettings() {
             }
 
             toggleProfileDrawer(false);
-            (typeof v6Toast === 'function' ? v6Toast(`Switched to ${selectedUser}. Loading your trips…`, 4000, 'ok') : openSettingsResultModal('success', `Switched to ${selectedUser}`, 'Loading your trips…'))   // UX-A-29 (batch 39): reversible → toast, was a result modal;   // UX-A-14 (batch 24): was "Session Switched";
+            (typeof v6Notify === 'function' ? v6Notify('confirm', `Switched to ${selectedUser}. Loading your trips…`, { ms: 4000 }) : openSettingsResultModal('success', `Switched to ${selectedUser}`, 'Loading your trips…'))   // UX-A-29 (batch 39): reversible → toast, was a result modal;   // UX-A-14 (batch 24): was "Session Switched";
 
             // ── Background itinerary-only sync ────────────────────────────────
             // travelSpots are shared across users (no need to re-fetch them).
@@ -10594,7 +10777,7 @@ function resetProfileRenameValidationUI() {
 // only logged) and the local rename went ahead even when the request failed; trips stayed under the old name online.
 function _s2gRenameSay(msg) {
     const f = document.getElementById('settingsRenameField');
-    if (!(window.s2gInlineError && s2gInlineError(f, msg))) { if (typeof v6Toast === 'function') v6Toast(msg, 6000, 'warn'); }
+    if (!(window.s2gInlineError && s2gInlineError(f, msg))) { if (typeof v6Notify === 'function') v6Notify('warn', msg, { ms: 6000 }); }
 }
 let _s2gRenameBusy = false;
 async function commitProfileRename() {
@@ -10631,7 +10814,10 @@ function _s2gRenameConfirm(oldName, newName) {
         `<li>Your name in the profile list becomes “${esc(newName)}”.</li><li>${tripsLine}</li></ul>` +
         '<h3 class="v6-privacy-h">What stays the same</h3><ul class="v6-rn-list">' +
         '<li>Saved spots aren\u2019t tied to a profile, so they don\u2019t change.</li>' +
-        `<li>Trips already saved online under “${esc(oldName)}” stay there as a copy. Another phone signed in as “${esc(oldName)}” keeps seeing them until you pick “${esc(newName)}” there.</li></ul>` +
+        // UX-A-30 (batch 57, 24 Dec 2026): the batch 57 script moves the online trips too; say so only when it is running
+        (window.s2gServerV() >= 57
+            ? `<li>Trips saved online under “${esc(oldName)}” move to “${esc(newName)}”. Another phone signed in as “${esc(oldName)}” should switch to “${esc(newName)}” to keep seeing them.</li></ul>`
+            : `<li>Trips already saved online under “${esc(oldName)}” stay there as a copy. Another phone signed in as “${esc(oldName)}” keeps seeing them until you pick “${esc(newName)}” there.</li></ul>`) +
         `<label for="s2gRnConfirm" class="v6-row-sub">Type ${esc(newName)} to confirm</label>` +
         '<input type="text" id="s2gRnConfirm" class="v6-input" maxlength="30" autocomplete="off" aria-describedby="s2gRnStatus">' +
         '<p id="s2gRnStatus" class="v6-b38-status" role="status" aria-live="polite"></p>' +
@@ -10654,7 +10840,7 @@ async function _s2gRenameSend(oldName, newName, sh, go, st) {
     if (window.s2gBusy) s2gBusy(go, true);
     const close = sh.querySelector('.v6-sheet-close'); if (close) close.disabled = true;
     st.textContent = `Renaming to ${newName}…`;
-    let ok = false;
+    let ok = false, reply = null;
     try {
         const ctl = typeof AbortController === 'function' ? new AbortController() : null;
         const t = ctl ? setTimeout(() => ctl.abort(), 15000) : null;
@@ -10662,8 +10848,19 @@ async function _s2gRenameSend(oldName, newName, sh, go, st) {
         const r = await fetch(BACKEND_URL, { method: 'POST', mode: 'cors', body: JSON.stringify({ action: 'rename_user', old_name: oldName, new_name: newName }), signal: ctl ? ctl.signal : undefined });
         if (t) clearTimeout(t);
         let j = null; try { j = await r.json(); } catch (_) {}
+        reply = window.s2gNoteServer(j);
         ok = !!(r.ok && j && j.result === 'success');
     } catch (e) { console.warn('[rename] failed', e); ok = false; }
+    // UX-A-30 (batch 57, 24 Dec 2026): the batch 57 script refuses a taken name and an unknown old name (code)
+    if (!ok && reply && (reply.code === 'name_taken' || reply.code === 'not_found')) {
+        _s2gRenameBusy = false;
+        if (window.s2gBusy) s2gBusy(go, false);
+        if (close) close.disabled = false;
+        st.textContent = reply.code === 'name_taken'
+            ? `“${newName}” is already a profile. Nothing changed; your name is still ${oldName}. Cancel and pick another name.`
+            : `The Sheet has no profile called “${oldName}”, so nothing changed. Check Settings › Sync, then try again.`;
+        return;
+    }
     _s2gRenameBusy = false;
     if (window.s2gBusy) s2gBusy(go, false);
     if (close) close.disabled = false;
@@ -10710,9 +10907,139 @@ async function _s2gRenameSend(oldName, newName, sh, go, st) {
     if (typeof window.v6RefreshAvatar === 'function') { try { window.v6RefreshAvatar(); } catch (_) {} }
     if (typeof window.v6FlushItinSync === 'function') { try { await window.v6FlushItinSync(); } catch (_) {} }
     const n = tripIds.length;
-    const msg = `Renamed to ${newName}.` + (n ? ` ${n === 1 ? '1 trip' : n + ' trips'} saved online under the new name.` : '');
-    if (typeof window.v6Notify === 'function') v6Notify('confirm', msg); else if (typeof v6Toast === 'function') v6Toast(msg, 5000, 'ok');
+    // UX-A-30 (batch 57): "Renamed · N trips moved" when the script reports how many online trips it moved
+    const moved = reply && typeof reply.trips_moved === 'number' ? reply.trips_moved : null;
+    const msg = moved !== null ? `Renamed to ${newName} · ${moved === 1 ? '1 trip' : moved + ' trips'} moved`
+        : `Renamed to ${newName}.` + (n ? ` ${n === 1 ? '1 trip' : n + ' trips'} saved online under the new name.` : '');
+    if (typeof window.v6Notify === 'function') v6Notify('confirm', msg);
 }
+
+// ── UX-0-22 (batch 58, 24 Dec 2026): Delete my profile (Settings › Privacy and data) ─────────────────────────────
+// Before: a profile could only be removed from this phone ("Remove data from this phone"); its trips and its name
+// stayed in the Sheet for good. Now: explain what is deleted (this profile's trips online and on this phone, the
+// profile name) and what stays (shared spots) → offer Export my data first → type the profile name → one readable
+// cors request (delete_my_profile, batch 57 script) → only on { result: "success" } this phone's data for THIS profile
+// is cleared and the landing opens. Failure keeps everything (Try again is safe: a repeat deletes nothing more);
+// offline says it needs a connection; the old script ("Invalid Action Key", no api) → "Not available yet — the
+// Sheet needs an update" and nothing changes. Other profiles on this phone and shared spot queues are not touched.
+let _s2gDelBusy = false;
+const _s2gDelEsc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+function s2gOpenDeleteProfile() {
+    const name = String(currentUser || '').trim();
+    if (!name) { if (typeof v6Notify === 'function') v6Notify('info', 'Pick a profile first. There is no profile signed in on this phone.'); return; }
+    if (typeof window.s2gSheet !== 'function') return;
+    const e = _s2gDelEsc;
+    let trips = 0; try { trips = (savedItineraries || []).length; } catch (_) {}
+    s2gSheet('s2gDelProfile', 'Delete my profile',
+        `<p class="v6-b38-lead">Delete the profile “${e(name)}” for good?</p>` +
+        '<h3 class="v6-privacy-h">What is deleted</h3><ul class="v6-rn-list">' +
+        `<li>${trips ? `This profile’s ${trips === 1 ? 'trip' : trips + ' trips'}` : 'This profile’s trips'}, online and on this phone (Recently deleted too).</li>` +
+        `<li>The profile name “${e(name)}”. Anyone can pick that name afterwards.</li>` +
+        '<li>This profile’s filters, saved searches, trip drafts, trip choices and usage counts on this phone.</li></ul>' +
+        '<h3 class="v6-privacy-h">What stays</h3><ul class="v6-rn-list">' +
+        '<li>Saved spots, including the ones you added. They are shared with everyone who uses this Sheet.</li>' +
+        '<li>Other profiles on this phone.</li></ul>' +
+        '<p class="v6-b38-note">This can’t be undone. Export your data first if you might want these trips later.</p>' +
+        '<div class="v6-b38-actions"><button type="button" class="v6-btn v6-btn-ghost" data-dp="export"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Export my data</button>' +
+        '<button type="button" class="v6-btn v6-btn-primary" data-dp="next">Continue</button></div>',
+        sh => {
+            sh.querySelector('[data-dp="export"]').onclick = () => { if (typeof window.s2gOpenExport === 'function') window.s2gOpenExport(); };
+            sh.querySelector('[data-dp="next"]').onclick = () => _s2gDelStep2(name, sh);
+        });
+}
+window.s2gOpenDeleteProfile = s2gOpenDeleteProfile;
+function _s2gDelStep2(name, sh) {
+    const e = _s2gDelEsc, body = sh.querySelector('.v6-b38-body'); if (!body) return;
+    body.innerHTML =
+        `<p class="v6-b38-lead">Type ${e(name)} to delete this profile, its trips online and everything it keeps on this phone.</p>` +
+        `<label for="s2gDpConfirm" class="v6-row-sub">Profile name</label>` +
+        '<input type="text" id="s2gDpConfirm" class="v6-input" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="s2gDpStatus">' +
+        '<p id="s2gDpStatus" class="v6-b38-status" role="status" aria-live="polite"></p>' +
+        '<div class="v6-btn-row"><button type="button" class="v6-btn v6-btn-ghost" data-dp="cancel">Cancel</button>' +
+        '<button type="button" class="v6-btn v6-btn-primary v6-danger-fill" data-dp="go" disabled>Delete profile</button></div>';
+    const inp = body.querySelector('#s2gDpConfirm'), go = body.querySelector('[data-dp="go"]'), st = body.querySelector('#s2gDpStatus');
+    const norm = t => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const ok = () => norm(inp.value) === norm(name);
+    inp.addEventListener('input', () => { go.disabled = !ok(); });
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ok()) { ev.preventDefault(); go.click(); } });
+    body.querySelector('[data-dp="cancel"]').onclick = () => s2gCloseSheet('s2gDelProfile');
+    go.onclick = () => _s2gDelSend(name, inp.value.trim(), sh, go, st);
+    setTimeout(() => { try { inp.focus(); } catch (_) {} }, 80);
+}
+async function _s2gDelSend(name, typed, sh, go, st) {
+    if (_s2gDelBusy) return;
+    if (navigator.onLine === false) { st.textContent = 'Needs a connection. Nothing was deleted. Connect, then try again.'; return; }
+    _s2gDelBusy = true;
+    if (window.s2gBusy) s2gBusy(go, true);
+    const close = sh.querySelector('.v6-sheet-close'); if (close) close.disabled = true;
+    st.textContent = `Deleting ${name}…`;
+    let j = null, netFail = false;
+    try {
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        const t = ctl ? setTimeout(() => ctl.abort(), 20000) : null;
+        // text/plain body (no custom header) keeps this a simple CORS request so the reply can be read (like rename)
+        const r = await fetch(BACKEND_URL, { method: 'POST', mode: 'cors', body: JSON.stringify({ action: 'delete_my_profile', user: name, confirm_name: typed }), signal: ctl ? ctl.signal : undefined });
+        if (t) clearTimeout(t);
+        try { j = await r.json(); } catch (_) { j = null; }
+        window.s2gNoteServer(j);
+    } catch (err) { console.warn('[delete profile] failed', err); netFail = true; }
+    _s2gDelBusy = false;
+    if (window.s2gBusy) s2gBusy(go, false);
+    if (close) close.disabled = false;
+    const ok = !!(j && j.result === 'success' && typeof j.trips_deleted === 'number');
+    const oldScript = !ok && j && typeof j === 'object' && (Array.isArray(j) || (j.result === 'error' && !j.code && !('api' in j)));
+    if (oldScript) {
+        if (window.s2gMetrics) s2gMetrics.count('profile_delete_old_script');
+        st.textContent = 'Not available yet — the Sheet needs an update. Nothing was deleted.';
+        go.disabled = true;
+        return;
+    }
+    if (!ok) {
+        if (window.s2gMetrics) s2gMetrics.count('profile_delete_fail');
+        st.textContent = j && j.code === 'confirm_mismatch' ? 'The name you typed doesn’t match. Nothing was deleted.'
+            : (navigator.onLine === false || netFail) ? 'Couldn’t reach the Sheet. Nothing on this phone was deleted. Check your connection and try again.'
+            : 'The Sheet couldn’t delete your profile. Nothing on this phone was deleted. Try again.';
+        go.textContent = 'Try again';
+        return;
+    }
+    if (window.s2gMetrics) s2gMetrics.count('profile_delete_ok');
+    const n = j.trips_deleted;
+    s2gClearProfileLocal(name);
+    s2gCloseSheet('s2gDelProfile');
+    try { sessionStorage.setItem('s2g_profile_deleted_msg', `Deleted ${name} · ${n === 1 ? '1 trip' : n + ' trips'} removed online. Saved spots stay.`); } catch (_) {}
+    (window.__s2gReload || (() => window.location.reload()))();   // back to the landing (no profile signed in)
+}
+/** Clears everything this phone keeps for ONE profile (other profiles and shared spot data stay). Returns removed keys. */
+function s2gClearProfileLocal(name) {
+    const low = s => String(s || '').trim().toLowerCase();
+    const slug = s => low(s).replace(/\s+/g, '_');
+    const sl = slug(name), removed = [];
+    const rm = k => { try { if (localStorage.getItem(k) != null) { localStorage.removeItem(k); removed.push(k); } } catch (_) {} };
+    const edit = (k, fn) => { try { const raw = localStorage.getItem(k); if (raw == null) return; const v = fn(JSON.parse(raw)); const empty = v == null || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length)); if (empty) { localStorage.removeItem(k); removed.push(k); } else { localStorage.setItem(k, JSON.stringify(v)); removed.push(k + ' (entries)'); } } catch (_) {} };
+    window.__s2gWiping = true;   // UX-F-29 (batch 59): the trip form must not re-save its draft on pagehide (it would land under _guest)
+    try { currentUser = null; } catch (_) {}   // nothing saves this profile's state again before the reload
+    try { savedItineraries = []; } catch (_) {}
+    // per-profile keys (…_<slug>): trips, queue, sync state, filters, saved searches, drafts, trip choices, metrics
+    ['compass_itins_', 'v6_itin_pending_', 'compass_itin_sync_', 's2g_filters_', 'compass_custom_filters_', 'compass_active_custom_filter_',
+     'compass_search_cache_v2_', 'compass_search_dropped_', 's2g_trip_draft_', 's2g_trip_prefs_', 's2g_metrics_'].forEach(p => rm(p + sl));
+    // shared keys with entries for this profile
+    edit('s2g_trip_trash_v1', a => Array.isArray(a) ? a.filter(e => low(e && e.user) !== low(name)) : a);
+    ['s2g_trip_backups_v1', 's2g_trip_remote_note_v1', 's2g_trip_tomb_conflict_v1'].forEach(k => edit(k, o => { Object.keys(o || {}).forEach(x => { if (x.indexOf(sl + '|') === 0) delete o[x]; }); return o; }));
+    edit('s2g_firstrun_v1', o => { Object.keys(o || {}).forEach(x => { if (low(x) === low(name)) delete o[x]; }); return o; });
+    edit('s2g_resume_v1', o => (o && low(o.user) === low(name)) ? null : o);
+    edit('s2g_pending_profile', o => (o && low(o.name) === low(name)) ? null : o);
+    edit(S2G_DEVICE_PROFILES_KEY, a => Array.isArray(a) ? a.filter(e => e && low(e.name) !== low(name)) : a);
+    edit('compass_registered_users', a => Array.isArray(a) ? a.filter(x => low(x) !== low(name)) : a);
+    try { registeredUsersList = (registeredUsersList || []).filter(x => low(x) !== low(name)); } catch (_) {}
+    if (low(localStorage.getItem('compass_user')) === low(name)) { rm('compass_user'); rm('compass_itinerary_filter'); }
+    return removed;
+}
+window.s2gClearProfileLocal = s2gClearProfileLocal;
+// After the reload the landing says what happened (once)
+setTimeout(() => {
+    let m = null; try { m = sessionStorage.getItem('s2g_profile_deleted_msg'); sessionStorage.removeItem('s2g_profile_deleted_msg'); } catch (_) {}
+    if (m && typeof v6Notify === 'function') v6Notify('confirm', m, { ms: 6000 });
+}, 1500);
 
 // UX-A-13 (batch 24, 23 Dec 2026): the admin purge is not in the consumer Settings any more.
 // It shows (Settings › "Admin" group) only after a deliberate 1.5 s press on the About row, or when the
@@ -10722,7 +11049,7 @@ function s2gRevealAdmin() {
     const box = document.getElementById('v6SetAdmin');
     if (!box || !box.hidden) return;
     box.hidden = false;
-    if (typeof v6Toast === 'function') v6Toast('Admin options shown', 2500);
+    if (typeof v6Notify === 'function') v6Notify('info', 'Admin options shown', { ms: 2500 });
 }
 function s2gInitAdminReveal() {
     try { if (/(?:^|[?&])admin=1(?:&|$)/.test(location.search.slice(1))) s2gRevealAdmin(); } catch (_) {}
@@ -10791,6 +11118,12 @@ function _s2gLogoutNow() {
     // without waiting for a fresh server fetch. The list is not
     // sensitive — it contains only display names.
     const preservedUsersCache = localStorage.getItem('compass_registered_users');
+    // UX-F-29 (batch 59, 24 Dec 2026): "Remove data from this phone" also drops every unfinished trip draft
+    // (s2g_trip_draft_<user>). Before: clear() removed it, but an open/closed New trip form re-saved it on pagehide
+    // during the reload. Now: the wipe flag stops that save, and the draft keys are removed explicitly. Plain Log out
+    // (_s2gLogoutProfileOnly) still keeps the draft (per-profile key).
+    window.__s2gWiping = true;
+    try { Object.keys(localStorage).filter(k => k.indexOf('s2g_trip_draft_') === 0).forEach(k => localStorage.removeItem(k)); } catch (_) {}
     localStorage.clear();
     if (preservedUsersCache) {
         localStorage.setItem('compass_registered_users', preservedUsersCache);
@@ -11513,6 +11846,7 @@ async function _todayHolidayInfo(cityName) {
  * auto-dismisses after 2.6 s (same as other bubbles) or on any tap.
  */
 function handleHolidayNotifierTap(event) {
+    if (window.s2gMetrics) s2gMetrics.count('open_holiday');   // UX-0-26 review (batch 61, 24 Dec 2026): which tools people open
     if (event) event.stopPropagation();
 
     const hud       = document.getElementById('globalToastSpeechBubbleHUD');
@@ -12061,8 +12395,8 @@ function tasksToggleDone(taskKey, _noUndo) {
     if (was) done.delete(taskKey); else done.add(taskKey);
     _tasksSaveDone(done);
     _renderTasksList();
-    if (!_noUndo && typeof window.v6Snack === 'function')
-        window.v6Snack(was ? 'Marked not booked' : 'Marked booked', 'Undo', () => tasksToggleDone(taskKey, true), 8000);
+    if (!_noUndo && typeof window.v6Notify === 'function')
+        window.v6Notify('undo', was ? 'Marked not booked' : 'Marked booked', { undo: () => tasksToggleDone(taskKey, true), ms: 8000 });
 }
 
 function tasksToggleMute(taskKey, _noUndo) {
@@ -12071,8 +12405,8 @@ function tasksToggleMute(taskKey, _noUndo) {
     if (was) muted.delete(taskKey); else muted.add(taskKey);
     _tasksSaveMuted(muted);
     _renderTasksList();
-    if (!_noUndo && typeof window.v6Snack === 'function')
-        window.v6Snack(was ? 'Marked needed again' : 'Marked not needed', 'Undo', () => tasksToggleMute(taskKey, true), 8000);
+    if (!_noUndo && typeof window.v6Notify === 'function')
+        window.v6Notify('undo', was ? 'Marked needed again' : 'Marked not needed', { undo: () => tasksToggleMute(taskKey, true), ms: 8000 });
 }
 
 // ── Tasks spot panel state ────────────────────────────────────────────────
@@ -12418,7 +12752,7 @@ function tasksSpotPanelViewOnMap() {
             if (t) { t.setAttribute('tabindex', '-1'); try { t.focus({ preventScroll: true }); } catch (_) {} }
         }
         // UX-B-26: a way back. Before: no route back to the Tasks list after the jump.
-        if (typeof window.v6Snack === 'function') window.v6Snack('Showing on map', 'Back to tasks', () => tasksReturnFromMap(back), 8000, { top: true });
+        if (typeof window.v6Notify === 'function') window.v6Notify('action', 'Showing on map', { label: 'Back to tasks', fn: () => tasksReturnFromMap(back), ms: 8000, ...{ top: true } });
     }, 300);
 }
 /** UX-B-26 (batch 15): reopen the Tasks list on the tab and row the user left from. */
@@ -12445,6 +12779,7 @@ function _tasksReopenAt(back) {
 let _sgHeatmapOn = false;
 
 function sgToggleHeatmap() {
+    if (window.s2gMetrics) s2gMetrics.count('toggle_sky_overlay');   // UX-0-26 review (batch 61, 24 Dec 2026): which tools people open
     _sgHeatmapOn = !_sgHeatmapOn;
 
     const btn    = document.getElementById('sgHeatmapToggle');
@@ -12588,9 +12923,9 @@ function sgPaintOverlayStatus(g) {
     // Tier 1 also gets one snackbar per failure, but only when the sky bar (which already has the alert + Retry) is
     // not on screen; on the map the snackbar sat on top of the bar's own Retry.
     const barShown = bar && bar.offsetParent !== null;
-    if (g.phase === 'failed' && !barShown && Date.now() - _sgLastFailSnack > 20000 && typeof window.v6Snack === 'function') {
+    if (g.phase === 'failed' && !barShown && Date.now() - _sgLastFailSnack > 20000 && typeof window.v6Notify === 'function') {
         _sgLastFailSnack = Date.now();
-        window.v6Snack("Couldn't load sky data", 'Retry', () => { if (typeof sgRetryMissingSky === 'function') sgRetryMissingSky(); }, 8000);
+        window.v6Notify('action', "Couldn't load sky data", { label: 'Retry', fn: () => { if (typeof sgRetryMissingSky === 'function') sgRetryMissingSky(); }, ms: 8000 });
     }
 }
 

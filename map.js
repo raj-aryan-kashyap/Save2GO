@@ -775,8 +775,7 @@ function _gpsSoftFail(errorType) {
     if (!handled && (userTapped || !_gpsSoftNoticeShown)) {
         _gpsSoftNoticeShown = true;
         const retry = () => { _gpsQuietRetries = 0; _gpsUserInitiated = true; startLiveHardwareGPSTracking(); };
-        if (typeof window.v6Snack === 'function') window.v6Snack(msg, 'Try again', retry, 7000);
-        else if (typeof window.v6Toast === 'function') window.v6Toast(msg, 5000, 'warn');
+        if (typeof window.v6Notify === 'function') window.v6Notify('action', msg, { label: 'Try again', fn: retry, ms: 7000 });   // UX-0-15 (batch 59): via v6Notify
     }
     if (_gpsQuietRetries < _GPS_QUIET_RETRY_MAX) {
         _gpsQuietRetries++;
@@ -923,6 +922,23 @@ window.s2gLocationState = function () {
     if (_gpsLastErr === 2) return 'unavailable';
     if (_gpsLastErr === 3) return 'nosignal';
     return 'off';
+};
+// UX-A-27 (batch 60, 24 Dec 2026): one "Location off · Turn on" line for features that need your position
+// (Near you sort / distances in Saved spots, "From my location" in Routes, recenter). Before: each feature failed in
+// its own words ("Location is off or not allowed…", "Turn on location to sort…") and two had nothing to tap.
+// Now: the same short label by state, and "Turn on" goes through the hub's location action: never asked → the
+// batch 38 "Show my location?" ask; blocked → the batch 14 platform steps; off / no signal → a new request.
+window.s2gLocOff = {
+    is() { const s = window.s2gLocationState(); return s !== 'on' && s !== 'searching'; },
+    label() {
+        const s = window.s2gLocationState();
+        return s === 'nosignal' ? 'No GPS signal' : s === 'unavailable' ? 'Can\u2019t get a position' : s === 'unsupported' ? 'Location not available in this browser' : 'Location off';
+    },
+    canTurnOn() { return window.s2gLocationState() !== 'unsupported'; },
+    turnOn() {
+        if (typeof window.v6LocationAction === 'function') return window.v6LocationAction('feature');
+        if (typeof handleGpsBadgeClickAction === 'function') handleGpsBadgeClickAction();
+    }
 };
 function monitorNativeGpsPermissions() {
     if (navigator.permissions && navigator.permissions.query) {
@@ -1128,7 +1144,7 @@ function startLiveHardwareGPSTracking() {
                         _compassAwaitingFix = false; _compassAnnounce(_s2gCenteredMsg());   // UX-B-09 (+ batch 53 approximate)
                         s2gHaptic('light');                                                 // UX-B-23 (batch 27)
                         _cmpClearFallbackTimer();                                           // UX-B-38 (batch 16)
-                        if (typeof window.v6Snack === 'function') window.v6Snack(_s2gCenteredMsg(), null, null, 2500);
+                        if (typeof window.v6Notify === 'function') window.v6Notify('info', _s2gCenteredMsg(), { ms: 2500 });
                     }
                 }
             }
@@ -1393,9 +1409,9 @@ function _s2gShowFallback(lead, opts) {
     syncCameraLockVisualUIState();
     const msg = `${lead} Showing ${fb.label}.`;
     _compassAnnounce(msg);
-    if (typeof window.v6Snack !== 'function') return;
-    if (opts && opts.action === 'how') window.v6Snack(msg, 'How to turn it on', () => _showGpsErrorModal('permission_denied'), 8000);
-    else window.v6Snack(msg, 'Try again', () => { _gpsQuietRetries = 0; _gpsUserInitiated = true; triggerRecenterToGpsHardwareAction(); }, 8000);
+    if (typeof window.v6Notify !== 'function') return;
+    if (opts && opts.action === 'how') window.v6Notify('action', msg, { label: 'Turn on', fn: () => _showGpsErrorModal('permission_denied'), ms: 8000 });   // UX-A-27 (batch 60): was "How to turn it on"
+    else window.v6Notify('action', msg, { label: 'Try again', fn: () => { _gpsQuietRetries = 0; _gpsUserInitiated = true; triggerRecenterToGpsHardwareAction(); }, ms: 8000 });
 }
 function _cmpClearFallbackTimer() { if (_cmpFallbackTimer) { clearTimeout(_cmpFallbackTimer); _cmpFallbackTimer = null; } }
 
@@ -1428,7 +1444,7 @@ function triggerRecenterToGpsHardwareAction(event) {
     // and a snackbar offers "How to turn it on" (re-opens the steps). Before: the same dialog on every press.
     if (!navigator.geolocation || gpsLastKnownDenied) {
         updateGpsHudStatus('off', 'GPS Off');
-        if (_gpsBlockedModalShown) { _s2gShowFallback('Location is off.', { action: 'how' }); return; }
+        if (_gpsBlockedModalShown) { _s2gShowFallback('Location off ·', { action: 'how' }); return; }   // UX-A-27 (batch 60): was "Location is off."
         _showGpsErrorModal('permission_denied');
         syncCameraLockVisualUIState();
         _compassAnnounce('Location is off. Allow it in your browser settings.');   // UX-B-09
@@ -1467,7 +1483,7 @@ function triggerRecenterToGpsHardwareAction(event) {
     if (!alreadyHere && cachedUserCoords && leafletMapInstance) {
         _compassAnnounce(_s2gCenteredMsg());
         // UX-B-09 (batch 53): a rough fix says so on screen, not only to VoiceOver
-        if (_s2gIsApprox() && typeof window.v6Snack === 'function') window.v6Snack(_s2gCenteredMsg(), null, null, 3500);
+        if (_s2gIsApprox() && typeof window.v6Notify === 'function') window.v6Notify('info', _s2gCenteredMsg(), { ms: 3500 });
         s2gHaptic('light');   // UX-B-23 (batch 27): light tick on recenter (extra to the live text + camera move)
     } else if (!cachedUserCoords) {
         // No fix yet: lock the camera so the first fix centres the map, and say we are looking.
@@ -1476,7 +1492,7 @@ function triggerRecenterToGpsHardwareAction(event) {
         _compassAnnounce('Finding your location…');
         // UX-B-38 (batch 16, 21 Dec 2026): say it on screen too (was screen-reader only), and if no fix arrives in
         // 15 s show the trip city instead of leaving the map where it was ("Try again" asks once more).
-        if (typeof window.v6Snack === 'function') window.v6Snack('Finding your location…', null, null, 15000);
+        if (typeof window.v6Notify === 'function') window.v6Notify('info', 'Finding your location…', { ms: 15000 });
         _cmpClearFallbackTimer();
         _cmpFallbackTimer = setTimeout(() => {
             _cmpFallbackTimer = null;
@@ -2402,7 +2418,7 @@ function revealMapItemDetailTrayHUD(spotObj, isStarredBool) {
     const directMapsUrl = spotObj.maps_url ? String(spotObj.maps_url).trim() : "";
     const rawLat = spotObj.latitude ? String(spotObj.latitude).trim() : "";
     const rawLng = spotObj.longitude ? String(spotObj.longitude).trim() : "";
-    const hasValidMapDestination = (directMapsUrl !== "" && directMapsUrl !== "N/A") || (rawLat !== "" && rawLat !== "0" && rawLng !== "" && rawLng !== "0");
+    const hasValidMapDestination = (/^https?:\/\//i.test(directMapsUrl))   /* UX-E-28 (batch 57): only a real http(s) link counts */  || (rawLat !== "" && rawLat !== "0" && rawLng !== "" && rawLng !== "0");
 
     if (!hasValidMapDestination) {
         // UX-B-05 (batch 15, 21 Dec 2026): the disabled state says why. Before: "No location". Now: "No map location saved".
@@ -4794,12 +4810,12 @@ function sgClearRouteFromHud(fromChip) {
     let saved = null;
     try { saved = localStorage.getItem('save2go_rte_v1'); } catch (_) {}
     sgClearRoute();
-    if (!saved || typeof window.v6Snack !== 'function') return;
+    if (!saved || typeof window.v6Notify !== 'function') return;
     // UX-B-29 (batch 16, 21 Dec 2026): Undo window 6 s → 8 s, and Undo always redraws (even a route older than 24 h).
-    window.v6Snack('Route cleared', 'Undo', () => {
+    window.v6Notify('undo', 'Route cleared', { undo: () => {
         try { localStorage.setItem('save2go_rte_v1', saved); } catch (_) { return; }
         _rteRestoreFromStorage({ force: fromChip !== true });   // from the saved-route chip, Undo brings the chip back
-    }, 8000);
+    }, ms: 8000 });
 }
 
 // ── Route persistence ─────────────────────────────────────────────────────

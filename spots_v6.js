@@ -366,8 +366,11 @@
                 // just-in-time ask (or the blocked-location help) via the GPS badge handler; the list re-sorts on the first fix.
                 // Before: "Turn on location…" with nothing to tap.
                 const ls = typeof window.s2gLocationState === 'function' ? window.s2gLocationState() : 'off';
-                const locBtn = ls === 'unsupported' ? '' : `<button type="button" class="v6-btn v6-btn-ghost v6-fmsg-btn" data-act="locon">${ls === 'searching' ? 'Finding you…' : 'Turn on location'}</button>`;
-                html += `<div class="v6-fmsg is-info v6-fmsg-act"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i><span class="v6-fmsg-txt">${ls === 'unsupported' ? 'This browser can’t share location. Showing by area.' : 'Turn on location to sort by distance. Showing by area for now.'}</span>${locBtn}</div>`;
+                // UX-A-27 (batch 60, 24 Dec 2026): same "Location off · Turn on" words as every other position feature
+                // (map.js s2gLocOff). Before: "Turn on location to sort by distance…" + "Turn on location".
+                const LO = window.s2gLocOff, lbl = ls === 'searching' ? 'Finding your location' : (LO ? LO.label() : 'Location off');
+                const locBtn = ls === 'unsupported' ? '' : `<button type="button" class="v6-btn v6-btn-ghost v6-fmsg-btn" data-act="locon"${ls === 'searching' ? ' disabled' : ''}>${ls === 'searching' ? 'Finding you…' : 'Turn on'}</button>`;
+                html += `<div class="v6-fmsg is-info v6-fmsg-act v6-locoff"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i><span class="v6-fmsg-txt"><b>${esc(lbl)}</b> · ${ls === 'unsupported' ? 'showing by area.' : 'no distances. Showing by area for now.'}</span>${locBtn}</div>`;
                 gs = grouped(shown, 'area', near);
             }
             gs.forEach(g => {
@@ -393,6 +396,7 @@
     // action affects only the row it sits on. Saves are numbered by the order they were added (stable even when
     // the starred one becomes the top row). Expanded groups stay open across re-renders in this session.
     const twinsOpen = new Set();
+    const twinGroups = new Map();   // UX-E-16 (batch 58): key → every save in an open group (for Merge into one)
     const foldKey = s => norm(s.spot_name) + '|' + (s.city || '');
     const linkShort = u => { try { const x = new URL(String(u)); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '')).slice(0, 40); } catch (_) { return String(u || '').slice(0, 40); } };
     const TWIN_F = [['city', 'City', s => s.city || ''], ['category', 'Category', s => s.category || ''], ['link', 'Link', s => s.instagram_url ? linkShort(s.instagram_url) : ''],
@@ -407,6 +411,51 @@
         };
         return { diff: diff.map(d => d[1].toLowerCase()), line };
     }
+    // ── UX-E-16 (batch 58, 24 Dec 2026): "Merge into one" ──────────────────────────────────────────────────
+    // Before: duplicates could only be shown side by side (batch 40); removing the extra copy meant opening each card.
+    // Now: the open group has "Merge into one": pick the save to keep (default: the starred / visited / most detailed
+    // one), the others go through the batch 56/57 remove path (soft: the Sheet row is marked, never deleted; Recently
+    // removed for 7 days) and one Undo (s2gUndo) brings them all back. Nothing is copied between saves.
+    function openMerge(key) {
+        const all = (twinGroups.get(key) || []).filter(x => spotsAll().some(y => String(y.rowid) === String(x.rowid)));
+        if (all.length < 2 || !has('s2gSheet') || !has('s2gRemoveSpot')) return;
+        if (all.some(x => x._pending || x._queued)) { if (has('v6Notify')) v6Notify('info', 'One of these saves is still syncing. Try again in a moment.', { ms: 3500 }); return; }
+        const order = all.slice().sort((a, b) => idNum(a) - idNum(b));
+        const ti = twinInfo(all);
+        const score = x => (isStar(x) ? 4 : 0) + (isDone(x) ? 2 : 0) + TWIN_F.filter(([, , g]) => g(x)).length * 0.1;
+        const best = all.slice().sort((a, b) => score(b) - score(a) || idNum(a) - idNum(b))[0];
+        const nm = esc(all[0].spot_name || 'this spot');
+        const opt = x => {
+            const st = [isStar(x) ? 'starred' : '', isDone(x) ? 'visited' : ''].filter(Boolean).join(', ');
+            return `<label class="v6-merge-opt"><input type="radio" name="v6MergeKeep" value="${esc(x.rowid)}"${x === best ? ' checked' : ''}>` +
+                `<span><b>Save ${order.indexOf(x) + 1} of ${all.length}${st ? ' · ' + st : ''}</b>${ti.line(x).replace(/^<span class="v6-sl-diff">Save \d+ of \d+ · ?/, '<span>')}</span></label>`;
+        };
+        s2gSheet('v6MergeSheet', 'Merge into one',
+            `<p class="v6-b38-lead">Keep one save of ${nm}. ${all.length === 2 ? 'The other one goes' : 'The others go'} to Recently removed for 7 days, so you can bring ${all.length === 2 ? 'it' : 'them'} back.</p>` +
+            `<fieldset style="border:0;padding:0;margin:0"><legend class="v6-row-sub">Which save do you want to keep?</legend>${order.map(opt).join('')}</fieldset>` +
+            '<p class="v6-b38-note">Star, visited and notes are not copied between saves. Pick the one that has what you want.</p>' +
+            '<div class="v6-btn-row"><button type="button" class="v6-btn v6-btn-ghost" data-mg="cancel">Cancel</button><button type="button" class="v6-btn v6-btn-primary" data-mg="go">Keep this one</button></div>',
+            sh => {
+                sh.querySelector('[data-mg="cancel"]').onclick = () => s2gCloseSheet('v6MergeSheet');
+                sh.querySelector('[data-mg="go"]').onclick = () => {
+                    const keep = (sh.querySelector('input[name="v6MergeKeep"]:checked') || {}).value;
+                    if (keep == null) return;
+                    s2gCloseSheet('v6MergeSheet');
+                    mergeKeep(keep, all.map(x => String(x.rowid)).filter(id => id !== String(keep)), all[0].spot_name, key);
+                };
+            });
+    }
+    function mergeKeep(keepId, others, name, key) {
+        const done = others.filter(id => s2gRemoveSpot(id, { silent: true }));
+        if (key) twinsOpen.delete(key);
+        render();
+        if (!done.length) return;
+        const label = `Merged ${name || 'spot'} into one · ${done.length === 1 ? '1 copy' : done.length + ' copies'} removed`;
+        const undo = () => done.forEach(id => { if (has('s2gRestoreSpot')) s2gRestoreSpot(id, true); });
+        if (window.s2gUndo) window.s2gUndo.push({ label, undo, ttl: 10000 });
+        else if (has('v6Notify')) v6Notify('undo', label, { undo: undo, ms: 10000 });
+    }
+    window.v6MergeTwins = (keepId, others, name) => mergeKeep(String(keepId), others.map(String), name);   // QA hook
     function rowGroup(o, near, showDist) {
         if (!o.twins.length) return row(o, near, '', 0, showDist);
         const key = foldKey(o.s), open = twinsOpen.has(key), all = [o.s].concat(o.twins);
@@ -417,7 +466,10 @@
         if (open) {
             h += `<div class="v6-sl-twins" id="${gid}" role="group" aria-label="Other saves of ${esc(o.s.spot_name)}">` +
                  `<p class="v6-sl-twinhead">Same name, under 400 m apart, so they are shown as one row. Each save keeps its own star, visited and notes${ti.diff.length ? `. Different: ${ti.diff.join(', ')}` : ''}.</p>` +
-                 o.twins.slice().sort((a, b) => idNum(a) - idNum(b)).map(t => row({ s: t, twins: [], st: status(t, near, null) }, near, '', 0, showDist, { line: ti.line(t), cls: ' v6-sl-twinrow' })).join('') + '</div>';
+                 o.twins.slice().sort((a, b) => idNum(a) - idNum(b)).map(t => row({ s: t, twins: [], st: status(t, near, null) }, near, '', 0, showDist, { line: ti.line(t), cls: ' v6-sl-twinrow' })).join('') +
+                 // UX-E-16 (batch 58, 24 Dec 2026): fix the cause — keep one save, soft-remove the others (restorable, Undo)
+                 `<div class="v6-sl-merge"><button type="button" class="v6-btn v6-btn-ghost" data-act="merge" data-key="${esc(key)}"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> Merge into one</button></div></div>`;
+            twinGroups.set(key, all);
         }
         return h;
     }
@@ -574,13 +626,13 @@
             if (a === 'clearchips') { chipsOn.clear(); return render(); }
             if (a === 'showdone') {   // UX-C-28 (batch 9); UX-E-38 (batch 43): with Undo
                 if (has('v6ShowDoneSpots')) v6ShowDoneSpots(); render();
-                if (has('v6Snack') && has('v6HideDoneSpots')) v6Snack('Showing visited spots', 'Undo', () => { v6HideDoneSpots(); render(); }, 8000);
+                if (has('v6Notify') && has('v6HideDoneSpots')) v6Notify('undo', 'Showing visited spots', { undo: () => { v6HideDoneSpots(); render(); }, ms: 8000 });
                 return;
             }
             if (a === 'openfilters') { if (has('openUnifiedFilterSheet')) openUnifiedFilterSheet(); return; }   // UX-E-38 (batch 43)
             if (a === 'allstars') { if (has('setPriorityFilterState')) setPriorityFilterState(false); else { try { showStarredOnly = false; } catch (_) {} } return render(); }
             if (a === 'locon') {   // UX-E-27 (batch 41)
-                if (typeof handleGpsBadgeClickAction === 'function') handleGpsBadgeClickAction();
+                if (window.s2gLocOff) window.s2gLocOff.turnOn(); else if (typeof handleGpsBadgeClickAction === 'function') handleGpsBadgeClickAction();   // UX-A-27 (batch 60): blocked → steps
                 let n = 0; const t = setInterval(() => { n++; if (gps()) { clearInterval(t); render(); } else if (n > 30) clearInterval(t); }, 1000);
                 return;
             }
@@ -595,6 +647,7 @@
                 const nb = [...document.querySelectorAll('.v6-sl-twinbtn')].find(x => x.dataset.key === k); if (nb) try { nb.focus({ preventScroll: true }); } catch (_) {}
                 return;
             }
+            if (a === 'merge') return openMerge(b.dataset.key);   // UX-E-16 (batch 58)
             if (a === 'spottrash') return openSpotTrash();   // UX-E-28 (batch 56)
             if (a === 'editretry') { if (has('s2gFlushSpotEdits')) s2gFlushSpotEdits(); return; }
             if (a === 'dayoff') { if (has('v6ClearItineraryDay')) v6ClearItineraryDay(); else if (has('clearItineraryFilter')) clearItineraryFilter(); return render(); }
@@ -603,20 +656,25 @@
             if (a === 'open') return openSpot(s);
             // Decision B (batch 34, 23 Dec 2026): the failed row's own line — Retry sends again, Undo change reverts this spot.
             if (a === 'rowretry') { if (has('s2gFlushSpotWrites')) s2gFlushSpotWrites(); return; }
-            if (a === 'addretry') { if (navigator.onLine === false) { if (has('v6Toast')) v6Toast("You're offline. It will be added when you're online.", 3500, 'info'); return; } if (has('s2gFlushSpotAdds')) s2gFlushSpotAdds().then(n => { if (n) { if (has('s2gRunSync')) s2gRunSync({ source: 'add' }); else if (has('syncData')) syncData(true); } }); return; }   // UX-E-29 (batch 42)
+            if (a === 'addretry') { if (navigator.onLine === false) { if (has('v6Notify')) v6Notify('info', "You're offline. It will be added when you're online.", { ms: 3500 }); return; } if (has('s2gFlushSpotAdds')) s2gFlushSpotAdds().then(n => { if (n) { if (has('s2gRunSync')) s2gRunSync({ source: 'add' }); else if (has('syncData')) syncData(true); } }); return; }   // UX-E-29 (batch 42)
             if (a === 'rowundo') { if (has('s2gUndoSpotWrite')) s2gUndoSpotWrite(s.rowid); return; }
             // UX-E-31 (batch 21, 21 Dec 2026): one tap marks visited from the list (Undo snack from hookUndo).
             // Before: only the spot card or the planner could set Visited. Now: a 44 px check next to the star.
             if (a === 'visited') {
                 if (s._pending) return pendingNote(s);
-                const toDone = !isDone(s);
-                const top0 = b.getBoundingClientRect().top;   // UX-E-37 (batch 42)
+                const toDone = b.getAttribute('aria-pressed') !== 'true';   // UX-E-37 (batch 60): read the visible state (a 2nd quick tap sees the 1st)
                 if (toDone) keepRow(s.rowid);
-                rowPatchRun(s.rowid, () => { if (has('updateCloudAction')) updateCloudAction(s.rowid, 'update_status', toDone ? 'Done' : 'Pending'); });   // UX-E-37 (batch 51)
-                return ack(s.rowid, 'visited', top0);
+                flipNow(b, s, 'visited', toDone);   // UX-E-37 (batch 60): visual first, in the tap
+                ack(s.rowid, 'visited', null);
+                return later(() => rowPatchRun(s.rowid, () => { if (has('updateCloudAction')) updateCloudAction(s.rowid, 'update_status', toDone ? 'Done' : 'Pending'); }));   // UX-E-37 (batch 51/60)
             }
             if (a === 'star' && s._pending) return pendingNote(s);
-            if (a === 'star') { const top0 = b.getBoundingClientRect().top; keepStar.set(String(s.rowid), isStar(s)); keepRow(s.rowid); rowPatchRun(s.rowid, () => { if (has('updateCloudAction')) updateCloudAction(s.rowid, 'toggle_priority', isStar(s) ? 'Normal' : 'Starred'); }); return ack(s.rowid, 'star', top0); }
+            if (a === 'star') {
+                const toStar = b.getAttribute('aria-pressed') !== 'true';   // UX-E-37 (batch 60)
+                if (!keepStar.has(String(s.rowid))) keepStar.set(String(s.rowid), isStar(s)); keepRow(s.rowid);
+                flipNow(b, s, 'star', toStar); ack(s.rowid, 'star', null);
+                return later(() => rowPatchRun(s.rowid, () => { if (has('updateCloudAction')) updateCloudAction(s.rowid, 'toggle_priority', toStar ? 'Starred' : 'Normal'); }));
+            }
         };
     }
     // ── UX-E-31 (batch 21): keep a just-visited row on screen for the Undo window ──
@@ -626,7 +684,7 @@
         const k = String(id); keepIds.add(k);
         setTimeout(() => { keepIds.delete(k); keepStar.delete(k); try { if (activeTabID === 'list' && !document.querySelector('.v6-sl-row:focus-within')) render(); } catch (_) {} }, 8500);
     }
-    function pendingNote(s) { if (has('v6Toast')) v6Toast(s && s._queued ? 'This spot is waiting to be added. You can star it or mark it visited once it is.' : 'Still syncing this spot. Try again in a moment.', 3500, 'info'); }
+    function pendingNote(s) { if (has('v6Notify')) v6Notify('info', s && s._queued ? 'This spot is waiting to be added. You can star it or mark it visited once it is.' : 'Still syncing this spot. Try again in a moment.', { ms: 3500 }); }
     // ── UX-E-37 (batch 42, 23 Dec 2026): acknowledge a star / visited tap on the control itself ──
     // Before: the whole list was rebuilt, so the tapped icon was swapped for a new one with no transition; the only
     // feedback was the snack at the bottom. Now: the new star / check pops (scale 1 → 1.3 → 1, 180 ms, transform
@@ -639,6 +697,21 @@
     // Now: the tapped row's controls are patched in place (star / check state, aria, row "visited" look and icon) and
     // the pop starts in the next frame; the full repaint (sub-line "Syncing", order) follows from the write queue
     // after the 520 ms pop, and the map / trip view repaint 600 ms later (aap.js updateCloudAction).
+    // ── UX-E-37 (batch 60, 24 Dec 2026): acknowledgment is synchronous in the tap handler ──
+    // Before: the tap ran updateCloudAction (data, write queue, compass_cache JSON of every spot, location ping, POST)
+    // before the first paint, so 2 of 9 taps took 95–111 ms to the pop frame. Now: the button's state, aria and the
+    // row's visited look flip and the pop starts in the tap itself; the rest runs after the next frame is painted.
+    function flipNow(b, s, act, on) {
+        b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on));
+        const i = b.querySelector('i');
+        if (act === 'star') { b.setAttribute('aria-label', `${on ? 'Unstar' : 'Star'} ${s.spot_name}`); if (i) i.className = `fa-${on ? 'solid' : 'regular'} fa-star`; }
+        else {
+            if (i) i.className = `fa-${on ? 'solid' : 'regular'} fa-circle-check`;
+            const row = b.closest('.v6-sl-row'); if (row) { row.classList.toggle('is-done', on); const ic = row.querySelector('.v6-sl-ic i'); if (ic) ic.className = `fa-solid ${on ? 'fa-check' : iconFor(s)}`; }
+        }
+        ackUntil = Date.now() + 520;
+    }
+    function later(fn) { ackUntil = Date.now() + 520; requestAnimationFrame(() => setTimeout(fn, 0)); }
     function rowPatchRun(id, fn) {
         ackUntil = Date.now() + 520;   // queue repaints wait for the pop
         window.__v6RowPatch = String(id);
@@ -696,7 +769,7 @@
         const go = () => {
             render();
             const s = locate(t);
-            if (!s) { if (has('v6Toast')) v6Toast('Saved. It will show here after the next sync.', 4000, 'info'); return; }
+            if (!s) { if (has('v6Notify')) v6Notify('info', 'Saved. It will show here after the next sync.', { ms: 4000 }); return; }
             const el = rowEl(s);
             if (el) return flash(el);
             const showAnyway = () => {
@@ -706,7 +779,7 @@
                 render(); const e2 = rowEl(s); if (e2) flash(e2);
             };
             if (t.force) return showAnyway();   // the user already chose "Show anyway"
-            if (has('v6Snack')) v6Snack(`${s.spot_name} is hidden by your filters`, 'Show anyway', showAnyway, 8000);
+            if (has('v6Notify')) v6Notify('action', `${s.spot_name} is hidden by your filters`, { label: 'Show anyway', fn: showAnyway, ms: 8000 });
         };
         let tab = 'list'; try { tab = activeTabID; } catch (_) {}
         if (tab !== 'list' && has('switchMasterMenuDashboardTab')) { switchMasterMenuDashboardTab('list'); setTimeout(go, 350); } else go();
@@ -753,7 +826,7 @@
             const s = spotsAll().find(x => x.rowid === rowId || String(x.rowid) === String(rowId));
             const prev = s ? (action === 'update_status' ? (s.status || 'Pending') : action === 'toggle_priority' ? (s.priority || 'Normal') : null) : null;
             const r = orig.call(this, s ? s.rowid : rowId, action, value);
-            if (s && prev != null && !window.__v6UndoRun && has('v6Snack')) {
+            if (s && prev != null && !window.__v6UndoRun && has('v6Notify')) {
                 const name = s.spot_name;
                 let msg = action === 'update_status' ? (String(value).toLowerCase() === 'done' ? `${name} marked visited` : `${name} marked not visited`)
                     : (isStar({ priority: value }) ? `Starred ${name}` : `Unstarred ${name}`);
@@ -768,7 +841,7 @@
                 const groupLabel = n => (action === 'update_status' ? (on ? `${n} marked visited` : `${n} marked not visited`) : (on ? `${n} starred` : `${n} unstarred`)) + off;
                 const rid = String(s.rowid).replace(/["\\]/g, '');
                 const flash = () => [...document.querySelectorAll(`.v6-sl-row[data-id="${rid}"]`)];
-                v6Snack(msg, 'Undo', () => { window.__v6UndoRun = true; try { orig.call(window, s.rowid, action, prev); } finally { window.__v6UndoRun = false; } }, undefined, { group, groupLabel, flash });
+                v6Notify('action', msg, { label: 'Undo', fn: () => { window.__v6UndoRun = true; try { orig.call(window, s.rowid, action, prev); } finally { window.__v6UndoRun = false; } }, ...{ group, groupLabel, flash } });
             }
             return r;
         };
@@ -787,7 +860,7 @@
             // Decision B (batch 34, 23 Dec 2026): "Undo change" next to Retry puts this spot back to its last confirmed value.
             if (has('v6ToastAction')) v6ToastAction(msg, 0, 'warn', 'Retry', () => { _failSaid.clear(); if (has('s2gFlushSpotWrites')) s2gFlushSpotWrites(); },
                 'Undo change', () => { _failSaid.delete(d.key); if (has('s2gUndoSpotWrite')) s2gUndoSpotWrite(d.rowId, d.action); });
-            else if (has('v6Toast')) v6Toast(msg, 0, 'warn');
+            else if (has('v6Notify')) v6Notify('warn', msg, { ms: 0 });
         }
         if (d.state === 'undone') {
             if (d.rowId == null) _failSaid.clear(); else [..._failSaid].forEach(k => { if (k.split('|')[0] === String(d.rowId)) _failSaid.delete(k); });
@@ -834,8 +907,12 @@
         box.innerHTML = list.length ? list.map(e => {
             const s = e.spot, left = Math.max(1, Math.ceil((e.at + 7 * D - Date.now()) / D));
             const when = new Date(e.at).toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' });
+            // UX-E-28 (batch 57, 24 Dec 2026): who removed it, when known ("you" for this profile; another profile on this phone by name)
+            let me = ''; try { me = String(currentUser || ''); } catch (_) {}
+            const by = String(e.by || (s && s.removed_by) || '').trim();
+            const byTxt = by ? ` by ${by.toLowerCase() === me.toLowerCase() ? 'you' : by}` : '';
             return `<div class="v6-row" role="listitem"><span class="v6-row-main"><span class="v6-row-title">${esc(s.spot_name || 'Unnamed spot')}</span>
-                <span class="v6-row-sub">${esc([s.city && !/^global$/i.test(s.city) ? s.city : '', firstCat(s)].filter(Boolean).join(' · '))} · removed ${when} · kept ${left} more day${left !== 1 ? 's' : ''}</span></span>
+                <span class="v6-row-sub">${esc([s.city && !/^global$/i.test(s.city) ? s.city : '', firstCat(s)].filter(Boolean).join(' · '))} · removed${esc(byTxt)} ${when} · kept ${left} more day${left !== 1 ? 's' : ''}</span></span>
                 <button type="button" class="v6-btn v6-btn-ghost" data-restore="${esc(s.rowid)}" aria-label="Restore ${esc(s.spot_name || 'spot')}">Restore</button></div>`;
         }).join('') : '<p class="v6-row-sub" style="padding:8px 0">Nothing here.</p>';
     }
@@ -859,6 +936,20 @@
                 const nm = (spot && spot.spot_name) || 'spot';
                 if (ed) ed.setAttribute('aria-label', 'Edit details: ' + nm);
                 if (rm) rm.setAttribute('aria-label', 'Remove from list: ' + nm);
+            } catch (_) {}
+            // UX-E-28 (batch 57, 24 Dec 2026): "Added by Maya" fact on the card when the Sheet knows (added_by is written by
+            // the batch 57 script for spots added from the app; older rows have none, so nothing is shown).
+            try {
+                const facts = document.querySelector('#mapDetailTrayHUD .v6-spot-facts');
+                let f = $('trayAddedBy');
+                if (facts && !f) { f = document.createElement('span'); f.id = 'trayAddedBy'; f.className = 'v6-fact v6-fact-by'; facts.appendChild(f); }
+                const by = String((spot && spot.added_by) || '').trim();
+                if (f) {
+                    let me = ''; try { me = String(currentUser || ''); } catch (_) {}
+                    const who = by && me && by.toLowerCase() === me.toLowerCase() ? 'you' : by;
+                    f.hidden = !by;
+                    f.innerHTML = by ? `<i class="fa-solid fa-user-plus" aria-hidden="true"></i>Added by ${esc(who)}` : '';
+                }
             } catch (_) {}
             return r;
         };

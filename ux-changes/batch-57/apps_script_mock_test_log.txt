@@ -1,0 +1,34 @@
+PASS check_user GET found {"result":"success","exists":true,"name":"Raj","api":57}
+PASS check_user none
+PASS check_user POST
+PASS records maps_url https://maps.app.goo.gl/abc
+PASS append new {"result":"success","id":3,"client_id":"add-1","api":57}
+PASS columns added ID,City,Spot Name,Category,Notes,Status,Priority,Instagram URL,maps_url,Latitude,Longitude,parsed_query,client_id,added_by
+PASS append duplicate skipped
+PASS append wrote link/added_by/coords
+PASS append w/o client_id (old app)
+PASS ai write [{"id":5,"client_id":"ai-1","duplicate":false},{"id":6,"client_id":"ai-2","duplicate":false}]
+PASS ai retry dedup [{"id":5,"client_id":"ai-1","duplicate":true},{"id":7,"client_id":"ai-3","duplicate":false}]
+PASS toggle echo
+PASS update_status missing row echo
+PASS update_spot maps_url {"result":"success","id":2,"client_id":"e-1","changed":["maps_url"],"api":57}
+PASS remove_spot removed_by
+PASS removed hidden
+PASS restore
+PASS trip delete
+PASS old shape skips tombstone
+PASS tombstones shape [{"id":"t2","deleted_at":"2026-12-24T15:08:10.587Z"}]
+PASS save clears tombstone
+PASS rename taken
+PASS rename missing never appends
+PASS rename moves {"result":"success","trips_moved":2,"duplicates_merged":1,"api":57}
+PASS rename result trips ["newer"]
+PASS registry renamed
+PASS case-only rename
+PASS delete mismatch
+PASS delete profile {"result":"success","trips_deleted":2,"profile_deleted":1,"api":57}
+PASS purge needs confirm
+PASS purge bad pw
+PASS purge keeps users {"result":"success","history_rows_deleted":17,"users_kept":1,"api":57}
+PASS unknown action
+PASS get_users still works

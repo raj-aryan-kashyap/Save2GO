@@ -96,6 +96,24 @@
     <link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
     <!-- UX-A-31 (batch 48): iOS uses a 180 px opaque icon (was the 192 px file, scaled by iOS). -->
     <link rel="apple-touch-icon" sizes="180x180" href="save2go_app_icon_180x180.png">
+    <!-- UX-A-31 (batch 60, 24 Dec 2026): iPhone launch (splash) images, portrait. Before: none, so iOS showed a plain
+         frame (white or the theme colour) before the first paint. Now: #0b0f17 with the 72 px mark at the same spot as
+         html::before and the loader (horizontally centred, 119 px above the middle), so splash → first frame → loader
+         is one still image. 12 sizes (iPhone SE 1st gen → 16 Pro Max), ~13–30 KB each, made with PIL from
+         save2go_app_icon_512x512.png. Not precached in sw.js (293 KB in total; iOS keeps its own copy when the app is
+         added to the Home Screen). -->
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1320x2868.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1290x2796.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1206x2622.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1179x2556.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1284x2778.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1170x2532.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1125x2436.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1242x2688.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/save2go_splash_828x1792.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/save2go_splash_1242x2208.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/save2go_splash_750x1334.png">
+    <link rel="apple-touch-startup-image" media="screen and (device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/save2go_splash_640x1136.png">
     
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Save2Go">
@@ -940,34 +958,10 @@
 
             <!-- ── Hidden Pins Alert Banner ──────────────────────────────────────── -->
             <!-- Slides down from just below the top HUD when nearby spots are hidden by an active type filter. -->
-            <div id="hiddenPinsAlertBanner" class="v6-banner hidden absolute left-3 right-3 z-[450] pointer-events-auto" style="top: 112px;">
-                <!-- Outer shell: fully-opaque slate-900 card, matching the map tray and list cards -->
-                <div class="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" style="box-shadow: 0 8px 32px rgba(0,0,0,0.7), 0 0 0 1px rgba(236,72,153,0.12);">
-                    <!-- Pink-to-purple gradient accent bar at the top, like the app's gradient buttons -->
-                    <div class="h-[3px] w-full bg-gradient-to-r from-pink-500 to-purple-600"></div>
-                    <div class="px-4 pt-3 pb-3.5 flex flex-col gap-3">
-                        <!-- Header row: icon + text -->
-                        <div class="flex items-center gap-3">
-                            <div class="w-8 h-8 rounded-xl bg-pink-500/10 border border-pink-500/20 flex items-center justify-center shrink-0">
-                                <i class="fa-solid fa-map-pin text-pink-400 text-[12px]"></i>
-                            </div>
-                            <div class="flex-1 min-w-0">
-                                <p class="text-[12px] font-black text-slate-200 tracking-wide leading-tight">Nearby spots are hidden</p>
-                                <p id="hiddenPinsAlertBannerSubtitle" class="text-[10px] text-slate-400 leading-snug mt-0.5">You're near saved spots, but they're hidden by the active type filter.</p>
-                            </div>
-                        </div>
-                        <!-- Action buttons -->
-                        <div class="flex gap-2">
-                            <button onclick="unhideHiddenPinsBannerAction()" class="flex-1 bg-gradient-to-r from-pink-600 to-purple-600 text-white text-[11px] font-black tracking-wide rounded-xl py-2.5 active:opacity-80 transition-opacity shadow-lg">
-                                <i class="fa-solid fa-eye mr-1.5"></i>Show them
-                            </button>
-                            <button onclick="dismissHiddenPinsBannerToMiniBubble()" class="flex-1 bg-slate-950 text-slate-400 text-[11px] font-black tracking-wide rounded-xl py-2.5 active:bg-slate-800 border border-slate-800 transition-colors">
-                                Dismiss
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            <!-- UX-0-15 (batch 59, 24 Dec 2026): the legacy hand-built card (gradient bar, "Show them" / "Dismiss") is now the one
+                 inline banner, s2gBanner (aap.js showHiddenPinsBannerHUD): same title, text and "Show them" action; ✕ ("Dismiss")
+                 still folds it into the mini bubble. This div only positions it (slide-in classes unchanged). -->
+            <div id="hiddenPinsAlertBanner" class="hidden absolute left-3 right-3 z-[450] pointer-events-auto" style="top: 112px;"></div>
 
             <!-- ── Hidden Pins Mini Bubble ───────────────────────────────────────── -->
             <!-- Appears after the banner is dismissed. Tap to reopen the banner. -->
@@ -1670,10 +1664,9 @@
                     <!-- UX-E-26 (batch 41, 23 Dec 2026): a kept draft is visible and can be cleared. Before: the old text came back silently. -->
                     <p id="aiAssistDraftNote" class="v6-ai-draft" hidden><span><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Draft restored</span><button type="button" class="v6-ai-draftclear" onclick="_aiAssistClearDraft()">Clear</button></p>
                     <p id="aiAssistEmptyHint" class="v6-ai-emptyhint" role="status" aria-live="polite" hidden></p>
-                    <div id="aiAssistStatusBanner" class="hidden rounded-xl px-4 py-3 text-[12px] font-semibold flex items-start gap-2.5 leading-relaxed">
-                        <span id="aiAssistStatusIcon" class="shrink-0 mt-0.5 text-[13px]"></span>
-                        <span id="aiAssistStatusText"></span>
-                    </div>
+                    <!-- UX-0-15 (batch 59, 24 Dec 2026): status is the one inline banner (s2gBanner, aap.js _aiAssistShowStatus).
+                         Before: a hand-coloured div with an emoji icon. -->
+                    <div id="aiAssistStatusBanner" class="hidden"></div>
                 </div>
 
                 <div class="v6-modal-foot">
@@ -1981,17 +1974,8 @@
                     <div class="v6-row-main"><div class="v6-row-title">Currency on map</div><div class="v6-row-sub">Exchange rate in the map pill</div></div>
                     <button id="settingsCurrencyToggle" onclick="settingsToggleCurrencyCapsule()" class="cd-toggle-track cd-toggle-settings-on" aria-pressed="true" aria-label="Show currency on map"><span class="cd-toggle-knob"></span></button>
                 </div>
-                <div class="v6-row v6-row-stack">
-                    <div class="v6-row-top">
-                        <i class="fa-solid fa-map v6-row-ico" aria-hidden="true"></i>
-                        <div class="v6-row-main"><div class="v6-row-title">Map tiles</div></div>
-                    </div>
-                    <div class="v6-seg" role="group" aria-label="Map tile provider">
-                        <button id="tileProvBtn-stadia" class="v6-seg-btn is-on" onclick="setMapTileProvider('stadia')">Stadia</button>
-                        <button id="tileProvBtn-carto" class="v6-seg-btn" onclick="setMapTileProvider('carto')">CARTO</button>
-                    </div>
-                    <div id="tileProvHint" class="v6-row-sub">Dark, Light and Terrain styles. Satellite always uses Esri.</div>
-                </div>
+                <!-- UX-A-13 (batch 59, 24 Dec 2026): "Map tiles: Stadia | CARTO" row removed (keep Settings small). Before: a segmented
+                     Stadia | CARTO choice here. Now: the provider credit stays in About › Credits and the map © button; a stored choice is still honoured (map.js). -->
                 <!-- UX-B-37 (batch 23, 22 Dec 2026): distance units. Automatic = miles in US, GB, LR, MM; km elsewhere. -->
                 <div class="v6-row v6-row-stack">
                     <div class="v6-row-top">
@@ -2145,7 +2129,7 @@
                 <li><i class="fa-solid fa-code" aria-hidden="true"></i><div><b>App files</b><span>The app loads from GitHub Pages, unpkg and cdnjs, then is saved on this phone.</span></div></li>
                 <li><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><div><b>Kept only on this phone</b><span>Settings, filters, saved searches, the list of profiles used on this phone, usage counts, the error log and support info (until you copy and send it).</span></div></li>
                 <!-- UX-A-22 (batch 55, 24 Dec 2026): notification.js was never loaded and the service worker has no push handler, so the app sends no notifications. Said here instead of promising them. -->
-                <li><i class="fa-solid fa-bell-slash" aria-hidden="true"></i><div><b>Notifications</b><span>Save2Go doesn’t send notifications and never asks for permission to. For trip reminders, add your trip to your calendar.</span></div></li>
+                <li><i class="fa-solid fa-bell-slash" aria-hidden="true"></i><div><b>Notifications</b><span>Save2Go doesn’t send notifications and never asks for permission to. For trip reminders, use Share and export › Export to calendar.</span></div></li>
             </ul>
             <!-- UX-0-19 (batch 55, 24 Dec 2026): local-only usage counts (s2gMetrics), filled when the sheet opens -->
             <h3 class="v6-privacy-h" id="v6MetricsTitle">Usage counts on this phone</h3>
@@ -2155,6 +2139,7 @@
             <p class="v6-src v6-src-block" data-s2g-credit="all"></p>
             <button class="v6-btn v6-btn-ghost v6-btn-block" onclick="v6ClosePrivacy(); setTimeout(s2gOpenExport, 250);"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Export my data</button><!-- UX-0-22 (batch 38) -->
             <button class="v6-btn v6-btn-ghost v6-btn-block v6-danger" onclick="v6ClosePrivacy(); setTimeout(removeDataFromThisDevice, 250);">Remove data from this phone…</button>
+            <button class="v6-btn v6-btn-ghost v6-btn-block v6-danger" id="v6DeleteProfileBtn" onclick="v6ClosePrivacy(); setTimeout(s2gOpenDeleteProfile, 250);">Delete my profile…</button><!-- UX-0-22 (batch 58, 24 Dec 2026): deletes this profile's trips online + its name (delete_my_profile); spots stay -->
         </div>
     </div>
 
@@ -2387,7 +2372,10 @@
                     <div id="itinModalSequenceQueryRowBox" class="w-full bg-slate-950 p-2.5 rounded-xl border border-slate-800 min-h-[80px] flex gap-1.5 items-center flex-wrap subtle-scrollbar shadow-inner items-start content-start"></div>
                 </div>
 
-                <button id="buildItinerarySubmitBtn" onclick="generateIntelligentItinerary()" disabled class="w-full mt-2 bg-gradient-to-r from-pink-600 to-purple-600 text-center font-black py-3.5 rounded-xl text-white shadow-lg shadow-pink-600/20 text-xs uppercase tracking-wider active:scale-95 transition-transform opacity-50 grayscale cursor-not-allowed">
+                <!-- UX-0-23 (batch 59, 24 Dec 2026): data-kb-sticky keeps "Build trip" stuck to the bottom of the visible sheet while the
+                     on-screen keyboard is up (s2gKbLift, as batch 52 did for Add a spot / AI Assist). Before: the form lifted but the
+                     button stayed at the end of the scroll. -->
+                <button id="buildItinerarySubmitBtn" data-kb-sticky onclick="generateIntelligentItinerary()" disabled class="w-full mt-2 bg-gradient-to-r from-pink-600 to-purple-600 text-center font-black py-3.5 rounded-xl text-white shadow-lg shadow-pink-600/20 text-xs uppercase tracking-wider active:scale-95 transition-transform opacity-50 grayscale cursor-not-allowed">
                     <i id="itinDrawerSubmitIcon" class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>
                     <span id="itinDrawerSubmitLabel">Build trip</span>
                 </button>
@@ -3191,12 +3179,14 @@
 
             <div id="cdConverterBlock" class="hidden">
                 <div class="v6-grp v6-conv">
-                    <div class="v6-conv-label">You pay</div>
+                    <!-- UX-D-15 (batch 59, 24 Dec 2026): the FROM side is the home currency. Before: "You pay". Now: "Your currency"
+                         (kept between visits in localStorage as before; no extra Settings row). -->
+                    <div class="v6-conv-label" id="cdFromLbl">Your currency</div>
                     <div class="v6-conv-row">
                         <!-- UX-D-16 / D-36 (batch 10): text + inputmode=decimal so "12,50" works; parsed by _cdParseAmount. Before: type=number min=0 -->
                         <input id="cdConverterInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0"
                                oninput="onCurrencyConverterInput()" aria-label="Amount to convert" aria-describedby="cdAmountErr" class="v6-conv-input">
-                        <button id="cdConvFromSelector" onclick="openConverterCurrencyPicker('from')" class="v6-cur-btn" aria-label="Change currency you pay in">
+                        <button id="cdConvFromSelector" onclick="openConverterCurrencyPicker('from')" class="v6-cur-btn" aria-label="Change your currency">
                             <span id="cdConvFromSymbol">€</span><span id="cdConvFromCode">EUR</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                         </button>
                     </div>

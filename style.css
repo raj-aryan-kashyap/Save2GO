@@ -273,7 +273,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
     border-radius: 8px;
     background: var(--v6-accent-fill);   /* UX-B-24 (batch 49): flat accent, was pink→violet gradient */
     color: #fff;
-    font-size: 8px;
+    font-size: 11px;   /* UX-0-04 (batch 59): map badge, px but >= 11 (was 8) */
     font-weight: 900;
     font-family: ui-monospace, monospace;
     display: flex;
@@ -1124,7 +1124,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
 #priorityLabelAll {
     flex: 1;
     text-align: center;
-    font-size: calc(9 * var(--fs-u));
+    font-size: calc(12 * var(--fs-u));
     font-weight: 800;
     line-height: 1;
     position: relative;
@@ -1136,7 +1136,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
 #priorityLabelStar {
     flex: 1;
     text-align: center;
-    font-size: calc(9 * var(--fs-u));
+    font-size: calc(12 * var(--fs-u));
     font-weight: 800;
     line-height: 1;
     position: relative;
@@ -1357,7 +1357,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
     gap:             4px;
     padding:         5px 10px;
     border-radius:   10px;
-    font-size:       calc(10 * var(--fs-u));
+    font-size:       calc(12 * var(--fs-u));
     font-weight:     800;
     letter-spacing:  0.025em;
     white-space:     nowrap;
@@ -1393,7 +1393,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
     justify-content: center;
     background:      rgba(139, 92, 246, 0.16);
     color:           rgba(167, 139, 250, 0.85);  /* violet-400 */
-    font-size:       calc(8 * var(--fs-u));
+    font-size:       calc(11 * var(--fs-u));
     font-weight:     900;
     font-family:     ui-monospace, monospace;
     border-radius:   5px;
@@ -1480,7 +1480,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
     padding:         3px 8px 3px 9px;
     border-radius:   999px;
     border:          1px solid transparent;
-    font-size:       calc(10 * var(--fs-u));
+    font-size:       calc(12 * var(--fs-u));
     font-weight:     700;
     line-height:     1.3;
     cursor:          pointer;
@@ -1680,7 +1680,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
 .leaflet-container .leaflet-control-attribution {
     background: rgba(15, 23, 42, 0.55);
     color: #64748b;
-    font-size: 8px;
+    font-size: 11px;   /* UX-0-04 (batch 59): Leaflet credit, px but >= 11 (was 8) */
     line-height: 1.4;
     padding: 1px 6px;
     border-top-left-radius: 6px;
@@ -1821,7 +1821,7 @@ body.v6-tab-map #masterGlobalControlHeaderDeck #v6Header > * { pointer-events: a
 .v6-search input::placeholder { color: var(--v6-text-3); }
 .v6-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .v6-search-mode {
-    font-size: var(--fs-2xs); color: var(--v6-accent); white-space: nowrap;
+    font-size: var(--fs-xs); color: var(--v6-accent); white-space: nowrap;   /* UX-0-04 (batch 59): 11 → 12 px floor for text; 11 stays for tab labels and badges */
     display: inline-flex; align-items: center; gap: var(--sp-1);
 }
 
@@ -2095,7 +2095,7 @@ body.s2g-layer-open #globalFloatingActionPlusButton, body.s2g-layer-open .fab-sa
 /* Layers popover: accent + surfaces aligned with V6 */
 #mapLayerStyleDropdownDeck { background: var(--v6-surface-solid) !important; border-color: var(--v6-line) !important; border-radius: var(--r-lg) !important; }
 #mapLayerStyleDropdownDeck .border-pink-500 { border-color: var(--v6-accent) !important; }
-#mapLayerStyleDropdownDeck span { font-weight: 500 !important; font-size: var(--fs-2xs) !important; }
+#mapLayerStyleDropdownDeck span { font-weight: 500 !important; font-size: var(--fs-xs) !important; }
 
 /* ── V6: syncing state + toast ─────────────────────────────────────────────── */
 body.v6-syncing .v6-avatar-dot { background: var(--v6-warn) !important; animation: v6Pulse 1s ease-in-out infinite; }
@@ -2375,7 +2375,7 @@ button.v6-row:active, .v6-prof-row:active { background: rgba(255, 255, 255, 0.04
 /* UX-D-24 (batch 32, 23 Dec 2026): hour labels carry information → 12 px text-2 (7.7:1). Was 11.5 px text-3 (4.0:1). */
 .v6-hours span:first-child { font-size: var(--fs-xs) !important; color: var(--v6-text-2) !important; }
 .v6-hours span:nth-of-type(2) { font-size: var(--fs-base) !important; color: var(--v6-text) !important; }
-.v6-hours span:nth-of-type(3) { font-size: var(--fs-2xs) !important; }
+.v6-hours span:nth-of-type(3) { font-size: var(--fs-xs) !important; }
 /* UX-D-28 / UX-D-24 (batch 32, 23 Dec 2026): weather sheet hourly chips. Every chip prints its rain chance
    (12 px text-3 when dry, never transparent); ≥ 40 % gets a drop icon + blue tint; tabular figures; edge fade
    shows the strip scrolls; focus ring on the focusable strip. */
@@ -3011,7 +3011,7 @@ body.v6-fab-open .v6-daybar { opacity: 0; pointer-events: none; }
 .v6-db-top.is-warn { color: var(--v6-warn); }
 .v6-db-name { font-size: var(--fs-base); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v6-db-sub { font-size: var(--fs-xs); color: var(--v6-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v6-db-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); color: var(--v6-text-3); font-size: var(--fs-2xs); }
+.v6-db-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); color: var(--v6-text-3); font-size: var(--fs-xs); }
 .v6-db-count { font-size: var(--fs-sm); font-weight: 500; color: var(--v6-text-2); font-variant-numeric: tabular-nums; }
 
 /* Day sheet */
@@ -3064,7 +3064,7 @@ body.v6-fab-open .v6-daybar { opacity: 0; pointer-events: none; }
    ════════════════════════════════════════════════════════════════════════════ */
 .v6-why {
     display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0;
-    font-size: var(--fs-2xs); line-height: 1.3; color: #b9b2fa; font-weight: 500;
+    font-size: var(--fs-xs); line-height: 1.3; color: #b9b2fa; font-weight: 500;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .v6-why i { font-size: 9px; color: #8b7cf6; flex: none; }
@@ -3175,7 +3175,7 @@ body.v6-fab-open .v6-daybar { opacity: 0; pointer-events: none; }
 .v6-stop.is-drag { z-index: 5; box-shadow: var(--elev-3); border-color: var(--v6-accent); transition: none; }
 .v6-stop-time { width: 48px; flex: none; display: flex; flex-direction: column; padding-top: 2px; }
 .v6-stop-time span { font-size: var(--fs-sm); font-weight: 500; color: var(--v6-text); font-variant-numeric: tabular-nums; }
-.v6-stop-time small { font-size: var(--fs-2xs); color: var(--v6-text-3); }
+.v6-stop-time small { font-size: var(--fs-xs); color: var(--v6-text-3); }
 .v6-stop-check { width: 28px; height: 28px; flex: none; border-radius: 50%; border: 1.5px solid #4b5468; color: transparent; display: flex; align-items: center; justify-content: center; font-size: var(--fs-xs); margin-top: 1px; -webkit-tap-highlight-color: transparent; }
 .v6-stop-check[aria-pressed="true"] { background: var(--v6-ok); border-color: var(--v6-ok); color: #06281c; }
 .v6-stop-main { flex: 1; min-width: 0; cursor: pointer; padding: 2px 0; }
@@ -3187,7 +3187,7 @@ body.v6-fab-open .v6-daybar { opacity: 0; pointer-events: none; }
 .v6-stop-warn { font-size: var(--fs-xs); color: var(--v6-warn); margin-top: 4px; display: flex; gap: var(--sp-chip); align-items: flex-start; line-height: 1.35; }
 .v6-stop-warn i { font-size: var(--fs-2xs); margin-top: 2px; }
 .v6-stop-tags { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: 6px; }
-.v6-tag { font-size: var(--fs-2xs); padding: 2px 7px; border-radius: var(--r-xs); background: rgba(255,255,255,0.06); color: var(--v6-text-2); white-space: nowrap; }
+.v6-tag { font-size: var(--fs-xs); padding: 2px 7px; border-radius: var(--r-xs); background: rgba(255,255,255,0.06); color: var(--v6-text-2); white-space: nowrap; }
 .v6-tag i { font-size: 9px; margin-right: 2px; }
 .v6-tag.is-now { background: rgba(16,185,129,0.18); color: #6ee7b7; }
 .v6-tag.is-next { background: var(--v6-accent-soft); color: #d6d1ff; }
@@ -3395,7 +3395,7 @@ body.v6-trip-focus #globalFloatingActionPlusButton, body.v6-trip-focus .fab-sate
 .v6-ov-tot span { font-size: var(--fs-xs); color: var(--v6-text-3); }
 .v6-ov-date { width: 40px; flex: none; display: flex; flex-direction: column; align-items: center; padding: var(--sp-1) 0; border-radius: var(--r-md); background: rgba(255,255,255,0.05); }
 .v6-ov-date b { font-size: var(--fs-lg); font-weight: 500; color: var(--v6-text); line-height: 1.1; }
-.v6-ov-date small { font-size: var(--fs-2xs); color: var(--v6-text-3); }
+.v6-ov-date small { font-size: var(--fs-xs); color: var(--v6-text-3); }
 .v6-ov-date.is-today { background: var(--v6-accent-soft); }
 .v6-ov-date.is-today b, .v6-ov-date.is-today small { color: #d6d1ff; }
 .v6-ov-note { color: var(--v6-warn) !important; }
@@ -4523,7 +4523,7 @@ body.v6-sky-on .v6-pin-lbl, body.v6-day-on .v6-pin-lbl { display: none; }
 .v6-suggest-row .fa-star { color: #fcd34d; }
 .v6-suggest-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v6-suggest-n { flex: none; font-size: var(--fs-sm); color: var(--v6-text-2); font-variant-numeric: tabular-nums; }
-.v6-suggest-row .v6-suggest-src { font-size: var(--fs-2xs); color: var(--v6-text-3); }
+.v6-suggest-row .v6-suggest-src { font-size: var(--fs-xs); color: var(--v6-text-3); }
 .v6-suggest-row:active, .v6-suggest-row:hover { background: #222a3d; }
 .v6-suggest-row:focus-visible { outline: 2px solid var(--v6-accent); outline-offset: -2px; }
 .v6-suggest-clear { color: var(--v6-text-2); font-size: var(--fs-sm); border-top: 1px solid var(--v6-line); border-radius: 0 0 var(--r-md) var(--r-md); margin-top: 4px; }
@@ -5327,3 +5327,101 @@ html body #masterGlobalNavigationBarDeck > button i { font-size: min(calc(19 * v
 .v6-remote-note .v6-inline-body { flex: 1 1 0; }
 .v6-remote-acts { flex: 0 0 100%; display: flex; gap: var(--sp-2); padding-left: calc(var(--fs-base) + var(--sp-3)); }
 .v6-remote-acts .v6-inline-act { border: 1px solid var(--v6-line); }
+
+/* UX-E-28 (batch 57, 24 Dec 2026): "Added by …" fact on the spot card; hidden when the Sheet doesn't know who added it */
+.v6-spot-facts > span[hidden] { display: none !important; }
+.v6-spot-facts > span.v6-fact-by { font-size: var(--fs-xs) !important; font-weight: 600; line-height: 1; }   /* the shared rule's `font: … inherit` shorthand is invalid, so set the size here */
+
+/* UX-F-27 (batch 58, 24 Dec 2026): "Deleted on another device · Keep it / Remove" on the trip card (above the stretched open button) */
+.v6-trip-tomb { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: 6px; font-size: var(--fs-xs); color: #fbbf24; }
+.v6-trip-tomb > span { flex: 1 1 100%; display: inline-flex; align-items: center; gap: var(--sp-chip); }
+.v6-trip-tomb .v6-btn { min-height: 44px; padding: 0 var(--sp-3); font-size: var(--fs-sm); border: 1px solid var(--v6-line); }
+/* UX-0-22 (batch 58): destructive primary in sheets (Delete my profile) */
+.v6-btn.v6-danger-fill { background: var(--v6-danger-fill) !important; color: #fff !important; }
+.v6-btn.v6-danger-fill:active { background: var(--v6-danger-fill-press) !important; }
+.v6-btn.v6-danger-fill:disabled { opacity: .45; }
+/* UX-E-16 (batch 58): "Merge into one" under the expanded duplicates */
+.v6-sl-merge { display: flex; justify-content: flex-end; padding: 0 var(--sp-3) var(--sp-2); }
+.v6-sl-merge .v6-btn { min-height: 44px; font-size: var(--fs-sm); }
+.v6-merge-opt { display: flex; align-items: flex-start; gap: var(--sp-3); min-height: 44px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--v6-line); cursor: pointer; }
+.v6-merge-opt input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--v6-accent-fill); flex: 0 0 auto; }
+.v6-merge-opt b { display: block; color: var(--v6-text); font-weight: 600; }
+.v6-merge-opt span span { display: block; color: var(--v6-text-2); font-size: var(--fs-sm); }
+
+/* UX-0-04 (batch 59, 24 Dec 2026): 12 px floor for legacy text. Before: Tailwind arbitrary sizes in legacy markup
+   (text-[7px] … text-[11.5px], ~350 uses in index.html, aap.js, map.js, itinerary.js, smart_search.js) rendered at
+   7–11 px. Now: any non-icon element with one of them renders at --fs-xs (12 px at the default text size, rem, so it
+   still follows the phone's text size). Icons (<i>) keep their size — they are glyphs, not text. (0,1,2) beats the
+   batch 53 `html .x` map at the top of this file and loses to the per-screen V6 overrides (#id …), which were already
+   ≥ 12 except the documented 11 px exceptions: tab-bar labels (#masterGlobalNavigationBarDeck) and tiny count badges
+   (.v6-chip-count, .custom-filter-count, .v6-shared-no). Map overlay labels (Leaflet divIcons, canvas) stay in px,
+   ≥ 11 px. No new Tailwind classes, so tailwind.build.css needs no rebuild. */
+html .text-\[7px\]:not(i), html .text-\[8px\]:not(i), html .text-\[8\.5px\]:not(i), html .text-\[9px\]:not(i),
+html .text-\[9\.5px\]:not(i), html .text-\[10px\]:not(i), html .text-\[11px\]:not(i), html .text-\[11\.5px\]:not(i) { font-size: var(--fs-xs); }
+
+/* UX-0-15 (batch 59, 24 Dec 2026): one bottom feedback slot. Before: .v6-toast at top 116 px (under the header and
+   chips), sliding down; snackbars at the bottom. Now: the toast takes the snackbar's slot and shape — same bottom
+   (tab bar + 20 px, raised by placeToast above a sheet footer / keyboard / map overlay lane / a visible snackbar),
+   same width min(420px, 100vw − 24px), same 12 px slide-up. It stays dark (nothing to act on); the light snackbar
+   still means "you can act on this". Reduce Motion: fade only. */
+html body .v6-toast {
+    top: auto; bottom: calc(var(--v6-nav-h) + 20px);
+    width: min(420px, calc(100vw - 24px)); max-width: none; box-sizing: border-box;
+    transform: translate(-50%, 12px);
+    transition: opacity var(--dur-base) var(--ease-io), transform var(--dur-base) var(--ease-io), bottom var(--dur-base) var(--ease-io);
+}
+html body .v6-toast.is-on { transform: translate(-50%, 0); }
+html body .v6-toast .v6-toast-msg { flex: 1; }
+@media (prefers-reduced-motion: reduce) { html body .v6-toast { transform: translate(-50%, 0) !important; transition: opacity var(--dur-base) linear; } }
+/* UX-0-15 (batch 59, 24 Dec 2026): the hidden-pins banner on the map is an s2gBanner; on the map it needs the raised
+   surface and no bottom margin. */
+#hiddenPinsAlertBanner > .v6-inline { margin: 0; box-shadow: var(--elev-2); }
+#aiAssistStatusBanner > .v6-inline { margin: 0; }
+/* UX-0-15 (batch 59, 24 Dec 2026): the s2gBusy ring for buttons outside .v6-btn (legacy smart-search send buttons,
+   .s2g-busy-ring) and as a standalone status ring (.s2g-spin: trip form "Planning N days…"). Replaces the 3 fa-spinner
+   uses. Reduce Motion: the ring stays still (one bright quarter + one bright side). */
+.s2g-busy-ring[aria-busy="true"] { position: relative; pointer-events: none; cursor: progress; }
+.s2g-busy-ring[aria-busy="true"] > * { visibility: hidden; }
+.s2g-busy-ring[aria-busy="true"]::after {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+    border-radius: 50%; border: 2px solid rgba(230, 233, 239, 0.3); border-top-color: var(--v6-text);
+    opacity: 0; animation: s2gBusyIn 0s linear 0.3s forwards, s2gSpin 0.8s linear 0.3s infinite;
+}
+.s2g-spin { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(230, 233, 239, 0.3); border-top-color: var(--v6-text); animation: s2gSpin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+    .s2g-busy-ring[aria-busy="true"]::after { animation: s2gBusyIn 0s linear 0.3s forwards; border-right-color: var(--v6-text); }
+    .s2g-spin { animation: none; border-right-color: var(--v6-text); }
+}
+#rteNetNote > .v6-inline { margin: var(--sp-2) 0 0; }
+.v6-noloc-host > .v6-inline { margin: 0 0 var(--sp-2); }
+/* UX-0-23 (batch 59, 24 Dec 2026): legacy trip form "Build trip" sticks above the keyboard (data-kb-sticky). Its disabled
+   look was 50 % opacity, which let the form show through while stuck; in the lifted state it gets a solid disabled
+   fill instead (same meaning: dim text, no press). */
+.s2g-kb #buildItinerarySubmitBtn[data-kb-sticky]:disabled { opacity: 1 !important; filter: none !important; background: #232a39 !important; color: var(--v6-text-3) !important; box-shadow: 0 0 0 8px var(--v6-sheet), 0 -14px 18px var(--v6-sheet) !important; }
+
+/* ── UX-B-39 (batch 60, 24 Dec 2026): map overlays only on the Map tab (register B-25) ──
+   Before: the route HUD (#rteInfoHUD) and the sky spot HUD (#sgSpotHUD) are body-level and stayed on screen over
+   Saved spots and Trips (measured: both visible on both tabs at 390×780). Now: every map overlay is hidden while
+   another tab is active and comes back unchanged on Map (state is kept; only display changes). */
+body:not(.v6-tab-map) #rteInfoHUD,
+body:not(.v6-tab-map) #sgSpotHUD,
+body:not(.v6-tab-map) #v6DayBar,
+body:not(.v6-tab-map) #sgHeatLegendPill,
+body:not(.v6-tab-map) #v6OffChips,
+body:not(.v6-tab-map) .v6-approx-bubble-wrap { display: none !important; }
+
+/* UX-A-27 (batch 60, 24 Dec 2026): "Location off · Turn on" on the feature's own line */
+.v6-rte-status .v6-rte-status-btn { margin-left: auto; min-height: 44px; padding: 0 14px; flex-shrink: 0; font-size: var(--fs-sm); }
+.v6-locoff .v6-fmsg-txt b { color: var(--v6-text); font-weight: 600; }
+
+/* UX-F-13 (batch 60, 24 Dec 2026): shared viewer opened in iPhone Safari (not the home-screen app) */
+.v6-shared-safari { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); padding: 10px 12px;
+    border-radius: var(--r-md); background: rgba(109, 90, 230, 0.12); border: 1px solid rgba(167, 139, 250, 0.35); color: var(--v6-text); font-size: var(--fs-sm); line-height: 1.4; }
+.v6-shared-safari > span { flex: 1 1 200px; }
+.v6-shared-safari .v6-btn { min-height: 44px; }
+
+/* UX-B-39 (batch 60): a passive lane item steps aside while a snackbar needs its room (short screens, every layer on) */
+html body .s2g-yield { opacity: 0 !important; pointer-events: none !important; }
+/* UX-B-39 (batch 60): landscape — the spots pill also stops left of the right rail (it ran under the recenter
+   button when raised by the lane: 352–1,540 px² in 6 of 14 combinations at 780×390) */
+@media (orientation: landscape) and (max-height: 500px) { .v6-spots-pill { right: 64px !important; } }

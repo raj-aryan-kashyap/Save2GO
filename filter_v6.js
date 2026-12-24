@@ -139,9 +139,18 @@
     // on-screen keyboard. Before: fixed at nav bar + 20 px (96 px), which only cleared the 69 px filter footer by
     // chance and sat under a taller footer or the keyboard. Duration (8 s with an action, batch 18), pause on hold
     // and the 59×44 px Undo (batch 24) and the dialog queue (batch 25) were already done.
+    // UX-0-15 (batch 59, 24 Dec 2026): ONE bottom feedback slot. bottomNeed() is the clearance the slot needs
+    // (sheet footer / keyboard / map overlay lane); the snackbar and the toast (ui_v6.js placeToast) both use it, and
+    // the toast stacks 8 px above a visible snackbar. Before: toasts sat at the top under the header, snackbars at the bottom.
     function placeSnack(el) {
-        if (!el || el.classList.contains('is-top')) { if (el) el.style.bottom = ''; return; }
+        if (!el || el.classList.contains('is-top')) { if (el) el.style.bottom = ''; if (typeof window.s2gPlaceToast === 'function') window.s2gPlaceToast(); return; }
         el.style.bottom = '';
+        const need = bottomNeed();
+        const base = parseFloat(getComputedStyle(el).bottom) || 0;
+        if (need > base) el.style.bottom = Math.round(need) + 'px';
+        if (typeof window.s2gPlaceToast === 'function') window.s2gPlaceToast();
+    }
+    function bottomNeed() {
         let need = 0;
         const foots = [...document.querySelectorAll('.v6-sheet.is-open .v6-ffoot')].filter(f => f.offsetParent && f.getBoundingClientRect().height);
         const foot = foots[foots.length - 1];
@@ -154,9 +163,9 @@
             const t = window.s2gOverlayLaneTop();
             if (t != null) need = Math.max(need, window.innerHeight - t + 8);
         }
-        const base = parseFloat(getComputedStyle(el).bottom) || 0;
-        if (need > base) el.style.bottom = Math.round(need) + 'px';
+        return need;
     }
+    window.s2gBottomNeed = bottomNeed;   // UX-0-15 (batch 59): shared by the toast
     window.s2gPlaceSnack = placeSnack;   // UX-B-39 (batch 50): re-placed when the overlay lane changes
     // UX-0-07 / UX-E-15 / UX-F-03 (batch 37, 23 Dec 2026): every v6Snack(msg, 'Undo', fn) now goes through ONE undo
     // service, window.s2gUndo (below), so no caller had to change what its Undo does. Before: an Undo snack was only
@@ -215,7 +224,8 @@
         b.onclick = () => { el.classList.remove('is-on'); el._act = null; if (onAction) onAction(); };
         el.classList.add('is-on');
         clearTimeout(_snackTimer);
-        armSnack(el, ms, () => { el.classList.remove('is-on'); el._act = null; });
+        armSnack(el, ms, () => { el.classList.remove('is-on'); el._act = null; if (typeof window.s2gPlaceToast === 'function') window.s2gPlaceToast(); });
+        if (typeof window.s2gPlaceToast === 'function') requestAnimationFrame(() => window.s2gPlaceToast());   // UX-0-15 (batch 59): toast moves above
     }
 
     window.v6Snack = snack;
@@ -271,18 +281,18 @@
     function undoRun(e, fromSnack) {
         const top = undoLive().pop();
         if (!e || e.state !== 'live') return false;
-        if (top && top !== e) { if (typeof window.v6Toast === 'function') v6Toast('Undo the newer change first', 3000, 'warn'); return false; }
+        if (top && top !== e) { if (typeof window.v6Toast === 'function') v6Notify('warn', 'Undo the newer change first', { ms: 3000 }); return false; }
         e.state = 'undone'; undoStat('tapped');
         const seq = _snackSeq;
         _undoSynced = false; _undoRunning = true;
         try { for (let i = e.undos.length - 1; i >= 0; i--) e.undos[i](); }   // a group is reverted newest first
-        catch (err) { e.state = 'failed'; if (typeof window.v6Toast === 'function') v6Toast("Couldn't undo that. Change it back by hand.", 6000, 'error'); }
+        catch (err) { e.state = 'failed'; if (typeof window.v6Toast === 'function') v6Notify('error', "Couldn't undo that. Change it back by hand.", { ms: 6000 }); }
         finally { _undoRunning = false; }
         if (e.state === 'undone') {
             e.flashes.forEach(undoFlash);
             if (_undoSynced && navigator.onLine === false && typeof window.v6Toast === 'function') {
                 const n = e.undos.length;
-                setTimeout(() => v6Toast(n > 1 ? `${n} changes undone · will sync when online` : 'Undone · will sync when online', 4000, 'info'), 0);
+                setTimeout(() => v6Notify('info', n > 1 ? `${n} changes undone · will sync when online` : 'Undone · will sync when online', { ms: 4000 }), 0);
             }
         }
         paintHubUndo(); paintUndoSheet();
