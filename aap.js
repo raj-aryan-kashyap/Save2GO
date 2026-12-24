@@ -232,6 +232,134 @@ async function _reverseGeocode(lat, lon) {
 // --- GLOBAL SHARED APPLICATION ENGINE MEMORY STATE ---
 let currentUser = localStorage.getItem('compass_user');
 let registeredUsersList = []; // cached from get_users fetch; used for profile rename duplicate check
+
+// UX-0-19 (batch 55, 24 Dec 2026): privacy-first measurement, local only. s2gMetrics.count('name') adds 1 to a named
+// counter on this phone. Nothing is sent (no fetch, no beacon); no place names, coordinates or typed text — names are
+// fixed event ids [a-z0-9_]. One key per profile: s2g_metrics_<profile_slug> = { since, c: { name: n } }, capped at
+// 60 names and 4 KB. Shown in Settings › Privacy and data ("Usage counts on this phone", with Clear) and included in
+// Export my data. "Remove data from this phone" clears it; Log out keeps it. Before: no counters at all, so no
+// backlog "Measure" line could be read.
+window.s2gMetrics = (function () {
+    const MAX_NAMES = 60, MAX_BYTES = 4096, PRE = 's2g_metrics_';
+    const slug = n => String(n || '').trim().toLowerCase().replace(/\s+/g, '_') || '_';
+    const key = u => PRE + slug(u !== undefined ? u : (function () { try { return currentUser; } catch (_) { return ''; } })());
+    const read = u => { try { const o = JSON.parse(localStorage.getItem(key(u)) || 'null'); return (o && o.c) ? o : { since: Date.now(), c: {} }; } catch (_) { return { since: Date.now(), c: {} }; } };
+    function count(name, by) {
+        const n = String(name || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40);
+        if (!n) return;
+        try {
+            const o = read();
+            if (!(n in o.c) && Object.keys(o.c).length >= MAX_NAMES) return;   // cap: no new names past 60
+            o.c[n] = Math.min(999999, (o.c[n] || 0) + (by || 1));
+            const s = JSON.stringify(o);
+            if (s.length <= MAX_BYTES) localStorage.setItem(key(), s);
+        } catch (_) {}   // private mode / storage full: never break the app
+    }
+    function snapshot(u) {
+        const o = read(u);
+        let j = {}; try { j = JSON.parse(localStorage.getItem('s2g_journey_v1') || '{}') || {}; } catch (_) {}
+        return { since: o.since, counts: Object.assign({}, o.c), journey: { first_open: j.firstOpen || null, profile_created: j.profileAt || null, first_spot: j.firstSpotAt || null, first_trip: j.firstTripAt || null } };
+    }
+    function clear(u) { try { localStorage.removeItem(key(u)); } catch (_) {} }
+    function restore(u, raw) { try { if (raw) localStorage.setItem(key(u), raw); } catch (_) {} }
+    function raw(u) { try { return localStorage.getItem(key(u)); } catch (_) { return null; } }
+    function move(oldU, newU) { if (key(oldU) === key(newU)) return; const r = raw(oldU); if (r != null) { restore(newU, r); clear(oldU); } }
+    return { count, snapshot, clear, restore, raw, move, key };
+})();
+
+// UX-A-07 (batch 55, 24 Dec 2026): profiles used on this phone. The landing and Switch profile list only these
+// (most recent first). Before: every profile on the server (get_users) was listed to anyone with the link.
+// s2g_device_profiles = [{ name, at }], max 12. Seeded once from what this phone already holds: the signed-in profile
+// and names whose per-profile trip/filter keys exist here. get_users is still used, but only to check a typed name.
+const S2G_DEVICE_PROFILES_KEY = 's2g_device_profiles';
+function s2gDeviceProfiles() {
+    let a = null;
+    try { a = JSON.parse(localStorage.getItem(S2G_DEVICE_PROFILES_KEY) || 'null'); } catch (_) {}
+    if (!Array.isArray(a)) {
+        a = [];
+        const slug = n => String(n || '').trim().toLowerCase().replace(/\s+/g, '_');
+        let known = []; try { known = JSON.parse(localStorage.getItem('compass_registered_users') || '[]'); } catch (_) {}
+        const seen = new Set();
+        const add = n => { if (n && !seen.has(slug(n))) { seen.add(slug(n)); a.push({ name: String(n), at: 0 }); } };
+        try { if (localStorage.getItem('compass_user')) add(localStorage.getItem('compass_user')); } catch (_) {}
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i) || '';
+                let s = null;
+                if (k.indexOf('compass_itins_') === 0) s = k.slice(14);
+                else if (k.indexOf('v6_itin_pending_') === 0) s = k.slice(16);
+                else if (k.indexOf('s2g_filters_') === 0) s = k.slice(12);
+                if (s) add(known.find(x => typeof x === 'string' && slug(x) === s) || null);
+            }
+        } catch (_) {}
+        try { localStorage.setItem(S2G_DEVICE_PROFILES_KEY, JSON.stringify(a)); } catch (_) {}
+    }
+    return a.filter(e => e && e.name).sort((x, y) => (y.at || 0) - (x.at || 0)).map(e => e.name);
+}
+// UX-F-13 (batch 56, 24 Dec 2026): pick or create a profile from the shared-trip viewer, without leaving it.
+// Only this phone's profiles are offered; a typed name that someone else already uses is refused (it would open
+// their trips), the same rule as the profile screen. A new name goes through the normal create path (register,
+// offline queue, first-run card), so nothing else changes.
+window.s2gShareProfiles = () => { try { return s2gDeviceProfiles(); } catch (_) { return []; } };
+window.s2gProfileFromShare = async function (name, isNew) {
+    name = String(name || '').trim();
+    const dev = window.s2gShareProfiles();
+    const real = dev.find(n => n.toLowerCase() === name.toLowerCase());
+    if (real) {
+        localStorage.setItem('compass_user', real); currentUser = real;
+        _s2gShareLoadTrips(real);
+        s2gRememberDeviceProfile(real);
+        const m = document.getElementById('userModal'); if (m) m.classList.add('hidden');
+        initializeSessionDashboard();
+        return { ok: true, user: real };
+    }
+    if (s2gNameLength(name) < S2G_MIN_NAME) return { ok: false, why: 'short' };
+    if ((registeredUsersList || []).some(u => String(u).toLowerCase() === name.toLowerCase())) return { ok: false, why: 'taken' };
+    const inp = document.getElementById('customUsernameInput'), dd = document.getElementById('user-dropdown-select');
+    if (!inp) return { ok: false, why: 'failed' };
+    if (dd) dd.value = '';
+    inp.value = name;
+    await handleInitialLoginSubmit();
+    if (currentUser) _s2gShareLoadTrips(currentUser);
+    return currentUser ? { ok: true, user: currentUser } : { ok: false, why: 'failed' };
+};
+// The viewer opened with no profile, so the trip list in memory is the no-profile one: load this profile's own
+// trips before the copy is added (otherwise the copy would be saved together with trips that aren't theirs).
+function _s2gShareLoadTrips(user) {
+    try { savedItineraries = JSON.parse(localStorage.getItem(`compass_itins_${String(user).trim().toLowerCase().replace(/\s+/g, '_')}`) || '[]'); } catch (_) { savedItineraries = []; }
+    try { activeItineraryId = null; activeItineraryDayTracker = 0; } catch (_) {}
+}
+function s2gRememberDeviceProfile(name, oldName) {
+    if (!name) return;
+    const low = s => String(s || '').trim().toLowerCase();
+    s2gDeviceProfiles();
+    let a = []; try { a = JSON.parse(localStorage.getItem(S2G_DEVICE_PROFILES_KEY) || '[]') || []; } catch (_) {}
+    a = a.filter(e => e && low(e.name) !== low(name) && (!oldName || low(e.name) !== low(oldName)));
+    a.unshift({ name: String(name), at: Date.now() });
+    try { localStorage.setItem(S2G_DEVICE_PROFILES_KEY, JSON.stringify(a.slice(0, 12))); } catch (_) {}
+}
+// UX-A-07 (batch 55): "Use another profile" — the person types the exact name; one get_users read, case-insensitive,
+// trimmed. Returns { state: 'found', name } | { state: 'none' } | { state: 'offline' } | { state: 'error' }.
+// Only the match is shown; other names never reach the screen.
+async function s2gLookupProfile(typed) {
+    const t = String(typed || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!t) return { state: 'none' };
+    if (navigator.onLine === false) return { state: 'offline' };
+    let list;
+    try {
+        const r = await fetch(`${BACKEND_URL}?action=get_users`);
+        if (!r.ok) throw new Error('get_users ' + r.status);
+        list = await r.json();
+    } catch (e) { return { state: navigator.onLine === false ? 'offline' : 'error' }; }
+    if (!Array.isArray(list)) return { state: 'error' };
+    registeredUsersList = list.slice();
+    try { localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList)); } catch (_) {}
+    const hit = list.find(u => String(u).trim().replace(/\s+/g, ' ').toLowerCase() === t);
+    return hit ? { state: 'found', name: String(hit) } : { state: 'none' };
+}
+window.s2gLookupProfile = s2gLookupProfile;
+window.s2gDeviceProfiles = s2gDeviceProfiles;
+window.s2gRememberDeviceProfile = s2gRememberDeviceProfile;
 let deviceId = localStorage.getItem('compass_device_id') || generateAndSaveDeviceId();
 let travelSpots = JSON.parse(localStorage.getItem('compass_cache')) || [];
 let checkedFilterStateArray = JSON.parse(localStorage.getItem('compass_active_filters')) || [];
@@ -556,6 +684,9 @@ function setupNativePullToRefreshGestures() {
 // ----------------- AUTH & SYNC -----------------
 /** Shared helper — renders a users array into both dropdowns at once */
 function _fillUserDropdowns(users) {
+    // UX-A-07 (batch 55, 24 Dec 2026): the hidden selects hold only this phone's profiles (before: every server name
+    // was in the DOM). registeredUsersList keeps the full list in memory for duplicate checks only.
+    users = s2gDeviceProfiles();
     const optionsHTML = '<option value="">Choose your profile</option>'   /* UX-0-12 (batch 35): was "Select User" */
         + users.map(u => `<option value="${u}">${u}</option>`).join('');
     const loginDrop   = document.getElementById('user-dropdown-select');
@@ -741,8 +872,10 @@ function _s2gRenameLocalProfile(oldName, newName) {
     const slug = n => String(n || '').trim().toLowerCase().replace(/\s+/g, '_');
     ['compass_itins_', 'compass_itin_sync_', 'v6_itin_pending_'].forEach(pre => {
         const v = localStorage.getItem(pre + slug(oldName));
-        if (v != null) { localStorage.setItem(pre + slug(newName), v); localStorage.removeItem(pre + slug(oldName)); }
+        if (v != null && slug(oldName) !== slug(newName)) { localStorage.setItem(pre + slug(newName), v); localStorage.removeItem(pre + slug(oldName)); }
     });
+    s2gRememberDeviceProfile(newName, oldName);   // UX-A-07 (batch 55)
+    if (window.s2gMetrics) s2gMetrics.move(oldName, newName);   // UX-0-19 (batch 55)
     if (String(currentUser || '').toLowerCase() === String(oldName).toLowerCase()) {
         currentUser = newName; localStorage.setItem('compass_user', newName);
         if (typeof window.v6RefreshAvatar === 'function') { try { window.v6RefreshAvatar(); } catch (_) {} }
@@ -848,6 +981,7 @@ async function _s2gHandleInitialLoginSubmit() {
 
     localStorage.setItem('compass_user', selectedUser);
     currentUser = selectedUser;
+    s2gRememberDeviceProfile(selectedUser);   // UX-A-07 (batch 55): listed on this phone's landing from now on
     document.getElementById('userModal').classList.add('hidden');
     initializeSessionDashboard();
 }
@@ -885,8 +1019,11 @@ function validateLandingRegisterInput() {
     }
 
     minCharWarn.classList.add('hidden');
-    const nameTaken = registeredUsersList.some(u => u.toLowerCase() === val.toLowerCase());
+    const nameTaken = registeredUsersList.find(u => String(u).trim().toLowerCase() === val.toLowerCase());
     if (nameTaken) {
+        // UX-A-07 (batch 55): the typed name doubles as the lookup: "Sign in as Maya" (only the typed match is shown)
+        const sb = document.getElementById('landingTakenSignIn');
+        if (sb) { sb.dataset.name = nameTaken; sb.textContent = `Sign in as ${nameTaken}`; }
         nameTakenWarn.classList.remove('hidden');
         _setBeginBtnState(beginBtn, false);
     } else {
@@ -980,6 +1117,8 @@ async function syncData(isManualForce) {
             try { localStorage.setItem('s2g_last_sync_at', String(Date.now())); } catch (_) {}   // UX-A-04: "Up to date · 14:32"
             travelSpots = (typeof _s2gApplySpotQueue === 'function') ? _s2gApplySpotQueue(cloudData) : cloudData;   // UX-E-01 (batch 33): keep queued star/visited changes
             if (typeof _s2gApplyAddQueue === 'function') travelSpots = _s2gApplyAddQueue(travelSpots);   // UX-E-29 (batch 42): adds not sent yet stay listed
+            if (typeof _s2gApplyEditQueue === 'function') travelSpots = _s2gApplyEditQueue(travelSpots);   // UX-E-28 (batch 56): removed spots stay hidden, waiting edits stay
+            if (typeof window.s2gFlushSpotEdits === 'function' && localStorage.getItem('s2g_spot_edits')) setTimeout(() => window.s2gFlushSpotEdits(), 0);   // UX-E-28: try waiting edits again
             localStorage.setItem('compass_cache', JSON.stringify(travelSpots));
             // Start geocoding city centres for spots with missing coordinates as early
             // as possible — before the user navigates to the map tab.  The guard handles
@@ -1216,6 +1355,9 @@ function _s2gAfterSpotSaved(v) {
     const hidden = typeof window.v6SpotsIsShown === 'function' && !window.v6SpotsIsShown(target);
     if (hidden) target.force = true;
     if (typeof window.v6Snack === 'function') window.v6Snack(hidden ? `Saved ${v.name}. Hidden by your filters` : `Saved ${v.name}`, hidden ? 'Show anyway' : 'Show', show, 8000);
+    // UX-E-28 (batch 56, 24 Dec 2026): an add can be undone from Account › Recent changes ("Added X · Undo"), without
+    // replacing the "Saved X · Show" snack. Undo removes the new row softly (Recently removed keeps it for 7 days).
+    if (window.s2gUndo && typeof window.s2gUndoAdd === 'function') window.s2gUndo.push({ label: `Added ${v.name}`, undo: () => window.s2gUndoAdd({ id: v.id, name: v.name, city: v.city }), ttl: 8000, silent: true });
     // UX-A-32 / UX-A-12 (batch 48, 24 Dec 2026): a save is the first win: record it, show "First spot saved · Plan a trip"
     // once for a new profile, and (iPhone Safari only) the one-time Add to Home Screen tip after it. ui_v6.js s2gOnSpotSaved.
     if (typeof window.s2gOnSpotSaved === 'function') { try { window.s2gOnSpotSaved({ name: v.name, city: v.city }); } catch (_) {} }
@@ -1229,6 +1371,7 @@ async function submitNewSpotToCloud() {
     // and any text passed as a link. Now: message under the field, focus moves there, values trimmed,
     // links normalised (https:// added, tracking stripped, javascript:/ftp: rejected).
     // UX-E-09 (batch 11): City/Category are matched to an existing spelling ("paris" → "Paris").
+    if (window.__s2gEditingId != null) return _s2gSubmitEdit();   // UX-E-28 (batch 56): edit mode saves changes, not a new row
     const submitBtn = document.getElementById('form-submit-btn');
     let url, mapsUrl, city, cat, keyword, notes;
     if (typeof window.v6ValidateAddSpot === 'function') {
@@ -1265,7 +1408,7 @@ async function submitNewSpotToCloud() {
         _s2gClearAddForm();
         toggleQuickAddModal(false);
         // UX-E-05 (batch 21, 21 Dec 2026): confirm by name and show the row at once (local "Saved, syncing" row + snack).
-        _s2gAfterSpotSaved({ name: keyword, city: city || 'Global', category: cat || 'General', notes, url, mapsUrl, priority: entry.priority });
+        _s2gAfterSpotSaved({ name: keyword, city: city || 'Global', category: cat || 'General', notes, url, mapsUrl, priority: entry.priority, id: res.id });
         return;
     }
     if (res.out === 'offline') { _s2gQueueAddFromForm(entry, 'offline'); return; }
@@ -1318,7 +1461,7 @@ async function _s2gPostAdd(e) {   // → { out: 'sent' | 'offline' | 'failed', w
             client_id: e.cid, deviceMeta: cachedHardwareString }) });
         let j = null; try { j = await r.json(); } catch (_) {}
         if (j && j.result === 'error') return { out: 'failed', why: 'server' };
-        return (r.ok || r.type === 'opaque') ? { out: 'sent' } : { out: 'failed', why: 'server' };
+        return (r.ok || r.type === 'opaque') ? { out: 'sent', id: j && j.id != null ? j.id : null } : { out: 'failed', why: 'server' };   // UX-E-28 (batch 56): the new script returns the row id
     } catch (err) {
         if (navigator.onLine === false) return { out: 'offline' };
         return { out: 'failed', why: err && err.name === 'AbortError' ? 'timeout' : 'net' };
@@ -1400,6 +1543,245 @@ setTimeout(() => {   // left over from a previous session (and drop stale queued
     try { if (_s2gAddQueue().length || (travelSpots || []).some(x => x && x._queued)) _s2gAddRefreshRows(); } catch (_) {}
     if (_s2gAddQueue().length) _s2gAddFlushThenSync();
 }, 4200);
+
+// ── UX-E-28 (batch 56, 24 Dec 2026): fix or remove a saved spot ──────────────────────────────────────────────
+// Before: the app could only add a spot or change its star / visited value. A typo, a wrong city from the AI or a
+// test row stayed in the shared sheet; the only fix was opening the Google Sheet. Now:
+//  · "Edit details" (spot card › Details) opens the Add sheet in an edit mode with the same fields and validation
+//    (batches 11 / 42 / 51). Only changed fields are sent (update_spot); a new Google Maps link with a position
+//    also moves the pin; coordinates are never cleared. Undo puts the old values back.
+//  · "Remove from list" hides the spot on this phone at once and shows "Removed X · Undo" (10 s, s2gUndo). The
+//    server is told only after the Undo window (remove_spot: the row is marked, never deleted). A copy stays in
+//    "Recently removed" (Saved spots, 7 days) and Restore brings it back (restore_spot if it was already sent).
+//  · Every change waits in s2g_spot_edits until the Sheet confirms (cors + text/plain, like batch 33/42). If the
+//    Sheet still runs the old script ("Invalid Action Key"), the change stays on this phone and the row says
+//    "Will sync after the Sheet is updated"; it is sent again on every launch / sync, so nothing is lost.
+const _S2G_EDIT_Q = 's2g_spot_edits', _S2G_SPOT_TRASH = 's2g_spot_trash_v1', _S2G_SPOT_TRASH_MS = 7 * 86400000, _S2G_RM_WINDOW = 10500;
+const _S2G_EDIT_FIELDS = ['spot_name', 'city', 'category', 'notes', 'instagram_url', 'maps_url'];
+let _s2gEditFlushing = null, _s2gEditNeedsSaid = false, _s2gEditOpening = false, _s2gEditDraft = null;
+window.__s2gEditingId = null;
+function _s2gEditQ() { try { const o = JSON.parse(localStorage.getItem(_S2G_EDIT_Q) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (_) { return {}; } }
+function _s2gEditQSave(o) {
+    try { if (Object.keys(o).length) localStorage.setItem(_S2G_EDIT_Q, JSON.stringify(o)); else localStorage.removeItem(_S2G_EDIT_Q); return true; }
+    catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't keep this change on the phone: storage is full. Stay online so it can be sent.", 0, 'error'); return false; }
+}
+function _s2gSpotTrash() { try { const a = JSON.parse(localStorage.getItem(_S2G_SPOT_TRASH) || '[]'); return Array.isArray(a) ? a.filter(e => e && e.spot && Date.now() - e.at < _S2G_SPOT_TRASH_MS) : []; } catch (_) { return []; } }
+function _s2gSpotTrashSave(a) {
+    try { if (a.length) localStorage.setItem(_S2G_SPOT_TRASH, JSON.stringify(a)); else localStorage.removeItem(_S2G_SPOT_TRASH); }
+    catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't keep a copy in Recently removed: phone storage is full. Undo still works for a few seconds.", 6000, 'warn'); }
+}
+const _s2gSpotById = id => (travelSpots || []).find(x => String(x.rowid) === String(id));
+function _s2gSpotsChanged() {
+    try { localStorage.setItem('compass_cache', JSON.stringify((travelSpots || []).filter(x => !x._queued))); } catch (_) {}
+    try { if (typeof renderList === 'function') renderList(); } catch (_) {}
+    try { if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap(); } catch (_) {}
+    try { if (typeof window.v6SpotsPaintSync === 'function') window.v6SpotsPaintSync(); } catch (_) {}
+}
+// A sync must not bring back a removed spot or undo an edit that is still waiting: re-apply the queue on top.
+function _s2gApplyEditQueue(list) {
+    list = list || [];
+    // removed here and already sent: keep it hidden even if a cached or not-yet-updated reply still lists it (Restore brings it back)
+    const gone = new Set(_s2gSpotTrash().map(e => String(e.spot.rowid)));
+    if (gone.size) list = list.filter(x => !gone.has(String(x.rowid)));
+    Object.values(_s2gEditQ()).forEach(e => {
+        let i = list.findIndex(x => String(x.rowid) === String(e.rowId));
+        if (e.vis === 'remove') { if (i >= 0) list.splice(i, 1); return; }
+        if (e.vis === 'restore' && i < 0 && e.spot) { list.push(Object.assign({}, e.spot)); i = list.length - 1; }
+        if (i < 0) return;
+        const s = list[i];
+        if (e.fields) Object.assign(s, e.fields);
+        if (e.loc) { s.latitude = String(e.loc.lat); s.longitude = String(e.loc.lng); }
+    });
+    return list;
+}
+window.s2gSpotEditState = id => { const e = _s2gEditQ()[String(id)]; if (!e || (e.notBefore && Date.now() < e.notBefore)) return null; return e.state || 'waiting'; };
+window.s2gSpotEditsInfo = function () {
+    const v = Object.values(_s2gEditQ()).filter(e => !(e.notBefore && Date.now() < e.notBefore));
+    return { waiting: v.length, needs: v.filter(e => e.state === 'needs_script').length, failed: v.filter(e => e.state === 'failed').length };
+};
+window.s2gSpotTrashList = () => _s2gSpotTrash().slice().reverse();
+async function _s2gPostSpotEdit(body) {   // → { out: 'sent' | 'offline' | 'failed' | 'needs_script', why }
+    if (navigator.onLine === false) return { out: 'offline' };
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = ac ? setTimeout(() => ac.abort(), 20000) : null;
+    try {
+        const r = await fetch(API_URL, { method: 'POST', mode: 'cors', signal: ac ? ac.signal : undefined, body: JSON.stringify(Object.assign({ user: (typeof currentUser !== 'undefined' && currentUser) || '', deviceMeta: cachedHardwareString }, body)) });
+        let j = null; try { j = JSON.parse(await r.text()); } catch (_) {}
+        if (j && j.result === 'success') return { out: 'sent' };
+        if (j && j.result === 'error') return /invalid action|unknown action/i.test(String(j.error || '')) ? { out: 'needs_script' } : { out: 'failed', why: 'server' };
+        return { out: 'failed', why: r.ok ? 'bad_reply' : 'server' };   // an unreadable reply is not proof it was saved
+    } catch (err) {
+        if (navigator.onLine === false) return { out: 'offline' };
+        return { out: 'failed', why: err && err.name === 'AbortError' ? 'timeout' : 'net' };
+    } finally { if (t) clearTimeout(t); }
+}
+window.s2gFlushSpotEdits = function () {
+    if (_s2gEditFlushing) return _s2gEditFlushing;
+    if (navigator.onLine === false || !Object.keys(_s2gEditQ()).length) return Promise.resolve({ sent: 0, needs: 0, failed: 0 });
+    let again = false;
+    _s2gEditFlushing = (async () => {
+        const res = { sent: 0, needs: 0, failed: 0 };
+        for (const id of Object.keys(_s2gEditQ())) {
+            let q = _s2gEditQ(); const e = q[id]; if (!e) continue;
+            if (e.notBefore && Date.now() < e.notBefore) continue;   // still inside its Undo window
+            const sig = JSON.stringify([e.fields, e.loc, e.vis]);
+            e.state = 'sending'; _s2gEditQSave(q);
+            let r = { out: 'sent' };
+            if (e.fields || e.loc) r = await _s2gPostSpotEdit(Object.assign({ action: 'update_spot', rowId: e.rowId, spot: e.name, fields: e.fields || {} }, e.loc ? { set_location: true, latitude: e.loc.lat, longitude: e.loc.lng } : {}));
+            if (r.out === 'sent' && e.vis) r = await _s2gPostSpotEdit({ action: e.vis === 'remove' ? 'remove_spot' : 'restore_spot', rowId: e.rowId, spot: e.name });
+            q = _s2gEditQ(); const cur = q[id];
+            if (cur) {
+                if (JSON.stringify([cur.fields, cur.loc, cur.vis]) !== sig) { cur.state = 'waiting'; again = true; }   // changed while sending: send the newest
+                else if (r.out === 'sent') { delete q[id]; res.sent++; if (e.vis === 'remove') _s2gSpotTrashSave(_s2gSpotTrash().map(x => String(x.spot.rowid) === String(id) ? Object.assign(x, { sent: true }) : x)); }
+                else { cur.state = r.out === 'offline' ? 'waiting' : r.out; if (r.out === 'needs_script') res.needs++; if (r.out === 'failed') res.failed++; }
+                _s2gEditQSave(q);
+            }
+            if (r.out === 'offline') break;
+        }
+        return res;
+    })().finally(() => { _s2gEditFlushing = null; try { if (typeof renderList === 'function') renderList(); } catch (_) {} if (again) setTimeout(window.s2gFlushSpotEdits, 300); });
+    return _s2gEditFlushing.then(res => {
+        if (res.needs && !_s2gEditNeedsSaid && typeof window.v6Toast === 'function') {
+            _s2gEditNeedsSaid = true;
+            window.v6Toast(`Kept on this phone. ${res.needs === 1 ? 'This spot change' : `${res.needs} spot changes`} will sync after the Sheet is updated.`, 7000, 'warn');
+        }
+        if (res.failed && typeof window.v6Toast === 'function') window.v6Toast(`Couldn't send ${res.failed === 1 ? '1 spot change' : `${res.failed} spot changes`}. Kept on this phone; Retry from Saved spots.`, 6000, 'warn');
+        return res;
+    });
+};
+window.addEventListener('online', () => setTimeout(window.s2gFlushSpotEdits, 700));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Object.keys(_s2gEditQ()).length) window.s2gFlushSpotEdits(); });
+setTimeout(() => { if (Object.keys(_s2gEditQ()).length) window.s2gFlushSpotEdits(); }, 4400);   // left over from a previous session
+
+function _s2gSpotUsedIn(id) {   // "Day 2 of Paris trip" for the first trip that has this spot as a stop
+    try {
+        for (const it of (savedItineraries || [])) {
+            const d = (it.days || []).findIndex(day => ((day && day.timeline) || []).some(x => String(x.rowid) === String(id)));
+            if (d >= 0) return `Day ${d + 1} of ${it.title || 'a trip'}`;
+        }
+    } catch (_) {}
+    return '';
+}
+function _s2gNotYetSaved(s) {
+    if (typeof window.v6Toast === 'function') window.v6Toast(s && s._queued ? 'This spot is still waiting to be added. You can edit or remove it once it is saved.' : 'Still syncing this spot. Try again in a moment.', 3500, 'info');
+}
+// Remove (soft): hide here now, tell the Sheet after the Undo window
+window.s2gRemoveSpot = function (id, opts) {
+    opts = opts || {};
+    const s = _s2gSpotById(id); if (!s) return false;
+    if (s._pending) { _s2gNotYetSaved(s); return false; }
+    const copy = JSON.parse(JSON.stringify(s)); delete copy._edit;
+    travelSpots = (travelSpots || []).filter(x => String(x.rowid) !== String(id));
+    const trash = _s2gSpotTrash().filter(x => String(x.spot.rowid) !== String(id));
+    let by = ''; try { by = currentUser || ''; } catch (_) {}
+    trash.push({ at: Date.now(), by, spot: copy, sent: false }); _s2gSpotTrashSave(trash);
+    const q = _s2gEditQ(), key = String(id);
+    q[key] = Object.assign(q[key] || {}, { rowId: copy.rowid, name: copy.spot_name, vis: 'remove', spot: copy, state: 'waiting', ts: Date.now(), notBefore: Date.now() + (opts.now ? 0 : _S2G_RM_WINDOW) });
+    _s2gEditQSave(q);
+    try { if (typeof dismissMapDetailTrayHUDCard === 'function') dismissMapDetailTrayHUDCard(); } catch (_) {}
+    _s2gSpotsChanged();
+    setTimeout(() => window.s2gFlushSpotEdits(), (opts.now ? 0 : _S2G_RM_WINDOW) + 100);
+    const used = _s2gSpotUsedIn(id);
+    const label = `Removed ${copy.spot_name || 'spot'}${used ? ` · still a stop in ${used}` : ''}`;
+    if (!opts.silent) {
+        if (window.s2gUndo) window.s2gUndo.push({ label, undo: () => window.s2gRestoreSpot(id, true), ttl: 10000 });
+        else if (typeof window.v6Snack === 'function') window.v6Snack(label, 'Undo', () => window.s2gRestoreSpot(id, true), 10000);
+    }
+    return true;
+};
+window.s2gRestoreSpot = function (id, viaUndo) {
+    const key = String(id);
+    const e = _s2gSpotTrash().find(x => String(x.spot.rowid) === key);
+    if (!e) { if (typeof window.v6Toast === 'function') window.v6Toast('That spot is no longer in Recently removed.', 3500, 'info'); return false; }
+    _s2gSpotTrashSave(_s2gSpotTrash().filter(x => String(x.spot.rowid) !== key));
+    const q = _s2gEditQ(), cur = q[key];
+    // not sent yet → the Sheet still lists it, only this phone changes; already sent (or maybe sent) → restore_spot
+    const notSent = cur && cur.vis === 'remove' && cur.state !== 'sending' && !e.sent;
+    if (notSent) { delete cur.vis; delete cur.notBefore; delete cur.spot; if (!cur.fields && !cur.loc) delete q[key]; }
+    else { q[key] = Object.assign(cur || {}, { rowId: e.spot.rowid, name: e.spot.spot_name, vis: 'restore', spot: e.spot, state: 'waiting', ts: Date.now() }); delete q[key].notBefore; }
+    _s2gEditQSave(q);
+    if (!_s2gSpotById(id)) travelSpots.push(Object.assign({}, e.spot));
+    travelSpots = _s2gApplyEditQueue(travelSpots);
+    _s2gSpotsChanged();
+    if (!notSent) window.s2gFlushSpotEdits();
+    if (!viaUndo && typeof window.v6Toast === 'function') window.v6Toast(`${e.spot.spot_name || 'Spot'} is back in your list`, 3500, 'ok');
+    return true;
+};
+// Edit: the Add sheet in edit mode
+const _S2G_FORM_IDS = ['new-paste', 'new-keyword', 'new-city', 'new-category', 'new-notes', 'new-maps-url', 'new-url'];
+function _s2gEditFormMode(on) {
+    const m = document.getElementById('quickAddModal'); if (!m) return;
+    m.classList.toggle('is-edit', !!on);
+    const t = document.getElementById('quickAddTitle'); if (t) t.textContent = on ? 'Edit spot' : 'Add a spot';
+    const b = document.getElementById('form-submit-btn'); if (b) b.innerHTML = on ? '<i class="fa-solid fa-floppy-disk mr-2" aria-hidden="true"></i> Save changes' : "<i class='fa-solid fa-floppy-disk mr-2'></i> Save spot";
+    ['new-keyword', 'new-url', 'new-maps-url'].forEach(id => { const el = document.getElementById(id); if (el) { el.removeAttribute('aria-invalid'); el.classList.remove('is-invalid'); } });
+    ['new-keyword-err', 'new-url-err', 'new-maps-err', 'new-form-err', 'new-save-err'].forEach(id => { const el = document.getElementById(id); if (el) { el.hidden = true; el.textContent = ''; } });
+}
+function _s2gExitEditMode() {
+    window.__s2gEditingId = null; window.__s2gEditAllowNoLinks = false;
+    _s2gEditFormMode(false);
+    if (_s2gEditDraft) { _S2G_FORM_IDS.forEach((id, i) => { const el = document.getElementById(id); if (el) el.value = _s2gEditDraft[i] || ''; }); _s2gEditDraft = null; }   // an Add draft typed before comes back
+}
+window.s2gOpenEditSpot = function (id) {
+    const s = _s2gSpotById(id); if (!s) return false;
+    if (s._pending) { _s2gNotYetSaved(s); return false; }
+    try { if (typeof dismissMapDetailTrayHUDCard === 'function') dismissMapDetailTrayHUDCard(); } catch (_) {}
+    if (window.__s2gEditingId == null) _s2gEditDraft = _S2G_FORM_IDS.map(i => { const el = document.getElementById(i); return el ? el.value : ''; });
+    window.__s2gEditingId = String(s.rowid);
+    window.__s2gEditOrig = { url: String(s.instagram_url || '').trim(), maps: String(s.maps_url || '').trim() };   // ui_v6.js dupe note: unchanged links are not news
+    window.__s2gEditAllowNoLinks = !String(s.instagram_url || '').trim() && !String(s.maps_url || '').trim();   // an old row with no link can still be fixed
+    const val = { 'new-paste': '', 'new-keyword': s.spot_name || '', 'new-city': /^global$/i.test(s.city || '') ? '' : (s.city || ''), 'new-category': /^general$/i.test(s.category || '') ? '' : (s.category || ''),
+        'new-notes': s.notes || '', 'new-maps-url': s.maps_url || '', 'new-url': s.instagram_url || '' };
+    _S2G_FORM_IDS.forEach(i => { const el = document.getElementById(i); if (el) el.value = val[i]; });
+    _s2gEditOpening = true;
+    try { window.toggleQuickAddModal(true); } finally { _s2gEditOpening = false; }
+    _s2gEditFormMode(true);
+    setTimeout(() => { const n = document.getElementById('new-keyword'); if (n) try { n.focus({ preventScroll: true }); } catch (_) {} }, 80);
+    return true;
+};
+function _s2gSubmitEdit() {
+    const id = window.__s2gEditingId, s = _s2gSpotById(id);
+    if (!s) { toggleQuickAddModal(false); if (typeof window.v6Toast === 'function') window.v6Toast('That spot is no longer in your list.', 3500, 'info'); return; }
+    const v = typeof window.v6ValidateAddSpot === 'function' ? window.v6ValidateAddSpot() : null; if (!v) return;
+    const next = { spot_name: v.name, city: v.city || 'Global', category: v.category || 'General', notes: v.notes || '', instagram_url: v.url || '', maps_url: v.mapsUrl || '' };
+    const fields = {}, prev = {};
+    _S2G_EDIT_FIELDS.forEach(k => { if (String(next[k]) !== String(s[k] == null ? '' : s[k])) { fields[k] = next[k]; prev[k] = s[k] == null ? '' : s[k]; } });
+    // a new Google Maps link with a position moves the pin; no position in the link → the old pin stays (never cleared)
+    let loc = null;
+    if ('maps_url' in fields && next.maps_url) { let dec = next.maps_url; try { dec = decodeURIComponent(dec); } catch (_) {} const m = dec.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || dec.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/); if (m) loc = { lat: +m[1], lng: +m[2] }; }
+    toggleQuickAddModal(false);
+    if (!Object.keys(fields).length && !loc) { if (typeof window.v6Toast === 'function') window.v6Toast('No changes to save', 2500, 'info'); return; }
+    const prevLoc = loc ? { lat: s.latitude, lng: s.longitude } : null;
+    _s2gApplySpotEdit(id, fields, loc);
+    const name = next.spot_name;
+    const off = navigator.onLine === false ? ' · will sync when online' : '';
+    const undo = () => _s2gApplySpotEdit(id, prev, prevLoc && parseFloat(prevLoc.lat) ? { lat: +prevLoc.lat, lng: +prevLoc.lng } : null);
+    if (window.s2gUndo) window.s2gUndo.push({ label: `Saved changes to ${name}${off}`, undo, ttl: 8000 });
+    else if (typeof window.v6Snack === 'function') window.v6Snack(`Saved changes to ${name}${off}`, 'Undo', undo, 8000);
+}
+function _s2gApplySpotEdit(id, fields, loc) {
+    const s = _s2gSpotById(id); if (!s) return;
+    Object.assign(s, fields); if (loc) { s.latitude = String(loc.lat); s.longitude = String(loc.lng); }
+    const q = _s2gEditQ(), key = String(id), cur = q[key] || { rowId: s.rowid };
+    cur.fields = Object.assign(cur.fields || {}, fields); if (loc) cur.loc = loc;
+    cur.name = s.spot_name; cur.state = 'waiting'; cur.ts = Date.now();
+    q[key] = cur; _s2gEditQSave(q);
+    _s2gSpotsChanged();
+    try { const el = document.querySelector('.v6-sl-row[data-id="' + key.replace(/["\\]/g, '') + '"]'); if (el) { el.classList.add('is-flash'); setTimeout(() => el.classList.remove('is-flash'), 1400); } } catch (_) {}
+    window.s2gFlushSpotEdits();
+}
+// Undo an add (Account › Recent changes): removes the row the add created, as soon as the sync has it
+window.s2gUndoAdd = function (t) {
+    const n = x => String(x || '').trim().toLowerCase();
+    const hit = (travelSpots || []).filter(s => !s._pending && (t.id != null ? String(s.rowid) === String(t.id) : (n(s.spot_name) === n(t.name) && n(s.city || 'Global') === n(t.city || 'Global'))))
+        .sort((a, b) => (parseInt(b.rowid, 10) || 0) - (parseInt(a.rowid, 10) || 0))[0];
+    if (!hit) {   // the sync hasn't brought the new row yet: remove it as soon as it does
+        if (!t.waited && window.__s2gAddSync) { if (typeof window.v6Toast === 'function') window.v6Toast(`Removing ${t.name} once it has synced…`, 3000, 'info'); Promise.resolve(window.__s2gAddSync).catch(() => {}).then(() => window.s2gUndoAdd(Object.assign({}, t, { waited: true }))); return; }
+        if (typeof window.v6Toast === 'function') window.v6Toast(`Couldn't find ${t.name} yet. Remove it from its card after the next sync.`, 6000, 'warn'); return;
+    }
+    window.s2gRemoveSpot(hit.rowid, { silent: true, now: true });
+    if (typeof window.v6Toast === 'function') setTimeout(() => window.v6Toast(`Removed ${t.name}. It's in Recently removed for 7 days.`, 4000, 'info'), 0);
+};
 
 // ----------------- UI / TABS / MENUS -----------------
 function switchMasterMenuDashboardTab(targetTabID) {
@@ -1608,6 +1990,8 @@ function closeAllActiveHUDDropdownOverlays() {
 }
 
 function toggleQuickAddModal(show) {
+    // UX-E-28 (batch 56, 24 Dec 2026): the same sheet edits a saved spot; closing it, or opening it to add, leaves edit mode
+    if (window.__s2gEditingId != null && !(show && _s2gEditOpening)) _s2gExitEditMode();
     // UX-E-25 (batch 41, 23 Dec 2026): a form that opens empty starts with "Star this spot" off (a kept draft keeps its switch).
     if (show && ['new-url','new-maps-url','new-city','new-category','new-keyword','new-notes'].every(id => { const el = document.getElementById(id); return !el || !String(el.value || '').trim(); })) s2gSetFormStar(false);
     document.getElementById('quickAddModal').classList.toggle('hidden', !show);
@@ -3888,7 +4272,7 @@ function _wdAgo(ts) { return s2gAgo(ts); }   // kept for older callers
 // UX-D-05 (batch 7): cold open with no cache. Before: "LOADING LIVE DATA..." forever if the
 // fetch failed. Now: skeleton; "Still loading…" at 3 s; at 8 s (or on failure) an error with
 // Retry; a late answer still renders.
-let _wdColdSeq = 0;
+let _wdColdSeq = 0, _wdColdRetried = false;
 function _wdColdLoad(lat, lon) {
     const seq = ++_wdColdSeq;
     const loading = document.getElementById('wdLoading');
@@ -3902,6 +4286,8 @@ function _wdColdLoad(lat, lon) {
     const showError = () => {
         if (settled || seq !== _wdColdSeq) return;
         settled = true;
+        if (window.s2gMetrics) s2gMetrics.count('wx_cold_fail');   // UX-D-05 Measure (batch 55): wx_cold_fail vs wx_retry_ok
+        _wdColdRetried = false;
         const off = navigator.onLine === false;
         loading.setAttribute('role', 'alert');
         loading.innerHTML =
@@ -3915,6 +4301,7 @@ function _wdColdLoad(lat, lon) {
             const key = `${parseFloat(lat).toFixed(3)},${parseFloat(lon).toFixed(3)}`;
             _wdDataCache.delete(key);
             _wdColdLoad(lat, lon);
+            _wdColdRetried = true;   // UX-D-05 Measure (batch 55)
         });
         const st = document.getElementById('wdSyncStatus'); if (st) st.innerHTML = '';
         const cond = document.getElementById('wdCondition'); if (cond) cond.textContent = 'No data yet';
@@ -3929,6 +4316,8 @@ function _wdColdLoad(lat, lon) {
             loading.setAttribute('role', 'status');
             _renderWeatherDrawer(data);       // late answers still render, even after the error showed
             _wdSetSyncStatus('done');
+            if (_wdColdRetried && window.s2gMetrics) s2gMetrics.count('wx_retry_ok');   // UX-D-05 Measure (batch 55)
+            _wdColdRetried = false;
         } else showError();
     }).catch(() => { clearTimeout(t3); clearTimeout(t8); showError(); });
 }
@@ -4951,6 +5340,7 @@ function _sgShareText(o) {
 }
 // Share button: Web Share when the phone has it (system sheet; cancel = nothing), else copy + "Copied" toast.
 async function sgShareTonight() {
+    if (window.s2gMetrics) s2gMetrics.count('sky_share');   // UX-D-33 Measure (batch 55): shares per sessions
     const text = _sgShareText(window._sgShareCtx);
     const toast = (m, ms, tone) => { if (typeof window.v6Toast === 'function') window.v6Toast(m, ms, tone); };
     if (!text) { toast('Tonight\u2019s sky hasn\u2019t loaded yet. Try again in a moment.', 3000, 'info'); return; }
@@ -7475,6 +7865,7 @@ let _cdPickerOpen = false;
  * side 'from' (home) or side 'to' (local).
  */
 function openConverterCurrencyPicker(side) {
+    if (window.s2gMetrics) s2gMetrics.count('cd_picker_opens');   // UX-D-15 Measure (batch 55)
     _cdPickerSide = side;
     _cdPickerOpen = true;
     const panel  = document.getElementById('cdPickerPanel');
@@ -7803,6 +8194,7 @@ function _cdRenderSwitchChip() {
         `<button type="button" class="v6-cd-switch-x" id="cdSwitchDismiss" aria-label="Keep ${_cdToCur}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
     chip.hidden = false;
     document.getElementById('cdSwitchBtn').onclick = () => {
+        if (window.s2gMetrics) s2gMetrics.count('cd_chip_taps');   // UX-D-15 Measure (batch 55): chip taps vs picker opens
         _cdToCur = loc;
         try { localStorage.setItem(_CD_TO_LS_KEY, loc); } catch (_) {}
         const labelEl = document.getElementById('cdLocalCurrencyLabel');
@@ -10013,6 +10405,7 @@ function triggerClearItineraryData() {
  */
 function _s2gSwitchProfileNow(user, restore) {
     if (!user || user === currentUser) return;
+    s2gRememberDeviceProfile(user);   // UX-A-07 (batch 55): this phone now knows this profile
     const prev = {
         user: currentUser,
         itinId: (typeof activeItineraryId !== 'undefined') ? activeItineraryId : null,
@@ -10155,12 +10548,14 @@ function validateProfileRenameInput() {
 
     // 3+ chars — hide min-char warning, check for duplicate name
     minCharWarn.classList.add('hidden');
-    const nameTaken = registeredUsersList.some(u => u.toLowerCase() === val.toLowerCase());
+    // UX-A-30 (batch 55, 24 Dec 2026): a capitalisation fix ("raj" → "Raj") is allowed; only the exact same name is
+    // "already your name". Before: any case-only change was refused. Save re-checks the server list (get_users).
+    const isSelf = !!(currentUser && val === currentUser);
+    const nameTaken = isSelf || registeredUsersList.some(u => u.toLowerCase() === val.toLowerCase() && !(currentUser && u.toLowerCase() === currentUser.toLowerCase()));
     if (nameTaken) {
         // Say *why*: your own current name vs. someone else's
         const msgEl = nameTakenWarn.querySelector('span');
-        if (msgEl) msgEl.textContent = (currentUser && val.toLowerCase() === currentUser.toLowerCase())
-            ? "That's already your name" : 'Name already taken by another profile';
+        if (msgEl) msgEl.textContent = isSelf ? "That's already your name" : 'Name already taken by another profile';
         nameTakenWarn.classList.remove('hidden');
         submitBtn.disabled = true;
         submitBtn.classList.add('opacity-40', 'cursor-not-allowed');
@@ -10185,93 +10580,138 @@ function resetProfileRenameValidationUI() {
     }
 }
 
-function commitProfileRename() {
+// UX-A-30 (batch 55, 24 Dec 2026): Rename profile, honest and safe.
+// What the server's rename_user really does (google_sheet_appscript.gs.txt): it overwrites the name in the
+// RegisteredUsers row (or appends the new name if the old one isn't found) and logs it. It does NOT move
+// ItineraryVault rows (trips are stored per exact user name) and does not check that the new name is free.
+// So the client now: (1) needs a connection (renames are never queued); (2) waits for unsynced trip changes and a
+// profile still waiting to go online; (3) checks the new name with get_users; (4) shows what changes and what doesn't,
+// and asks for the new name typed; (5) sends rename_user as a readable cors request (text/plain body, like batch 33)
+// and treats only { result: "success" } as done; (6) on failure keeps the old name, says so, and offers Retry;
+// (7) after success moves this phone's per-profile data and re-saves this phone's trips online under the new name
+// (sync_itinerary), because the server leaves them under the old one. Case-only renames ("raj" → "Raj") are allowed.
+// Before: the confirm said the name changes "on every device", the POST result was ignored (no-cors-style catch that
+// only logged) and the local rename went ahead even when the request failed; trips stayed under the old name online.
+function _s2gRenameSay(msg) {
+    const f = document.getElementById('settingsRenameField');
+    if (!(window.s2gInlineError && s2gInlineError(f, msg))) { if (typeof v6Toast === 'function') v6Toast(msg, 6000, 'warn'); }
+}
+let _s2gRenameBusy = false;
+async function commitProfileRename() {
     const renameField = document.getElementById('settingsRenameField');
-    if (!renameField || !renameField.value.trim()) return; // button disabled state guards this
-
-    const oldName = currentUser || 'Global Traveller';
-    const newName = renameField.value.trim();
-
-    if (oldName === newName) {
-        // UX-A-29 (batch 39, 23 Dec 2026): a form message → tier 1 under the field (was a result modal)
-        if (!(window.s2gInlineError && s2gInlineError(renameField, 'That\u2019s already your profile name.'))) openSettingsResultModal('info', 'No change', 'That\u2019s already your profile name.');
+    if (!renameField || !renameField.value.trim() || _s2gRenameBusy) return; // button disabled state guards this
+    const btn = document.getElementById('profileRenameSubmitBtn');
+    const oldName = currentUser || '';
+    const newName = renameField.value.trim().replace(/\s+/g, ' ');
+    if (!oldName) return;
+    if (oldName === newName) { _s2gRenameSay('That\u2019s already your profile name.'); return; }
+    if (s2gNameLength(newName) < S2G_MIN_NAME) { _s2gRenameSay('Use at least 2 characters.'); return; }
+    if (navigator.onLine === false) { _s2gRenameSay(`Renaming needs a connection. Your name is still ${oldName}. Try again when you\u2019re online.`); return; }
+    if (window.s2gProfileWaiting && s2gProfileWaiting(oldName)) { _s2gRenameSay('Your profile isn\u2019t online yet. Rename it after it syncs.'); return; }
+    const mine = (_s2gUnsyncedTripChanges() || {}).mine || 0;
+    if (mine) { _s2gRenameSay(`Sync your ${mine === 1 ? 'trip change' : mine + ' trip changes'} first (Settings › Sync now), then rename.`); return; }
+    // availability check against the server list (never only the cached one)
+    _s2gRenameBusy = true;
+    if (window.s2gBusy) s2gBusy(btn, true);
+    let look;
+    try { look = await s2gLookupProfile(newName); } finally { if (window.s2gBusy) s2gBusy(btn, false); _s2gRenameBusy = false; }
+    if (look.state === 'offline') { _s2gRenameSay(`Renaming needs a connection. Your name is still ${oldName}.`); return; }
+    if (look.state === 'error') { _s2gRenameSay('Couldn\u2019t check if that name is free. Check your connection and try again.'); return; }
+    if (look.state === 'found' && look.name.toLowerCase() !== oldName.toLowerCase()) { _s2gRenameSay(`“${newName}” is already a profile. Pick another name.`); return; }
+    _s2gRenameConfirm(oldName, newName);
+}
+function _s2gRenameConfirm(oldName, newName) {
+    if (typeof window.s2gSheet !== 'function') return;
+    const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    let trips = 0; try { trips = (savedItineraries || []).length; } catch (_) {}
+    const tripsLine = trips ? `Your ${trips === 1 ? 'trip' : trips + ' trips'} on this phone move to “${esc(newName)}” and are saved online again under that name.` : 'You have no trips on this phone to move.';
+    s2gSheet('s2gRenameSheet', 'Rename profile',
+        `<p class="v6-b38-lead">Rename “${esc(oldName)}” to “${esc(newName)}”?</p>` +
+        '<h3 class="v6-privacy-h">What changes</h3><ul class="v6-rn-list">' +
+        `<li>Your name in the profile list becomes “${esc(newName)}”.</li><li>${tripsLine}</li></ul>` +
+        '<h3 class="v6-privacy-h">What stays the same</h3><ul class="v6-rn-list">' +
+        '<li>Saved spots aren\u2019t tied to a profile, so they don\u2019t change.</li>' +
+        `<li>Trips already saved online under “${esc(oldName)}” stay there as a copy. Another phone signed in as “${esc(oldName)}” keeps seeing them until you pick “${esc(newName)}” there.</li></ul>` +
+        `<label for="s2gRnConfirm" class="v6-row-sub">Type ${esc(newName)} to confirm</label>` +
+        '<input type="text" id="s2gRnConfirm" class="v6-input" maxlength="30" autocomplete="off" aria-describedby="s2gRnStatus">' +
+        '<p id="s2gRnStatus" class="v6-b38-status" role="status" aria-live="polite"></p>' +
+        '<div class="v6-btn-row"><button type="button" class="v6-btn v6-btn-ghost" data-rn="cancel">Cancel</button>' +
+        '<button type="button" class="v6-btn v6-btn-primary" data-rn="go" disabled>Rename</button></div>',
+        sh => {
+            const inp = sh.querySelector('#s2gRnConfirm'), go = sh.querySelector('[data-rn="go"]'), st = sh.querySelector('#s2gRnStatus');
+            const ok = () => inp.value.trim().replace(/\s+/g, ' ') === newName;
+            inp.addEventListener('input', () => { go.disabled = !ok(); });
+            inp.addEventListener('keydown', e => { if (e.key === 'Enter' && ok()) { e.preventDefault(); go.click(); } });
+            sh.querySelector('[data-rn="cancel"]').onclick = () => s2gCloseSheet('s2gRenameSheet');
+            go.onclick = () => _s2gRenameSend(oldName, newName, sh, go, st);
+            setTimeout(() => { try { inp.focus(); } catch (_) {} }, 120);
+        });
+}
+async function _s2gRenameSend(oldName, newName, sh, go, st) {
+    if (_s2gRenameBusy) return;
+    if (navigator.onLine === false) { st.textContent = `You\u2019re offline. Your name is still ${oldName}. Connect, then try again.`; return; }
+    _s2gRenameBusy = true;
+    if (window.s2gBusy) s2gBusy(go, true);
+    const close = sh.querySelector('.v6-sheet-close'); if (close) close.disabled = true;
+    st.textContent = `Renaming to ${newName}…`;
+    let ok = false;
+    try {
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        const t = ctl ? setTimeout(() => ctl.abort(), 15000) : null;
+        // text/plain body (no custom header) keeps this a simple CORS request so the reply can be read
+        const r = await fetch(BACKEND_URL, { method: 'POST', mode: 'cors', body: JSON.stringify({ action: 'rename_user', old_name: oldName, new_name: newName }), signal: ctl ? ctl.signal : undefined });
+        if (t) clearTimeout(t);
+        let j = null; try { j = await r.json(); } catch (_) {}
+        ok = !!(r.ok && j && j.result === 'success');
+    } catch (e) { console.warn('[rename] failed', e); ok = false; }
+    _s2gRenameBusy = false;
+    if (window.s2gBusy) s2gBusy(go, false);
+    if (close) close.disabled = false;
+    if (!ok) {
+        if (window.s2gMetrics) s2gMetrics.count('profile_rename_fail');
+        st.textContent = '';
+        go.textContent = 'Try again';
+        if (typeof window.v6Notify === 'function') v6Notify('error', `Couldn\u2019t rename. Your name is still ${oldName}.`, { retry: () => _s2gRenameSend(oldName, newName, sh, go, st) });
+        else st.textContent = `Couldn\u2019t rename. Your name is still ${oldName}. Try again.`;
         return;
     }
-
-    openSettingsConfirmModal({
-        faIcon: 'fa-user-pen', iconBg: 'bg-violet-500/10', iconColor: 'text-violet-400',
-        topBar: 'h-0.5 w-full bg-gradient-to-r from-violet-500 to-pink-500',
-        title: 'Rename profile?',
-        body:  `"${oldName}" will become "${newName}" on every device.`,
-        btnLabel: 'Rename',
-        cancelCallback: () => toggleProfileDrawer(true),
-        btnClass: 'bg-gradient-to-r from-violet-600 to-pink-600',
-        showLoading:  true,
-        loadingLabel: 'Updating Profile Name',
-        callback: async () => {
-            try {
-                // Single call: finds the old name row in RegisteredUsers and
-                // overwrites it with the new name in-place. Also logs to History.
-                await fetch(BACKEND_URL, {
-                    method: 'POST',
-                    mode: 'cors',
-                    body: JSON.stringify({
-                        action: 'rename_user',
-                        old_name: oldName,
-                        new_name: newName,
-                        deviceMeta: cachedHardwareString
-                    })
-                });
-            } catch (err) {
-                console.error('Failed to rename user on server:', err);
-            }
-
-            // ── Update local state ──────────────────────────────────────────
-            localStorage.setItem('compass_user', newName);
-            currentUser = newName;
-
-            // Replace old name in-place in the in-memory list so duplicate
-            // checks remain accurate without needing a fresh server fetch.
-            const renameIdx = registeredUsersList.findIndex(
-                u => u.toLowerCase() === oldName.toLowerCase()
-            );
-            if (renameIdx !== -1) {
-                registeredUsersList[renameIdx] = newName;
-            } else {
-                registeredUsersList.push(newName);
-            }
-            localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList));
-
-            // Refresh both dropdowns with the updated list. _fillUserDropdowns
-            // reads currentUser so the settings dropdown auto-selects the new
-            // name immediately — before settings is closed.
-            _fillUserDropdowns(registeredUsersList);
-
-            // ── Migrate per-user localStorage keys to the new username ──────
-            // Itinerary cache and sync state are keyed by username; copy them
-            // so cached data isn't lost after a rename.
-            const _oldSlug = oldName.trim().toLowerCase().replace(/\s+/g, '_');
-            const _newSlug = newName.trim().toLowerCase().replace(/\s+/g, '_');
-            const _oldItinKey  = `compass_itins_${_oldSlug}`;
-            const _newItinKey  = `compass_itins_${_newSlug}`;
-            const _oldSyncKey  = `compass_itin_sync_${_oldSlug}`;
-            const _newSyncKey  = `compass_itin_sync_${_newSlug}`;
-            const _cachedItins = localStorage.getItem(_oldItinKey);
-            if (_cachedItins) {
-                localStorage.setItem(_newItinKey, _cachedItins);
-                localStorage.removeItem(_oldItinKey);
-            }
-            // Reset sync state to 'syncing' so we verify cloud data under the new name
-            localStorage.setItem(_newSyncKey, JSON.stringify({ status: 'syncing', ts: Date.now() }));
-            localStorage.removeItem(_oldSyncKey);
-
-            resetProfileRenameValidationUI();
-            toggleProfileDrawer(false);
-            // Only re-fetch itineraries (spots don't change on rename)
-            if (typeof loadUserItineraries === 'function') loadUserItineraries();
-            if (typeof v6Toast === 'function') v6Toast(`Renamed. You\u2019re now ${newName}. Syncing…`, 5000, 'ok'); else openSettingsResultModal('success', 'Profile renamed', `You\u2019re now ${newName}. Syncing…`);   // UX-A-29 (batch 39): result → toast, was a result modal
-        }
-    });
+    // ── confirmed by the server: update this phone ──
+    if (window.s2gMetrics) s2gMetrics.count('profile_rename_ok');
+    const slug = n => String(n || '').trim().toLowerCase().replace(/\s+/g, '_');
+    const os = slug(oldName), ns = slug(newName);
+    let tripIds = []; try { tripIds = (savedItineraries || []).map(i => i && i.id).filter(Boolean); } catch (_) {}
+    if (os !== ns) {   // case-only renames keep the same keys (moving a key onto itself would delete it)
+        // trips, their queue, per-profile filters and the smart-search keys (register A-17: these were left behind)
+        ['compass_itins_', 'v6_itin_pending_', 's2g_filters_', 'compass_custom_filters_', 'compass_active_custom_filter_', 'compass_search_cache_v2_', 'compass_search_dropped_'].forEach(pre => {
+            const v = localStorage.getItem(pre + os);
+            if (v != null) { try { localStorage.setItem(pre + ns, v); localStorage.removeItem(pre + os); } catch (_) {} }
+        });
+        try { localStorage.removeItem('compass_itin_sync_' + os); } catch (_) {}
+        if (window.s2gMetrics) s2gMetrics.move(oldName, newName);
+    }
+    localStorage.setItem('compass_user', newName);
+    currentUser = newName;
+    s2gRememberDeviceProfile(newName, oldName);
+    const idx = registeredUsersList.findIndex(u => String(u).toLowerCase() === oldName.toLowerCase());
+    if (idx !== -1) registeredUsersList[idx] = newName; else registeredUsersList.push(newName);
+    try { localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList)); } catch (_) {}
+    _fillUserDropdowns(registeredUsersList);
+    // re-save this phone's trips online under the new name (the server leaves the old rows under the old name)
+    if (tripIds.length) {
+        let q = {}; try { q = JSON.parse(localStorage.getItem('v6_itin_pending_' + ns) || '{}') || {}; } catch (_) {}
+        tripIds.forEach(id => { if (q[id] !== 'delete') q[id] = 'save'; });
+        try { localStorage.setItem('v6_itin_pending_' + ns, JSON.stringify(q)); } catch (_) {}
+    }
+    try { localStorage.setItem('compass_itin_sync_' + ns, JSON.stringify({ status: 'done', ts: Date.now() })); } catch (_) {}
+    s2gCloseSheet('s2gRenameSheet');
+    resetProfileRenameValidationUI();
+    toggleProfileDrawer(false);
+    if (typeof updateUserGreetingCapsule === 'function') { try { updateUserGreetingCapsule(); } catch (_) {} }
+    if (typeof window.v6RefreshAvatar === 'function') { try { window.v6RefreshAvatar(); } catch (_) {} }
+    if (typeof window.v6FlushItinSync === 'function') { try { await window.v6FlushItinSync(); } catch (_) {} }
+    const n = tripIds.length;
+    const msg = `Renamed to ${newName}.` + (n ? ` ${n === 1 ? '1 trip' : n + ' trips'} saved online under the new name.` : '');
+    if (typeof window.v6Notify === 'function') v6Notify('confirm', msg); else if (typeof v6Toast === 'function') v6Toast(msg, 5000, 'ok');
 }
 
 // UX-A-13 (batch 24, 23 Dec 2026): the admin purge is not in the consumer Settings any more.

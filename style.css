@@ -5282,3 +5282,48 @@ html body #masterGlobalNavigationBarDeck > button i { font-size: min(calc(19 * v
 #purgePasswordError { font-size: var(--fs-xs); line-height: 1.35; color: #f87171; align-items: flex-start; }
 #purgePasswordError i { font-size: var(--fs-xs); margin-top: 2px; }
 #purgePasswordInput[aria-invalid="true"] { border-color: #f87171; }
+
+/* UX-A-07 (batch 55, 24 Dec 2026): "Use another profile" link + exact-name lookup panel (landing and Profile sheet) */
+.v6-landing-other { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; margin: var(--sp-1) 0 0; padding: 0 var(--sp-1); font-size: var(--fs-base); background: none; border: 0; }
+.v6-lookup { border: 1px solid var(--v6-line); border-radius: var(--r-md); margin-top: var(--sp-1); padding-top: var(--sp-3); }
+.v6-lookup-msg { flex-wrap: wrap; min-height: 0; }
+.v6-lookup-msg:empty { display: none; }
+.v6-lookup-msg .v6-btn-row { display: flex; width: 100%; gap: var(--sp-2); }
+.v6-lookup-msg .v6-btn-row .v6-btn { flex: 1; }
+/* UX-0-19 (batch 55): Settings › Privacy and data › Usage counts on this phone */
+.v6-metrics { margin: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-sm); color: var(--v6-text-2); }
+.v6-metrics dl { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) 0; }
+.v6-metrics dt { color: var(--v6-text-2); }
+.v6-metrics dd { margin: 0; color: var(--v6-text); font-variant-numeric: tabular-nums; text-align: right; }
+/* UX-A-30 (batch 55): rename confirm lists */
+.v6-rn-list { margin: 0 0 var(--sp-3); padding-left: 1.1em; font-size: var(--fs-base); line-height: 1.45; color: var(--v6-text-2); list-style: disc; }
+.v6-rn-list li + li { margin-top: var(--sp-1); }
+#s2gRenameSheet .v6-btn-row { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+#s2gRenameSheet .v6-btn-row .v6-btn { flex: 1; }
+
+/* UX-E-28 (batch 56, 24 Dec 2026): Edit details / Remove from list on the spot card (Details), the Add sheet's edit
+   mode (no paste box, AI switch or star: those are for new spots) and Recently removed at the end of Saved spots */
+.v6-spot-manage { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.v6-spot-manage .v6-btn { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-2); border: 1px solid var(--v6-line); min-height: 44px; }
+.v6-btn-danger-text { color: var(--v6-bad); }   /* red text, not a red fill: removal is undoable (RUI-09) */
+#quickAddModal.is-edit .v6-add-modes, #quickAddModal.is-edit .v6-qa-pastebox, #quickAddModal.is-edit .v6-qa-aicard, #quickAddModal.is-edit .v6-qa-prio { display: none; }
+.v6-sl-trash { margin: 0 auto var(--sp-4); }
+
+/* UX-F-13 (batch 56, 24 Dec 2026): shared-trip viewer for people with no profile: read-only tag, small map, inline "who is this copy for" */
+.v6-shared-ro { margin-top: var(--sp-1); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.v6-shared-tag { display: inline-flex; align-items: center; gap: var(--sp-chip); padding: 2px var(--sp-2); border-radius: var(--r-pill); border: 1px solid var(--v6-line); font-size: var(--fs-xs); font-weight: 600; color: var(--v6-text); }
+.v6-shared-map { height: 168px; margin: var(--sp-3) 0 var(--sp-1); border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--v6-line); background: #0e1220; }
+.v6-shared-pin { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--v6-accent-fill); color: #fff; font-size: var(--fs-xs); font-weight: 700; border: 2px solid #fff; box-shadow: var(--elev-1); }
+.v6-shared-no { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-right: var(--sp-1); border-radius: 50%; background: var(--v6-accent-fill); color: #fff; font-size: var(--fs-2xs); }   /* dense badge: 11 px */
+.v6-shared-who { margin-top: var(--sp-4); padding: var(--sp-3); border-radius: var(--r-md); border: 1px solid var(--v6-line); }
+.v6-shared-whos { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.v6-shared-whos .v6-btn { border: 1px solid var(--v6-line); }
+.v6-shared-whorow { display: flex; gap: var(--sp-2); align-items: stretch; }
+.v6-shared-whorow .v6-qa-input { flex: 1; min-width: 0; }
+.v6-shared-who .v6-gl { margin-top: 0; }
+
+/* UX-F-35 (batch 56, 24 Dec 2026): "Updated from another device" note: the text keeps the full width, the two actions sit on their own row */
+.v6-remote-note { flex-wrap: wrap; }
+.v6-remote-note .v6-inline-body { flex: 1 1 0; }
+.v6-remote-acts { flex: 0 0 100%; display: flex; gap: var(--sp-2); padding-left: calc(var(--fs-base) + var(--sp-3)); }
+.v6-remote-acts .v6-inline-act { border: 1px solid var(--v6-line); }

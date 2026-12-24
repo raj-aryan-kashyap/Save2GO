@@ -6,6 +6,115 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-24 · Batch 56: edit and remove spots, shared links without a profile, "updated from another device"
+
+**Release:** `save2go-v5-r95` → `save2go-v5-r96` · files: aap.js, spots_v6.js, ui_v6.js, filter_v6.js, itin_tab_v6.js, index.html, style.css, sw.js, google_sheet_appscript.gs.txt (**redeploy needed**), UX_BACKLOG.md, USER_FLOWS.md · screenshots: `ux-changes/batch-56/`
+
+**Why these three:** the last open backlog items that can be built without a real device. E-28 was the only way to fix a mistake in the shared Sheet (High); F-13 was a dead end for everyone receiving a trip link; F-35 silently threw away a phone's edits.
+
+### 1 · Fix or remove a spot (UX-E-28)
+
+| | Before | After |
+|---|---|---|
+| Edit a spot | Not possible in the app (open the Google Sheet) | Spot card › Details › "Edit details": the Add sheet in edit mode (title "Edit spot", button "Save changes", same fields and validation; paste box, AI switch and star hidden; a link already shared with another spot isn't flagged again). Only changed fields are sent: renaming sent `update_spot {spot_name}` only. Undo restores the old values (1 POST with the old name) |
+| Remove a spot | Not possible | "Remove from list" (44 px, red text, no dialog): hidden at once, "Removed Bibliothèque nationale de France · still a stop in Day 1 of Test_3 · Undo" (10 s). 0 POSTs during the window; Undo inside it sent nothing; `remove_spot` sent after 11 s |
+| Way back | none | Saved spots › "Recently removed · 1" (7 days on this phone) → Restore → `restore_spot`, "… is back in your list". Recent changes lists "Added X" after a save (undo an add) |
+| Server reply | n/a | cors + text/plain, reply read. Success → queue cleared. "Invalid Action Key" (old script) → kept in `s2g_spot_edits`, row "Will sync after the Sheet is updated", header "1 change waits for the Sheet update", one warning toast; survived a sync and a reload and was re-sent. Server error → "Changes not sent" + "Kept on this phone · Retry" (Retry → sent, line gone) |
+| Apps Script | `update_status`, `toggle_priority`, `append_new_spot`, `ai_assist_write` only | + `update_spot` (whitelist: city, name, category, notes, links; coordinates only with `set_location`, cleared only with `clear_location`), `remove_spot` / `restore_spot` (marker columns `removed_at` / `removed_by`, added on first use; the row is never deleted or moved; marked rows are left out of the list), `append_new_spot` returns `id`. History logs every change |
+
+![after](ux-changes/batch-56/e28-after-card-manage.png) ![after](ux-changes/batch-56/e28-after-edit-sheet.png) ![after](ux-changes/batch-56/e28-after-row-needs-sheet-update.png) ![after](ux-changes/batch-56/e28-after-removed-undo.png) ![after](ux-changes/batch-56/e28-after-recently-removed.png)
+
+**You must redeploy the Apps Script** (Deploy › Manage deployments › Edit › New version). Until then edits and removals stay on each phone, marked "Will sync after the Sheet is updated", and are sent on the next launch or sync after the redeploy. Found while testing: the script reads header `maps_url` but header keys lose their `_`, so the app never receives Maps links (parked, not changed).
+
+### 2 · Shared trip links for people with no profile (UX-F-13)
+
+| | Before | After |
+|---|---|---|
+| Viewer with no profile | Trip list over the profile screen; no map; no read-only label | Same place, plus a 168 px map (numbered pins, route line) and "Read-only · shared by link · Notes and booking codes aren't included" |
+| Save a copy, no profile | Toast "Pick your profile first, then open the link again" (dead end) | Inline "Choose who this copy is for": this phone's profiles (1 button: Aryan) or a new name; "Z" → "Add a name of at least 2 letters"; another person's name → "That name is already used by someone" (no other profile's trips can be opened) |
+| After choosing | n/a | Copy saved and opened, "Saved to Aryan's trips", link not needed again. New name: `register_new_user` + `sync_itinerary`; that profile's list holds only the copy (the no-profile trip list in memory is replaced first) |
+| Errors | One message for a bad link and for a browser without DecompressionStream | "This link looks incomplete…" vs "This browser can't open shared trips… · Copy link" |
+
+![before](ux-changes/batch-56/f13-before-viewer-no-profile.png) ![after](ux-changes/batch-56/f13-after-viewer-readonly-map.png) ![after](ux-changes/batch-56/f13-after-choose-who.png) ![after](ux-changes/batch-56/f13-after-copy-opened.png)
+
+### 3 · When another device's version replaces yours (UX-F-35)
+
+| | Before | After |
+|---|---|---|
+| Newer cloud copy, no local edits | Replaced silently | Replaced, this phone's version kept (`s2g_trip_backups_v1`: last 3 per trip, 7 days, ≤ 150 KB each, ≤ 400 KB total) |
+| Newer cloud copy, local edits waiting | 4.5 s toast, edits gone | Same backup + "Your unsynced changes on this phone were replaced" |
+| What is shown | nothing / toast | Persistent note in the trip: "Updated from another device · 2 stops moved, 1 added · Other device: 24 Dec, 12:19 pm · this phone: 12:09 pm · View changes · Keep mine · ✕"; a snackbar only if the trip is open; same content → no note |
+| View changes | n/a | Sheet: "Champ de Mars · Day 1 9:00 am → Day 2 3:00 pm (Moved)", "Added on the tablet (Added on the other device)" |
+| Keep mine | n/a | Day 1 back to 7 stops, 1 `sync_itinerary`, `updatedAt` newer than the other copy (even with a fast clock elsewhere); Undo → 6 stops again |
+
+![first try: buttons squeezed the text, fixed](ux-changes/batch-56/f35-first-try-note-squeezed.png) ![after](ux-changes/batch-56/f35-after-note.png) ![after](ux-changes/batch-56/f35-after-view-changes.png)
+
+**Tests:** `node` syntax check on every JS file touched and on the Apps Script file. Harness (390×780 iframe, Sheet POSTs stubbed: success / "Invalid Action Key" / "Row not found."; no real spot was changed): edit, Undo, needs-script, failed + Retry, reload persistence, remove + Undo (0 POSTs), remove → POST after 11 s, Recently removed → Restore, undo an add; shared link with `compass_user` hidden inside the iframe only (existing profile, new name, short name, taken name, old-browser message); a different server copy injected into `get_itineraries` (note, View changes, Keep mine, Undo). localStorage restored ([true, 36]), tab closed.
+
+## 2026-12-24 · Batch 55: profiles on this phone, honest rename, no fake notifications, local usage counts
+
+**Release:** `save2go-v5-r94` → `save2go-v5-r95` · files: aap.js, ui_v6.js, filter_v6.js, index.html, style.css, sw.js, notification.js (header note only), UX_BACKLOG.md · screenshots: `ux-changes/batch-55/` · no backend change (Apps Script changes listed below are recommended, not made)
+
+**Why these four:** they are among the last open items and all four are about trust: who can see whose name, what Rename really does, a feature that was promised in code but never delivered, and a way to check every "Measure" line without sending anything off the phone. Decisions were made as designer/UX/QA and are reversible.
+
+### 1 · Profiles on this phone instead of every profile (UX-A-07)
+
+| | Before | After |
+|---|---|---|
+| Landing list | "Continue as" + **every profile on the server** (4 names in the harness: Aryan, Raj, Rahhh, Alankrita), one tap opens any of them | "Profiles on this phone": only profiles signed in, created or switched to here (`s2g_device_profiles`, most recent first, max 12) — **1** name in the harness. Seeded once from what the phone already holds (signed-in profile + names whose trip/filter keys exist here) |
+| Another person's profile | pick it from the list | "Use another profile" → type the exact name → one `get_users` check (trimmed, case-insensitive) → "“Raj” found. Sign in as Raj?" · Sign in / Different name. No match: "No profile is called “zzqx”. Check the spelling, or create a new profile." Failure: "Couldn't check that name right now…". Offline: "You're offline. Connect to find another profile. Profiles on this phone still work." Only the match is ever shown |
+| Typing a taken name in Create | "That name is taken. Pick it above or try another." (it pointed at the list) | "That name is already a profile. Pick another name, or sign in to it: **Sign in as Raj**" (the typed name doubles as the lookup, 3 steps on a new phone) |
+| Hidden selects in the DOM | every server name as `<option>` | this phone's profiles only (`_fillUserDropdowns`); the full list stays in memory for duplicate checks |
+| Profile › Switch profile | every server profile | this phone's profiles + the same "Use another profile" panel |
+| Disclosure | "No password needed." / Privacy: "Anyone with the app link can pick your profile…" | Landing: "Profiles aren't password protected: anyone who knows your profile name can open your trips." Privacy: "The start screen lists only profiles used on this phone, but anyone who types your exact profile name can open your trips." |
+| Kept | — | Create profile (batch 13 busy guard, batch 23 offline queue and 2-character names), Log out keeps the device list, "Remove data from this phone" clears it. No passwords or PINs added |
+
+![before](ux-changes/batch-55/a07-before-landing-all-profiles.png) ![after](ux-changes/batch-55/a07-after-landing-this-phone-plus-lookup.png)
+
+Still open (server): `get_users` returns every name to anyone who calls the script URL. Recommended Apps Script change: a `check_user?name=` action that returns only `{ exists, name }`, then the client stops calling `get_users`.
+
+### 2 · Notifications: absent, and said so (UX-A-22)
+
+| | Before | After |
+|---|---|---|
+| What was found | `notification.js` (proximity, 5 h/3 h/1 h/30 min schedule, lateness) is **never loaded** (no `<script>` in index.html, `initNotifications` never called); it would poll every 60 s only while a tab is alive and call `Notification.requestPermission()` at init; sw.js has **no** `push` / `notificationclick` handler and there is no push subscription or server. No Settings row, toggle or prompt exists. Real reminders today: the trip calendar export (UX-F-38, 2 alarms a day) | unchanged code path (still not loaded); file kept with a header that says so and how to revive it honestly ("Reminders while Save2Go is open", opt-in after a timed stop, no emoji) |
+| Service worker | precached `./notification.js` | removed from `SHELL_ASSETS` |
+| Permission prompts on a fresh boot (harness spy on `Notification.requestPermission`) | 0 | **0**; `typeof initNotifications` = undefined |
+| UI promise | none, but nothing said reminders don't exist | Privacy and data row "Notifications: Save2Go doesn't send notifications and never asks for permission to. For trip reminders, add your trip to your calendar."; not-doing list #8 in UX_BACKLOG.md |
+
+![after](ux-changes/batch-55/a22-after-privacy-no-notifications.png)
+
+### 3 · Rename profile, honest and safe (UX-A-30)
+
+What the server's `rename_user` really does: overwrites the name in the **RegisteredUsers** row (appends it if the old name isn't found) and logs it. It does **not** move **ItineraryVault** rows (trips are stored per exact user name and `get_itineraries` matches exactly) and doesn't check that the new name is free. Spots aren't per profile.
+
+| | Before | After |
+|---|---|---|
+| Confirm copy | `"Aryan" will become "Aryan Test" on every device.` (not true for trips) | Sheet "Rename profile": What changes — "Your name in the profile list becomes “Aryan Test”." · "Your 9 trips on this phone move to “Aryan Test” and are saved online again under that name." What stays the same — "Saved spots aren't tied to a profile…" · "Trips already saved online under “Aryan” stay there as a copy. Another phone signed in as “Aryan” keeps seeing them until you pick “Aryan Test” there." Rename stays disabled until "Aryan Test" is typed |
+| Checks before | cached list only | offline → "Renaming needs a connection. Your name is still Aryan…" (never queued); unsynced trip changes → "Sync your N trip changes first…"; profile still waiting to go online → blocked; fresh `get_users` → "“Raj” is already a profile. Pick another name." |
+| Request | cors POST, reply ignored, `catch` only logged, local rename always ran; sent the phone hardware string | cors POST with a text/plain body (`{action:'rename_user', old_name, new_name}`, no device string), 15 s timeout, **only `{result:"success"}` counts** |
+| Failure (harness reply `{}`) | name changed locally anyway | name stays "Aryan", error toast "Couldn't rename. Your name is still Aryan." with Try again; button becomes "Try again" |
+| Success (stubbed reply) | itins + sync keys moved; queue and smart-search keys left behind (register A-17) | keys moved: trips, trip queue, per-profile filters, custom searches, active search, search cache, dropped searches, usage counts; device list updated; **9 `sync_itinerary` saves under "Aryan Test"** (captured by the harness, not sent); toast "Renamed to Aryan Test. 9 trips saved online under the new name." |
+| Case-only rename ("aryan" → "Aryan") | refused ("That's already your name") | allowed; keys are not moved onto themselves |
+
+![after](ux-changes/batch-55/a30-after-confirm-what-changes.png) ![after](ux-changes/batch-55/a30-after-failure-name-kept-retry.png) ![after](ux-changes/batch-55/a30-after-success-stub-avatar-AT.png)
+
+Needed Apps Script change (not made; redeploy required): in `rename_user`, (1) refuse when `new_name` already exists (case-insensitive, other row) and return `{result:'error', error:'taken'}`; (2) don't append when `old_name` isn't found — return an error; (3) update column A of every **ItineraryVault** row whose user equals `old_name` and return `{result:'success', trips_moved:N}`. Until then the old rows stay online under the old name, and a new profile created with the old name would see them.
+
+### 4 · Usage counts on this phone (UX-0-19)
+
+| | Before | After |
+|---|---|---|
+| Measurement | none (one stray `s2g_undo_stats` key, global) | `s2gMetrics.count(name)` in aap.js: named counters only (`[a-z0-9_]`, no places, text or coordinates), **no network code**; one key per profile `s2g_metrics_<profile>`; cap **60 names / 4 KB** (harness: 70 names tried → 60 kept, 985 bytes); try/catch so private mode or full storage never breaks the app |
+| Where people see it | — | Settings › Privacy and data › "Usage counts on this phone": first opened, time to first spot, time to first trip (batch 48 journey), then each count in plain words; "Clear usage counts" with Undo |
+| Export my data | spots, trips, saved searches | + `usage_counts` (counts + journey timestamps) |
+| Lifecycle | — | Log out keeps it; "Remove data from this phone" clears it; rename moves it |
+| Measure lines wired | 0 | UX-0-16 / UX-0-17 (first open → first spot → first trip, from `s2g_journey_v1`), UX-0-07 / UX-E-15 (`undo_shown` / `undo_tapped`, now per profile), UX-0-15 (`msg_confirm` / `msg_info` / `msg_warn` / `msg_error`), UX-D-15 (`cd_chip_taps` vs `cd_picker_opens`), UX-D-05 (`wx_cold_fail` vs `wx_retry_ok`), UX-C-15 (`ai_search_run`, `ai_search_fail_shown`, `ai_retry_tap`, `ai_retry_ok`), UX-C-17 (`search_replace` vs `search_keep_both`), UX-B-05 (`route_sheet_open`), UX-D-33 (`sky_share`), UX-A-07 / UX-A-30 (`profile_lookup`, `profile_rename_ok` / `_fail`) |
+
+![after](ux-changes/batch-55/019-after-privacy-usage-counts.png)
+
+**Tests:** `node -e new Function(...)` on aap.js, ui_v6.js, filter_v6.js, sw.js. Harness (390×780 iframe, POSTs intercepted): landing with `compass_user` removed lists 1 profile (was 4) and the hidden select holds 1 name; lookup "  zzqx " → not found, "raj"/"RAJ " → "Raj" found and Sign in passes "Raj" to the login path (stubbed, no real sign-in), blocked script → "Couldn't check…"; Create with "raj" → "Sign in as Raj", Create disabled. Profile sheet lists 1 profile + "Use another profile". Rename: offline blocked, "Raj" taken, "aryan" allowed, "Aryan" blocked, confirm sheet text + typed gate, harness `{}` reply → name kept + Try again, stubbed success → 1 `rename_user` + 9 `sync_itinerary` under the new name, keys and counts moved. Notifications: `requestPermission` spy 0 calls, script not present. Metrics: currency picker, v6Notify, route sheet, weather cold fail (open-meteo/7timer blocked) → Try again → `wx_cold_fail` 1 / `wx_retry_ok` 1; 70-name cap → 60; Clear → Undo restores; export JSON includes `usage_counts`; 0 extra requests from metrics. The AI retry, Keep both, chip, share and lookup/rename counters are wired but were not each triggered in the harness (search_replace and cd_chip_taps were counted by direct call). localStorage restored (`[true, 36]`), tab closed.
+
 ## 2026-12-24 · Batch 54: load budget (Tailwind runtime out) and four cleanups
 
 **Release:** `save2go-v5-r93` → `save2go-v5-r94` · files: index.html, tailwind.build.css (new), sw.js, aap.js, map.js, smart_search.js, style.css · screenshots: `ux-changes/batch-54/` · no backend change

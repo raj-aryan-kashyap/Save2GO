@@ -1309,7 +1309,10 @@
         $('v6ProfInitials').textContent = initials(name);
         $('v6ProfName').textContent = name || 'Guest';
         const list = $('v6ProfileList');
-        const all = users();
+        // UX-A-07 (batch 55, 24 Dec 2026): profiles used on this phone only (was every server profile)
+        const all = deviceUsers();
+        if (name && !all.some(u => u.toLowerCase() === String(name).toLowerCase())) all.unshift(name);
+        mountLookup($('v6ProfLookup'), 'v6ProfLookup', n => { toggleLookup($('v6ProfLookup'), false); switchTo(n); });
         list.innerHTML = all.length ? all.map(u => {
             const on = u === name;
             return `<button class="v6-row v6-prof-row${on ? ' is-on' : ''}" role="radio" aria-checked="${on}" data-user="${esc(u)}">` +
@@ -1345,6 +1348,7 @@
     //  8. ROUTE ON MAP SHEET — the Route Planner, opened from the + menu (UX-B-05, batch 15: was "Directions")
     // ════════════════════════════════════════════════════════════════════
     window.v6OpenRouteSheet = function () {
+        if (window.s2gMetrics) window.s2gMetrics.count('route_sheet_open');   // UX-B-05 Measure (batch 55)
         if (has('rteFillSpotPicker')) rteFillSpotPicker();   // UX-B-05 (batch 15): saved-spot picker ready before the first tap
         if (has('rteOnInputChange')) rteOnInputChange();     // UX-B-31 (batch 16): offline → button disabled with "Routes need a connection"
         if (read.tab() !== 'map' && has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('map');
@@ -1362,7 +1366,45 @@
     // UX-A-37 (batch 14, 21 Dec 2026): Settings › Privacy and data (static sheet over Settings; Back / Escape /
     // backdrop close it via back_v6.js, focus returns to the Settings row)
     let _privOpener = null;
+    // UX-0-19 (batch 55, 24 Dec 2026): "Usage counts on this phone" — read-only list of s2gMetrics + journey times,
+    // with Clear (Undo). Plain words; unknown ids are shown as-is. Nothing here is sent anywhere.
+    const METRIC_LABELS = {
+        undo_shown: 'Undo offered', undo_tapped: 'Undo tapped',
+        msg_confirm: 'Confirmations shown', msg_info: 'Info messages shown', msg_warn: 'Warnings shown', msg_error: 'Errors shown',
+        cd_chip_taps: 'Currency: “Convert to local” taps', cd_picker_opens: 'Currency: list opened',
+        wx_cold_fail: 'Weather: couldn’t load on open', wx_retry_ok: 'Weather: loaded after Try again',
+        ai_search_run: 'AI searches', ai_search_fail_shown: 'AI search: fallback or error shown', ai_retry_tap: 'AI search: Retry tapped', ai_retry_ok: 'AI search: worked after Retry',
+        search_replace: 'Search replaced an earlier one', search_keep_both: 'Search: Keep both tapped',
+        route_sheet_open: 'Route on map opened', sky_share: 'Tonight’s sky shared',
+        profile_lookup: '“Use another profile” searches', profile_rename_ok: 'Profile renamed', profile_rename_fail: 'Profile rename failed'
+    };
+    function renderMetrics() {
+        const host = $('v6Metrics'); if (!host || !window.s2gMetrics) return;
+        const s = window.s2gMetrics.snapshot();
+        const d = ts => ts ? new Date(ts).toLocaleString(typeof s2gUiLocale === 'function' ? s2gUiLocale() : undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+        const span = (a, b) => (a && b && b >= a) ? (b - a < 3600000 ? Math.round((b - a) / 60000) + ' min' : b - a < 172800000 ? Math.round((b - a) / 3600000) + ' h' : Math.round((b - a) / 86400000) + ' days') : '—';
+        const j = s.journey, rows = Object.keys(s.counts).sort();
+        host.innerHTML =
+            '<p style="margin:0">Counts of a few actions, kept on this phone for this profile so the app can be improved in testing. No places, words you type or locations. Nothing is sent.</p>' +
+            '<dl>' +
+            `<dt>First opened</dt><dd>${esc(d(j.first_open))}</dd>` +
+            `<dt>Time to first spot</dt><dd>${esc(span(j.first_open, j.first_spot))}</dd>` +
+            `<dt>Time to first trip</dt><dd>${esc(span(j.first_open, j.first_trip))}</dd>` +
+            rows.map(k => `<dt>${esc(METRIC_LABELS[k] || k.replace(/_/g, ' '))}</dt><dd>${s.counts[k]}</dd>`).join('') +
+            '</dl>' +
+            (rows.length ? '' : '<p style="margin:0 0 8px">No actions counted yet.</p>') +
+            `<button type="button" class="v6-btn v6-btn-ghost v6-btn-block" id="v6MetricsClear"${rows.length ? '' : ' disabled'}>Clear usage counts</button>`;
+        const c = $('v6MetricsClear');
+        if (c) c.onclick = () => {
+            const raw = window.s2gMetrics.raw();
+            window.s2gMetrics.clear(); renderMetrics();
+            const back = () => { window.s2gMetrics.restore(undefined, raw); renderMetrics(); };
+            if (window.s2gUndo) window.s2gUndo.push({ label: 'Usage counts cleared', undo: back }); else toast('Usage counts cleared', 3000, 'ok');
+        };
+    }
+    window.v6RenderMetrics = renderMetrics;
     window.v6OpenPrivacy = function () {
+        try { renderMetrics(); } catch (e) { console.warn('[metrics]', e); }
         _privOpener = document.activeElement;
         $('v6PrivacyOverlay').classList.remove('hidden');
         requestAnimationFrame(() => { $('v6PrivacySheet').classList.add('is-open'); setTimeout(() => { const c = $('v6PrivacyClose'); if (c) try { c.focus({ preventScroll: true }); } catch (_) {} }, 60); });
@@ -1543,29 +1585,77 @@
     // ════════════════════════════════════════════════════════════════════
     //  10. LANDING — one-tap profile list + create profile
     // ════════════════════════════════════════════════════════════════════
+    // UX-A-07 (batch 55, 24 Dec 2026): the landing lists only profiles used on this phone (s2gDeviceProfiles, most
+    // recent first) plus "Use another profile" (type the exact name; one get_users check; only the match is shown).
+    // Before: "Continue as" listed every profile on the server (4 names here) to anyone with the link, one tap to open.
+    // The server list no longer drives this section, so there is no loading skeleton or "couldn't load" state here.
+    function deviceUsers() { try { return typeof window.s2gDeviceProfiles === 'function' ? window.s2gDeviceProfiles() : []; } catch (_) { return []; } }
+    // One lookup panel used by the landing and by Profile › Switch profile. onPick(name) signs in / switches.
+    function mountLookup(host, idp, onPick) {
+        if (!host || host.dataset.built) return;
+        host.dataset.built = '1';
+        host.innerHTML =
+            `<label for="${idp}In" class="v6-row-sub">Exact profile name</label>` +
+            `<input type="text" id="${idp}In" class="v6-input" maxlength="30" autocomplete="off" autocapitalize="words" enterkeyhint="search" aria-describedby="${idp}Msg">` +
+            `<div id="${idp}Msg" class="v6-field-msg v6-lookup-msg" role="status" aria-live="polite"></div>` +
+            `<div class="v6-btn-row"><button type="button" class="v6-btn v6-btn-ghost" data-l="cancel">Cancel</button>` +
+            `<button type="button" class="v6-btn v6-btn-primary" data-l="find">Find profile</button></div>`;
+        const inp = host.querySelector('input'), msg = host.querySelector('.v6-lookup-msg'), find = host.querySelector('[data-l="find"]');
+        const row = host.querySelector(':scope > .v6-btn-row');
+        const say = (html, tone, found) => { msg.innerHTML = html; msg.className = 'v6-field-msg v6-lookup-msg' + (tone ? ' v6-' + tone : ''); row.hidden = !!found; };
+        const run = async () => {
+            const v = inp.value.trim();
+            if (!v) { say('Type the profile name exactly as it was created.', 'warn'); inp.focus(); return; }
+            if (typeof s2gBusy === 'function') s2gBusy(find, true); else find.disabled = true;
+            say('<span class="sr-only">Checking…</span>');
+            if (window.s2gMetrics) window.s2gMetrics.count('profile_lookup');
+            const r = await window.s2gLookupProfile(v);
+            if (typeof s2gBusy === 'function') s2gBusy(find, false); else find.disabled = false;
+            if (r.state === 'found') {
+                say(`<span>“${esc(r.name)}” found. Sign in as ${esc(r.name)}?</span>` +
+                    `<span class="v6-btn-row" style="margin-top:8px"><button type="button" class="v6-btn v6-btn-ghost" data-l="other">Different name</button>` +
+                    `<button type="button" class="v6-btn v6-btn-primary" data-l="go">Sign in</button></span>`, '', true);
+                msg.querySelector('[data-l="go"]').onclick = () => onPick(r.name);
+                msg.querySelector('[data-l="other"]').onclick = () => { inp.value = ''; say(''); inp.focus(); };
+                setTimeout(() => { const g = msg.querySelector('[data-l="go"]'); if (g) g.focus(); }, 30);
+            } else if (r.state === 'none') say(`No profile is called “${esc(v)}”. Check the spelling, or create a new profile.`, 'warn');
+            else if (r.state === 'offline') say('You’re offline. Connect to find another profile. Profiles on this phone still work.', 'warn');
+            else say('Couldn’t check that name right now. Check your connection and try again.', 'bad');
+        };
+        find.onclick = run;
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+        host.querySelector('[data-l="cancel"]').onclick = () => toggleLookup(host, false);
+    }
+    function toggleLookup(host, open) {
+        if (!host) return;
+        host.classList.toggle('hidden', !open);
+        const btn = document.querySelector(`[aria-controls="${host.id}"]`);
+        if (btn) btn.setAttribute('aria-expanded', String(open));
+        if (open) setTimeout(() => { const i = host.querySelector('input'); if (i) i.focus(); }, 40);
+        else { const i = host.querySelector('input'); if (i) i.value = ''; const m = host.querySelector('.v6-lookup-msg'); if (m) { m.innerHTML = ''; m.className = 'v6-field-msg v6-lookup-msg'; } if (btn) btn.focus(); }
+    }
+    window.v6ToggleLookup = (id, open) => { const h = $(id); toggleLookup(h, typeof open === 'boolean' ? open : h.classList.contains('hidden')); };
+    function landingSignIn(name) {
+        const sel = $('user-dropdown-select');
+        if (!sel || !name || !has('handleInitialLoginSubmit')) return;
+        if (![...sel.options].some(o => o.value === name)) sel.add(new Option(name, name));
+        sel.value = name;
+        const inp = $('customUsernameInput'); if (inp) inp.value = '';
+        handleInitialLoginSubmit();
+    }
+    window.v6LandingSignIn = landingSignIn;
     function renderLanding() {
         const list = $('v6LandingProfiles');
         if (!list) return;
-        const all = users();
+        const all = deviceUsers();
         const has1 = all.length > 0;
-        // UX-A-21 (batch 13, 21 Dec 2026): loading and failure are shown near the list.
-        // Skeleton rows only when there is nothing cached (never skeleton cached content).
-        const state = window._s2gUsersLoad || '';
-        const loading = !has1 && state === 'loading', failed = !has1 && state === 'error';
-        const msg = $('v6LandingLoadMsg');
-        $('loginDropdownContainer').classList.toggle('hidden', !(has1 || loading || failed));
-        $('loginDividerLine').classList.toggle('hidden', !(has1 || failed));
-        list.setAttribute('aria-busy', loading ? 'true' : 'false');
-        list.classList.toggle('hidden', failed);
-        if (msg) {
-            msg.classList.toggle('hidden', !(loading || failed));
-            msg.innerHTML = loading ? '<span class="sr-only">Loading profiles…</span>'
-                : failed ? '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>Couldn’t load existing profiles. Check your connection, or create a new one.</span>' +
-                           '<button type="button" class="v6-landing-retry" onclick="populateUserDropdown()">Try again</button>' : '';
-            msg.classList.toggle('is-loading', loading);
-        }
+        const msg = $('v6LandingLoadMsg'); if (msg) { msg.classList.add('hidden'); msg.innerHTML = ''; }
+        list.setAttribute('aria-busy', 'false');
+        list.classList.toggle('hidden', !has1);
+        $('loginDropdownContainer').classList.remove('hidden'); $('loginDividerLine').classList.remove('hidden');
+        const gl = $('v6LandingProfilesTitle'); if (gl) gl.classList.toggle('hidden', !has1);
+        mountLookup($('v6LandingLookup'), 'v6LandingLookup', landingSignIn);
         const off = $('landingOfflineNote'); if (off) off.classList.toggle('hidden', navigator.onLine !== false);
-        if (loading) { list.innerHTML = '<div class="v6-row v6-lskel-row" aria-hidden="true"><span class="v6-lskel v6-lskel-ava"></span><span class="v6-lskel v6-lskel-line"></span></div>'.repeat(2); return; }
         list.innerHTML = all.map(u =>
             `<button class="v6-row v6-prof-row" role="listitem" data-user="${esc(u)}">` +
             `<span class="v6-ava">${esc(initials(u, all))}</span>` +
@@ -1684,6 +1774,7 @@
     // Before: callers picked v6Toast / v6Snack / a bubble / a modal with their own ms and tone.
     window.v6Notify = function (kind, msg, opts) {
         opts = opts || {};
+        if (window.s2gMetrics && /^(confirm|info|warn|error)$/.test(kind)) window.s2gMetrics.count('msg_' + kind);   // UX-0-15 Measure (batch 55): messages by kind
         switch (kind) {
             case 'confirm': return toast(msg, opts.ms || 3000, 'ok', opts.action);
             case 'warn':    return toast(msg, Math.max(opts.ms || 0, 6000), 'warn', opts.action);
@@ -1929,7 +2020,7 @@
         else if (name.length > 100) { setFieldError('new-keyword', 'new-keyword-err', `Shorten the name to 100 characters or fewer (now ${name.length})`); errs.push('new-keyword'); }
         if (!ref.ok) { setFieldError('new-url', 'new-url-err', BAD_LINK); errs.push('new-url'); }
         if (!maps.ok) { setFieldError('new-maps-url', 'new-maps-err', BAD_LINK); errs.push('new-maps-url'); }
-        if (ref.ok && maps.ok && !ref.value && !maps.value) {
+        if (ref.ok && maps.ok && !ref.value && !maps.value && !window.__s2gEditAllowNoLinks) {   // UX-E-28 (batch 56): editing an old row that never had a link
             // UX-E-35 (batch 42): the rule is stated once in the Links legend; the error repeats it under the group.
             setFieldError('new-url', 'new-url-err', 'Add at least one link: a Google Maps link or a link to the place'); errs.push('new-url');
             const mi = $('new-maps-url'); if (mi) { mi.setAttribute('aria-invalid', 'true'); mi.classList.add('is-invalid'); }
@@ -2005,11 +2096,14 @@
             if (!dupeNote || typeof window.v6FindSavedTwin !== 'function') return null;
             const name = tidy(gv('new-keyword'));
             const r = normaliseLink(gv('new-url')), m = normaliseLink(gv('new-maps-url'));
-            const hit = window.v6FindSavedTwin({ name, city: matchExisting('city', gv('new-city')) || 'Global', ref: r.ok ? r.value : '', maps: m.ok ? m.value : '' });
-            const key = hit ? String(hit.s.rowid) : '';
+            const hit = window.v6FindSavedTwin({ name, city: matchExisting('city', gv('new-city')) || 'Global', ref: r.ok ? r.value : '', maps: m.ok ? m.value : '', exclude: window.__s2gEditingId });   // UX-E-28 (batch 56): not the spot being edited
+            let key = hit ? String(hit.s.rowid) : '';
+            // UX-E-28 (batch 56): when editing, a link that was already shared with another spot before the edit isn't news
+            const eo = window.__s2gEditingId != null ? (window.__s2gEditOrig || {}) : null;
+            if (hit && eo && hit.why !== 'name' && gv('new-url').trim() === (eo.url || '') && gv('new-maps-url').trim() === (eo.maps || '')) key = dupeAck = '__same';
             if (!hit || key === dupeAck) {
                 dupeNote.hidden = true; dupeNote.innerHTML = ''; dupeKey = '';
-                if (saveBtn && !saveBtn.disabled && /Save anyway/.test(saveBtn.textContent)) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save spot';   /* UX-E-24 (batch 41): was "Save" */
+                if (saveBtn && !saveBtn.disabled && /Save anyway/.test(saveBtn.textContent)) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> ' + (window.__s2gEditingId != null ? 'Save changes' : 'Save spot');   /* UX-E-24 (batch 41): was "Save" */
                 return null;
             }
             if (key !== dupeKey) {
@@ -2038,7 +2132,7 @@
                 if (hit && Date.now() - dupeShownAt < 700) { try { dupeNote.querySelector('button').focus(); } catch (_) {} dupeShownAt = 0; return null; }
                 return v;
             };
-            window.__v6DupeReset = () => { dupeAck = ''; dupeKey = ''; dupeShownAt = 0; dupeNote.hidden = true; dupeNote.innerHTML = ''; if (saveBtn && !saveBtn.disabled) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save spot'; };   // UX-E-24 (batch 41)
+            window.__v6DupeReset = () => { dupeAck = ''; dupeKey = ''; dupeShownAt = 0; dupeNote.hidden = true; dupeNote.innerHTML = ''; if (saveBtn && !saveBtn.disabled) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> ' + (window.__s2gEditingId != null ? 'Save changes' : 'Save spot'); };   // UX-E-24 (batch 41)
         }
         // UX-E-33 (batch 42, 23 Dec 2026): start from the link. Before: paste into one of two link fields, then type
         // name, city and category by hand. Now: one paste box (or the Paste button, which reads the clipboard only on
@@ -2151,7 +2245,7 @@
                 if (show) {
                     const ci = $('new-city');
                     let cities = []; try { cities = checkedCitiesStateArray || []; } catch (_) {}
-                    if (ci && !ci.value.trim() && cities.length === 1) { ci.value = cities[0]; cityHint(true); } else if (ci && !ci.value.trim()) cityHint(false);
+                    if (ci && !ci.value.trim() && cities.length === 1 && window.__s2gEditingId == null) { ci.value = cities[0]; cityHint(true); }   /* UX-E-28 (batch 56): not when editing */ else if (ci && !ci.value.trim()) cityHint(false);
                     ['city', 'category'].forEach(f => { const b = $('new-' + f + '-sugg'); if (b) { b.hidden = true; } });
                     if (window.__v6DupeReset) window.__v6DupeReset();   // UX-E-30 (batch 21)
                     if (window.__v6PasteReset) window.__v6PasteReset();   // UX-E-33 (batch 42)
@@ -2444,6 +2538,8 @@
         requestAnimationFrame(() => { sh.classList.add('is-open'); setTimeout(() => { try { sh.querySelector('.v6-sheet-close').focus({ preventScroll: true }); } catch (_) {} }, 60); });
         return sh;
     }
+    window.s2gSheet = sheet;   // UX-A-30 (batch 55): the rename confirm uses the same sheet helper
+    window.s2gCloseSheet = id => closeSheet(id);
     function closeSheet(id) {
         const sh = $(id), ov = $(id + 'Ov'); if (!sh) return;
         sh.classList.remove('is-open'); if (ov) ov.classList.add('hidden');
@@ -2711,7 +2807,8 @@
         }
         const doc = { app: 'Save2Go', version: String(g('APP_VERSION') || ''), exported_at: new Date().toISOString(), profile: u,
             counts: { spots: d.spots.length, trips: d.trips.length, saved_searches: d.searches.length },
-            spots: d.spots, trips: d.trips, saved_searches: d.searches };
+            spots: d.spots, trips: d.trips, saved_searches: d.searches,
+            usage_counts: window.s2gMetrics ? window.s2gMetrics.snapshot() : null };   // UX-0-19 (batch 55): local usage counts are part of "your data"
         return { name: `save2go-${safe}-${day}.json`, type: 'application/json', text: JSON.stringify(doc, null, 2), counts: doc.counts };
     };
     window.s2gExportBlob = kind => { const f = window.s2gBuildExport(kind); return { name: f.name, blob: new Blob([f.text], { type: f.type }), counts: f.counts }; };

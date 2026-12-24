@@ -1,3 +1,10 @@
+/* UX-A-22 (batch 55, 24 Dec 2026): NOT LOADED. index.html has no <script> for this file and sw.js no longer precaches it.
+ * Checked: no push subscription, no server, no 'push'/'notificationclick' handler in sw.js; this page script would only
+ * poll every 60 s while a tab is alive and would call Notification.requestPermission() at init. Nothing calls
+ * initNotifications(), so the app never asks for notification permission and never shows a notification.
+ * The UI makes no notification promise (Settings › Privacy and data says "Save2Go doesn't send notifications").
+ * To revive: opt-in switch "Reminders while Save2Go is open" after a trip has a timed stop, explainer first, plain titles
+ * (no emoji), never at first run — see UX_BACKLOG.md UX-A-22. */
 /**
  * notification.js — Save2Go PWA Notification Engine
  * ─────────────────────────────────────────────────────────────────────────────

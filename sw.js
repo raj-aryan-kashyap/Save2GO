@@ -10,7 +10,7 @@
 //  • Static assets from CDNs       → Cache-first (Leaflet, FA, Tailwind)
 // ================================================================
 
-const CACHE_VERSION  = 'save2go-v5-r94';
+const CACHE_VERSION  = 'save2go-v5-r96';
 const SHELL_CACHE    = CACHE_VERSION + '-shell';
 const CDN_CACHE      = CACHE_VERSION + '-cdn';
 
@@ -26,7 +26,8 @@ const SHELL_ASSETS = [
     './map.js',
     './itinerary.js',
     './smart_search.js',
-    './notification.js',
+    // UX-A-22 (batch 55, 24 Dec 2026): './notification.js' removed — index.html never loads it, there is no push
+    // subscription or 'push'/'notificationclick' handler here, so the app sends no notifications (file kept in the repo).
     // UX-E-26 (batch 54, 24 Dec 2026): './ai_assist.js' removed — index.html never loads it (the file stays in the repo).
     './ui_v6.js',
     './filter_v6.js',

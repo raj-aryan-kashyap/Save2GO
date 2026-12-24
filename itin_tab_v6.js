@@ -208,7 +208,7 @@
     async function syncV6(itin, action) {
         const del = action === 'delete';
         const real = itin && itin.id ? itins().find(i => i.id === itin.id) : null;
-        if (!del && real) real.updatedAt = Date.now();
+        if (!del && real) real.updatedAt = Math.max(Date.now(), (real.updatedAt || 0) + 1);   // UX-F-35 (batch 56): never older than the copy it replaces (a fast clock elsewhere)
         if (has('_saveItineraries')) _saveItineraries();
         if (!itin || !itin.id) return;
         let user = null; try { user = currentUser || null; } catch (_) {}
@@ -242,6 +242,105 @@
     }
     window.v6FlushItinSync = flushPending;
 
+    // ── UX-F-35 (batch 56, 24 Dec 2026): when another device's version replaces yours ──────────────────────────
+    // Before: a newer cloud copy silently replaced the trip; only if this phone had an unsent save did a 4.5 s toast say
+    // "was changed on another device", and the phone's edits (done ticks, notes, moved stops) were gone for good.
+    // Now: newer still wins, but this phone's version is kept as a backup (per profile + trip, last 3, 7 days, each
+    // ≤ 150 KB and all ≤ 400 KB, oldest dropped first), and the trip shows a note until read: "Updated from another
+    // device · 2 stops moved, 1 added" with both times (so clock skew is visible), View changes (a list) and Keep mine
+    // (puts this phone's version back as the newest and syncs it; Undo returns the other device's version).
+    const BK_KEY = 's2g_trip_backups_v1', RN_KEY = 's2g_trip_remote_note_v1', BK_MAX = 3, BK_MS = 7 * 86400000, BK_ONE = 150000, BK_ALL = 400000;
+    const bkUser = () => userKey();
+    function bkAll() { try { const o = JSON.parse(localStorage.getItem(BK_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; } }
+    function rnAll() { try { const o = JSON.parse(localStorage.getItem(RN_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; } }
+    function rnSave(o) { try { if (Object.keys(o).length) localStorage.setItem(RN_KEY, JSON.stringify(o)); else localStorage.removeItem(RN_KEY); } catch (_) {} }
+    function bkSave(o) {
+        // drop expired, then oldest, until under the cap
+        const flat = []; Object.keys(o).forEach(k => { o[k] = (o[k] || []).filter(b => Date.now() - b.at < BK_MS); o[k].forEach(b => flat.push([k, b])); if (!o[k].length) delete o[k]; });
+        let size = JSON.stringify(o).length;
+        flat.sort((a, b) => a[1].at - b[1].at);
+        while (size > BK_ALL && flat.length) { const [k, b] = flat.shift(); o[k] = (o[k] || []).filter(x => x !== b); if (!o[k].length) delete o[k]; size = JSON.stringify(o).length; }
+        try { if (Object.keys(o).length) localStorage.setItem(BK_KEY, JSON.stringify(o)); else localStorage.removeItem(BK_KEY); return true; }
+        catch (_) { toast('Couldn’t keep this phone’s version: storage is full.', 5000, 'warn'); return false; }
+    }
+    const tripSig = it => JSON.stringify([it.title, (it.days || []).map(d => [d.date, ((d && d.timeline) || []).map(x => [String(x.rowid), x.sch_start, x.sch_end, !!x.isDone, !!x.isSkipped, x._note || '', x._ticketCode || '', x._bookedTime != null ? x._bookedTime : ''])])]);
+    function tripDiff(L, C) {
+        const pos = it => { const m = new Map(); (it.days || []).forEach((d, di) => ((d && d.timeline) || []).forEach((x, i) => { const k = String(x.rowid); if (!m.has(k)) m.set(k, { di, t: x.sch_start, done: !!x.isDone, note: x._note || '', name: (hydrate(Object.assign({}, x)).spot_name) || x.spot_name || 'A stop' }); })); return m; };
+        const a = pos(L), b = pos(C), moved = [], added = [], removed = [], other = [];
+        b.forEach((v, k) => { const u = a.get(k); if (!u) added.push(v); else if (u.di !== v.di || u.t !== v.t) moved.push({ name: v.name, from: u, to: v }); else if (u.done !== v.done || u.note !== v.note) other.push({ name: v.name, from: u, to: v }); });
+        a.forEach((u, k) => { if (!b.has(k)) removed.push(u); });
+        return { moved, added, removed, other, renamed: L.title !== C.title ? [L.title, C.title] : null };
+    }
+    function diffWords(df) {
+        const w = [];
+        if (df.moved.length) w.push(`${df.moved.length} ${df.moved.length === 1 ? 'stop' : 'stops'} moved`);
+        if (df.added.length) w.push(`${df.added.length} added`);
+        if (df.removed.length) w.push(`${df.removed.length} removed`);
+        if (df.other.length) w.push(`${df.other.length} ${df.other.length === 1 ? 'stop' : 'stops'} changed`);
+        if (df.renamed) w.push('renamed');
+        return w.join(', ') || 'small changes';
+    }
+    function remoteReplaced(L, C, hadEdits) {
+        const key = bkUser() + '|' + L.id, o = bkAll();
+        const copy = JSON.parse(JSON.stringify(slim(L)));
+        if (JSON.stringify(copy).length <= BK_ONE) { o[key] = (o[key] || []).concat([{ at: Date.now(), localAt: L.updatedAt || 0, it: copy }]).slice(-BK_MAX); bkSave(o); }
+        const df = tripDiff(L, C);
+        const n = rnAll(); n[key] = { at: Date.now(), cloudAt: C.updatedAt || 0, localAt: L.updatedAt || 0, hadEdits, words: diffWords(df) }; rnSave(n);
+        const open = active() && active().id === C.id && !$('itineraryDetailView').classList.contains('hidden');
+        if (open && has('v6Snack')) v6Snack(`“${C.title}” updated from another device · ${diffWords(df)}`, 'View changes', () => showRemoteChanges(C.id), 8000);
+    }
+    function remoteNoteFor(id) { const n = rnAll()[bkUser() + '|' + id]; return n && Date.now() - n.at < BK_MS ? n : null; }
+    function latestBackup(id) { const a = bkAll()[bkUser() + '|' + id] || []; return a.length ? a[a.length - 1] : null; }
+    function clearRemoteNote(id) { const n = rnAll(); delete n[bkUser() + '|' + id]; rnSave(n); }
+    function paintRemoteNote(it, host) {
+        const n = remoteNoteFor(it.id), bk = latestBackup(it.id);
+        if (!n || !bk || !has('s2gBanner')) return;
+        const hm2 = t => t ? new Date(t).toLocaleString(s2gUiLocale(), Object.assign({ day: 'numeric', month: 'short' }, s2gTimeOpts())) : 'unknown time';
+        const el = s2gBanner(host, { tone: 'info', icon: 'fa-clock-rotate-left', title: `Updated from another device · ${n.words}`,
+            text: `${n.hadEdits ? 'Your unsynced changes on this phone were replaced. ' : ''}Other device: ${hm2(n.cloudAt)} · this phone: ${hm2(n.localAt)}.`,
+            action: { label: 'Keep mine', fn: () => keepMine(it.id) }, onDismiss: () => clearRemoteNote(it.id), replace: false });
+        if (!el) return;
+        el.classList.add('v6-remote-note');
+        const v = document.createElement('button'); v.type = 'button'; v.className = 'v6-btn v6-btn-ghost v6-inline-act'; v.textContent = 'View changes';
+        v.addEventListener('click', () => showRemoteChanges(it.id));
+        const acts = document.createElement('div'); acts.className = 'v6-remote-acts';
+        const keep = el.querySelector('.v6-inline-act'); acts.append(v, keep);
+        el.appendChild(acts);   // own row under the text (two buttons beside the text squeezed it to one word per line)
+    }
+    function showRemoteChanges(id) {
+        const it = itins().find(x => x.id === id), bk = latestBackup(id); if (!it || !bk) return;
+        const df = tripDiff(bk.it, it);
+        const when = u => `Day ${u.di + 1}${u.t != null ? ' ' + fmtT(u.t) : ''}`;
+        const li = (cls, txt) => `<div class="v6-row" role="listitem"><span class="v6-row-main"><span class="v6-row-title">${txt}</span><span class="v6-row-sub">${cls}</span></span></div>`;
+        const rows = [].concat(
+            df.moved.map(m => li('Moved', `${esc(m.name)} · ${when(m.from)} → ${when(m.to)}`)),
+            df.added.map(a => li('Added on the other device', `${esc(a.name)} · ${when(a)}`)),
+            df.removed.map(r => li('Removed on the other device', `${esc(r.name)} · was ${when(r)}`)),
+            df.other.map(c => li(c.from.done !== c.to.done ? (c.to.done ? 'Marked done there' : 'Marked not done there') : 'Note changed', esc(c.name))),
+            df.renamed ? [li('Trip renamed', `${esc(df.renamed[0])} → ${esc(df.renamed[1])}`)] : []);
+        openSheet('Changes from another device',
+            `<p class="v6-row-sub" style="margin:0 0 8px">What the other device's version changed compared with this phone's. Keep mine puts this phone's version back and syncs it.</p>` +
+            (rows.length ? `<div class="v6-grp" role="list">${rows.join('')}</div>` : '<p class="v6-row-sub">No stop changes (times or details only).</p>') +
+            `<div class="v6-ffoot"><button class="v6-btn v6-btn-ghost" data-rn="close">Keep this version</button><button class="v6-btn v6-btn-primary" data-rn="mine">Keep mine</button></div>`,
+            body => body.addEventListener('click', e => { const b = e.target.closest('[data-rn]'); if (!b) return; closeSheet(); if (b.dataset.rn === 'mine') keepMine(id); else { clearRemoteNote(id); render(); } }));
+    }
+    function keepMine(id) {
+        const i = savedItineraries.findIndex(x => x.id === id), bk = latestBackup(id); if (i < 0 || !bk) return;
+        const theirs = JSON.parse(JSON.stringify(savedItineraries[i]));
+        const mine = JSON.parse(JSON.stringify(bk.it)); mine.id = id;
+        mine.updatedAt = Math.max(theirs.updatedAt || 0, Date.now());   // syncV6 makes it newer than the other device's copy
+        savedItineraries[i] = mine;
+        clearRemoteNote(id);
+        try { hydrateAll(); } catch (_) {}
+        syncV6(mine, 'save');   // becomes the newest (updatedAt = now) and goes to the Sheet
+        if (!$('itineraryDetailView').classList.contains('hidden')) render(); else if (has('renderItineraryMasterDashboardWorkspace')) renderItineraryMasterDashboardWorkspace();
+        const undo = () => { const j = savedItineraries.findIndex(x => x.id === id); if (j < 0) return; savedItineraries[j] = theirs; try { hydrateAll(); } catch (_) {} syncV6(theirs, 'save'); if (!$('itineraryDetailView').classList.contains('hidden')) render(); };
+        if (window.s2gUndo) window.s2gUndo.push({ label: `Restored this phone's version of “${mine.title}”`, undo, ttl: 10000 });
+        else toast(`Restored this phone's version of “${mine.title}”`, 4000);
+    }
+    window.v6KeepMine = keepMine; window.v6ShowRemoteChanges = showRemoteChanges;
+    window.v6MergeAfterLoad = b => mergeAfterLoad(b);   // QA hook (batch 56)
+
     // Merge after a cloud load: newer local edits win; deletes made offline stay deleted
     async function mergeAfterLoad(localBefore) {
         const p = pending();
@@ -253,7 +352,12 @@
             const C = savedItineraries[i];
             const lu = L.updatedAt || 0, cu = C.updatedAt || 0;
             if (lu > cu) { savedItineraries[i] = L; changed = true; }
-            else if (cu > lu && p[L.id] === 'save') { toast(`“${C.title}” was changed on another device — showing the newer version`, 4500); const q = pending(); delete q[L.id]; setPending(q); }
+            else if (cu > lu) {
+                // UX-F-35 (batch 56): newer wins as before, but this phone's version is kept and the change is named
+                const hadEdits = p[L.id] === 'save';
+                if (hadEdits) { const q = pending(); delete q[L.id]; setPending(q); }
+                if (tripSig(L) !== tripSig(C)) remoteReplaced(L, C, hadEdits);
+            }
         });
         hydrateAll();
         if (changed && has('_saveItineraries')) _saveItineraries();
@@ -619,6 +723,7 @@
         }
         if (has('_injectItinHolidayBanner') && day.date) { try { _injectItinHolidayBanner(top, it, day.date); } catch (_) {} }
         sentenceCase(top);
+        try { paintRemoteNote(it, top); } catch (e) { console.warn('[UX-F-35]', e); }   // UX-F-35 (batch 56): after sentenceCase so names keep their case
 
         // day summary
         const walkKm = T.reduce((a, x, i) => a + (i && x._travelMode === 'walk' && P() ? (P().travel(coords(hydrate(T[i - 1])), coords(hydrate(x))).km || 0) : 0), 0);
@@ -1866,40 +1971,111 @@
     }
 
     // Read-only viewer for #trip= links
+    // UX-F-13 (batch 56, 24 Dec 2026): the link works for someone with no profile on this phone.
+    // Before: the viewer sat on top of the profile screen; "Save a copy to my trips" said "Pick your profile first,
+    // then open the link again" (a dead end: leave, pick, find the link again); no map, no read-only label; a browser
+    // without DecompressionStream got "This link looks incomplete". Now: days, stops and a small map show at once,
+    // labelled "Read-only · shared by link"; Save a copy asks only then "Choose who this copy is for" inline (this
+    // phone's profiles or a new name; names already used by someone else are refused, so no other profile's trips can
+    // be opened), then saves and opens the copy. The decoded trip stays in memory; the link isn't needed again.
+    // Close with no profile goes to the profile screen as before. Two error messages: incomplete link / old browser.
+    let sharedTrip = null, sharedMap = null;
+    function sharedError(kind) {
+        const box = $('v6SharedTrip');
+        const msg = kind === 'browser' ? 'This browser can’t open shared trips. Open the link in Safari or Chrome (an up-to-date version).' : 'This link looks incomplete. Ask for it to be sent again.';
+        box.classList.remove('hidden');
+        box.innerHTML = `<div class="v6-shared-in"><div class="v6-shared-head"><span class="v6-sheet-title">Shared trip</span><button class="v6-sheet-close" data-x aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div><div class="v6-empty" role="alert">${msg}</div><div class="v6-ffoot">${kind === 'browser' ? '<button class="v6-btn v6-btn-ghost" data-copy>Copy link</button>' : ''}<button class="v6-btn v6-btn-primary" data-x>Close</button></div></div>`;
+        box.querySelectorAll('[data-x]').forEach(b => b.onclick = closeShared);
+        const cp = box.querySelector('[data-copy]'); if (cp) cp.onclick = () => { try { navigator.clipboard.writeText(location.href).then(() => toast('Link copied'), () => toast('Couldn’t copy. Long-press the address bar to copy it.')); } catch (_) { toast('Couldn’t copy. Long-press the address bar to copy it.'); } };
+    }
     async function maybeShowShared() {
         const m = location.hash.match(/^#trip=([A-Za-z0-9_-]+)/);
         const box = $('v6SharedTrip'); if (!box) return;
         if (!m) { box.classList.add('hidden'); return; }
+        if (m[1][0] === 'z' && typeof DecompressionStream === 'undefined') return sharedError('browser');
         let o;
-        try { o = await unpackTrip(m[1]); } catch (_) { box.classList.remove('hidden'); box.innerHTML = `<div class="v6-shared-in"><div class="v6-shared-head"><span class="v6-sheet-title">Shared trip</span><button class="v6-sheet-close" data-x aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div><div class="v6-empty">This link looks incomplete. Ask for it to be sent again.</div></div>`; box.querySelector('[data-x]').onclick = closeShared; return; }
+        try { o = await unpackTrip(m[1]); } catch (_) { return sharedError('link'); }
+        sharedTrip = o;
         const first = o.d[0] && o.d[0][0], last = o.d.length ? o.d[o.d.length - 1][0] : null;
+        const pts = []; o.d.forEach(([, stops]) => stops.forEach(st => { if (st[4] != null && st[5] != null) pts.push([+st[4], +st[5], st[1]]); }));
+        let n = 0;
         box.innerHTML = `<div class="v6-shared-in">
-            <div class="v6-shared-head"><div><div class="v6-sheet-title">${esc(o.t)}</div><div class="v6-row-sub">${esc(o.c || '')} · ${fmtRange(first, last)} · shared with you</div></div>
+            <div class="v6-shared-head"><div><div class="v6-sheet-title" id="v6SharedTitle">${esc(o.t)}</div><div class="v6-row-sub">${esc(o.c || '')} · ${fmtRange(first, last)}</div>
+              <div class="v6-shared-ro"><span class="v6-shared-tag"><i class="fa-solid fa-eye" aria-hidden="true"></i> Read-only · shared by link</span> <span class="v6-row-sub">Notes and booking codes aren’t included.</span></div></div>
               <button class="v6-sheet-close" data-x aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
-            <div class="v6-shared-body">${o.d.map(([ds, stops], k) => `<div class="v6-gl">Day ${k + 1} · ${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'short' })}</div><div class="v6-grp">${stops.map(s => `<div class="v6-row"><span class="v6-shared-t">${fmtT(s[2])}</span><span class="v6-row-main"><span class="v6-row-title">${esc(s[1])}</span><span class="v6-row-sub">${esc(s[6] || '')}</span></span>${s[4] != null ? `<a class="v6-x" href="https://www.google.com/maps/search/?api=1&query=${s[4]},${s[5]}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(s[1])} in Maps"><i class="fa-solid fa-location-dot"></i></a>` : ''}</div>`).join('') || '<div class="v6-row"><span class="v6-row-sub">No stops</span></div>'}</div>`).join('')}</div>
+            <div class="v6-shared-body">${pts.length && window.L ? '<div id="v6SharedMap" class="v6-shared-map" role="img" aria-label="Map of ' + pts.length + ' stops"></div>' : ''}${o.d.map(([ds, stops], k) => `<div class="v6-gl">Day ${k + 1} · ${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'short' })}</div><div class="v6-grp">${stops.map(s => { const no = s[4] != null ? ++n : 0; return `<div class="v6-row"><span class="v6-shared-t">${fmtT(s[2])}</span><span class="v6-row-main"><span class="v6-row-title">${no ? `<b class="v6-shared-no" aria-hidden="true">${no}</b> ` : ''}${esc(s[1])}</span><span class="v6-row-sub">${esc(s[6] || '')}</span></span>${s[4] != null ? `<a class="v6-x" href="https://www.google.com/maps/search/?api=1&query=${s[4]},${s[5]}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(s[1])} in Maps"><i class="fa-solid fa-location-dot"></i></a>` : ''}</div>`; }).join('') || '<div class="v6-row"><span class="v6-row-sub">No stops</span></div>'}</div>`).join('')}
+              <div id="v6SharedWho" class="v6-shared-who" hidden></div></div>
             <div class="v6-ffoot"><button class="v6-btn v6-btn-ghost" data-x>Close</button><button class="v6-btn v6-btn-primary" data-save>Save a copy to my trips</button></div></div>`;
         box.classList.remove('hidden');
+        box.setAttribute('aria-labelledby', 'v6SharedTitle');
         box.querySelectorAll('[data-x]').forEach(b => b.onclick = closeShared);
+        // a small map of the stops (same tiles as the app), numbered like the list
+        try {
+            if (sharedMap) { sharedMap.remove(); sharedMap = null; }
+            const el = $('v6SharedMap');
+            if (el) {
+                sharedMap = L.map(el, { zoomControl: false, attributionControl: true, dragging: true, scrollWheelZoom: false });
+                let url = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', opt = { attribution: '© OpenStreetMap © CARTO', maxZoom: 19 };
+                try { if (typeof activeBaseTileLayer !== 'undefined' && activeBaseTileLayer && activeBaseTileLayer._url) { url = activeBaseTileLayer._url; opt = Object.assign({}, activeBaseTileLayer.options); } } catch (_) {}
+                L.tileLayer(url, opt).addTo(sharedMap);
+                pts.forEach((p, i) => L.marker([p[0], p[1]], { icon: L.divIcon({ className: 'v6-shared-pin', html: String(i + 1), iconSize: [24, 24] }), title: p[2], keyboard: false }).addTo(sharedMap));
+                if (pts.length > 1) L.polyline(pts.map(p => [p[0], p[1]]), { color: '#8b7cf6', weight: 3, opacity: 0.8 }).addTo(sharedMap);
+                const fit = () => { sharedMap.invalidateSize(); if (pts.length === 1) sharedMap.setView([pts[0][0], pts[0][1]], 15); else sharedMap.fitBounds(pts.map(p => [p[0], p[1]]), { padding: [24, 24], maxZoom: 16 }); };
+                fit(); setTimeout(fit, 250);
+            }
+        } catch (_) {}
         box.querySelector('[data-save]').onclick = () => {
             let user = null; try { user = currentUser; } catch (_) {}
-            if (!user) { toast('Pick your profile first, then open the link again'); return; }
-            const id = Date.now().toString();
-            const mine = new Set(spots().map(s => String(s.rowid) + '|' + String(s.spot_name).toLowerCase()));
-            const days = o.d.map(([ds, stops]) => ({ date: ds, timeline: stops.map((s, i) => ({
-                rowid: mine.has(s[0] + '|' + String(s[1]).toLowerCase()) ? s[0] : `shared-${id}-${ds}-${i}`, spot_name: s[1], category: s[6] || '', city: o.c,
-                latitude: s[4] != null ? String(s[4]) : '', longitude: s[5] != null ? String(s[5]) : '', sch_start: s[2], sch_end: s[3], logicDur: s[3] - s[2],
-                isDone: false, isAnchored: false, _reason: 'From a shared trip' })) }));
-            const it = { id, title: `${o.t} (shared)`, city: o.c, user, days, config: { dates: days.map(d => d.date), categories: [], pacing: 'max', start: o.s, end: o.e, engine: 'v6' } };
-            savedItineraries.push(it);
-            saveAndSync(it);
-            closeShared();
-            if (has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary');
-            openItineraryDetailView(id);
-            toast('Saved to your trips');
+            if (user) return saveSharedCopy(user);
+            askWho();
         };
+    }
+    function askWho() {
+        const who = $('v6SharedWho'); if (!who) return;
+        const mine = has('s2gShareProfiles') ? s2gShareProfiles() : [];
+        who.hidden = false;
+        who.innerHTML = `<h3 class="v6-gl" id="v6WhoTitle">Choose who this copy is for</h3>
+            <p class="v6-row-sub">It is saved on this phone under that name and syncs to your other devices.</p>
+            ${mine.length ? `<div class="v6-shared-whos" role="group" aria-labelledby="v6WhoTitle">${mine.map(nm => `<button type="button" class="v6-btn v6-btn-ghost" data-who="${esc(nm)}">${esc(nm)}</button>`).join('')}</div><p class="v6-row-sub">Or a new name:</p>` : ''}
+            <label class="v6-qa-label" for="v6WhoName">Your name</label>
+            <div class="v6-shared-whorow"><input id="v6WhoName" class="v6-qa-input" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="e.g. Sam" aria-describedby="v6WhoErr"><button type="button" class="v6-btn v6-btn-primary" data-whonew>Save copy</button></div>
+            <p id="v6WhoErr" class="v6-qa-err" role="alert" hidden></p>`;
+        const inp = $('v6WhoName'), err = $('v6WhoErr');
+        const go = async (name, isNew) => {
+            err.hidden = true;
+            const r = has('s2gProfileFromShare') ? await s2gProfileFromShare(name, isNew) : { ok: false, why: 'failed' };
+            if (!r.ok) {
+                err.textContent = r.why === 'short' ? 'Add a name of at least 2 letters.' : r.why === 'taken' ? 'That name is already used by someone. Choose another name.' : 'Couldn’t set up the profile. Check your connection and try again.';
+                err.hidden = false; inp.setAttribute('aria-invalid', 'true'); try { inp.focus(); } catch (_) {} return;
+            }
+            setTimeout(() => saveSharedCopy(r.user), 400);   // after the app has opened for that profile
+        };
+        who.onclick = e => { const b = e.target.closest('[data-who]'); if (b) return go(b.dataset.who, false); if (e.target.closest('[data-whonew]')) go(inp.value, true); };
+        inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(inp.value, true); } };
+        const save = $('v6SharedTrip').querySelector('[data-save]'); if (save) save.hidden = true;
+        try { who.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+        setTimeout(() => { const f = who.querySelector('[data-who]') || inp; try { f.focus({ preventScroll: true }); } catch (_) {} }, 60);
+    }
+    function saveSharedCopy(user) {
+        const o = sharedTrip; if (!o) return;
+        const id = Date.now().toString();
+        const mine = new Set(spots().map(s => String(s.rowid) + '|' + String(s.spot_name).toLowerCase()));
+        const days = o.d.map(([ds, stops]) => ({ date: ds, timeline: stops.map((s, i) => ({
+            rowid: mine.has(s[0] + '|' + String(s[1]).toLowerCase()) ? s[0] : `shared-${id}-${ds}-${i}`, spot_name: s[1], category: s[6] || '', city: o.c,
+            latitude: s[4] != null ? String(s[4]) : '', longitude: s[5] != null ? String(s[5]) : '', sch_start: s[2], sch_end: s[3], logicDur: s[3] - s[2],
+            isDone: false, isAnchored: false, _reason: 'From a shared trip' })) }));
+        const it = { id, title: `${o.t} (shared)`, city: o.c, user, days, config: { dates: days.map(d => d.date), categories: [], pacing: 'max', start: o.s, end: o.e, engine: 'v6' } };
+        savedItineraries.push(it);
+        saveAndSync(it);
+        closeShared();
+        sharedTrip = null;
+        if (has('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary');
+        openItineraryDetailView(id);
+        toast(`Saved to ${user}’s trips`);
     }
     function closeShared() {
         $('v6SharedTrip').classList.add('hidden');
+        try { if (sharedMap) { sharedMap.remove(); sharedMap = null; } } catch (_) {}   // UX-F-13 (batch 56)
         history.replaceState(null, '', location.pathname + location.search);
     }
 

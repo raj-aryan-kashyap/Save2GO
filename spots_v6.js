@@ -378,6 +378,8 @@
         }
         const dupes = rows.length - items.length;
         html += `<div class="v6-sl-end">${shown.length} spot${shown.length !== 1 ? 's' : ''}${dupes ? ` · ${dupes} duplicate save${dupes !== 1 ? 's' : ''} combined` : ''}</div>`;
+        const tn = has('s2gSpotTrashList') ? s2gSpotTrashList().length : 0;   // UX-E-28 (batch 56): removed spots can come back
+        if (tn) html += `<button type="button" class="v6-trips-more v6-trips-trash v6-sl-trash" data-act="spottrash"><i class="fa-solid fa-trash-arrow-up" aria-hidden="true"></i> Recently removed · ${tn}</button>`;
         wrap.innerHTML = html;
         bind(wrap);
         if (keep && document.body.contains(box)) box.scrollTop = keep;
@@ -438,6 +440,11 @@
         const ws = !pend && typeof window.s2gSpotWriteState === 'function' ? window.s2gSpotWriteState(s.rowid) : null;
         const WS = { sending: ['is-pend', 'fa-circle', 'Syncing'], offline: ['is-pend', 'fa-cloud-arrow-up', 'Will sync when online'], failed: ['is-warn', 'fa-triangle-exclamation', 'Not saved'] }[ws];
         if (WS) bits.unshift(`<span class="${WS[0]}"><i class="fa-solid ${WS[1]}" aria-hidden="true"></i> ${WS[2]}</span>`);
+        // UX-E-28 (batch 56, 24 Dec 2026): an edit (or a restore) that hasn't reached the Sheet says so on the row
+        const es = !pend && typeof window.s2gSpotEditState === 'function' ? window.s2gSpotEditState(s.rowid) : null;
+        const ES = es ? ({ sending: ['is-pend', 'fa-circle', 'Saving changes'], failed: ['is-warn', 'fa-triangle-exclamation', 'Changes not sent'], needs_script: ['is-queued', 'fa-cloud-arrow-up', 'Will sync after the Sheet is updated'] }[es]
+            || ['is-pend', 'fa-cloud-arrow-up', navigator.onLine === false ? 'Changes will sync when online' : 'Changes waiting to sync']) : null;
+        if (ES) bits.unshift(`<span class="${ES[0]}"><i class="fa-solid ${ES[1]}" aria-hidden="true"></i> ${ES[2]}</span>`);
         if (done) bits.push('<span class="is-ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Visited</span>');   // UX-E-13: done = word + icon + colour
         if (o.st && !done) bits.push(`<span class="${o.st.cls ? 'is-' + o.st.cls : ''}">${esc(o.st.txt.replace(/^Today /, ''))}</span>`);
         if (!done && needsBooking(s)) bits.push('<span class="is-warn">Book ahead</span>');
@@ -456,6 +463,7 @@
         spoken.push(s.spot_name || 'Unnamed spot');
         if (QS) spoken.push(QS[2].toLowerCase()); else if (pend) spoken.push('saved, syncing');
         if (WS) spoken.push(WS[2].toLowerCase());
+        if (ES) spoken.push(ES[2].toLowerCase());   // UX-E-28 (batch 56)
         if (o.twins.length) spoken.push(`saved ${o.twins.length + 1} times`);
         if (isNew) spoken.push('new');
         spoken.push(firstCat(s));
@@ -476,6 +484,7 @@
             <button type="button" class="v6-sl-done${done ? ' is-on' : ''}" data-act="visited" aria-pressed="${done}" aria-label="Mark visited: ${esc(s.spot_name)}"><i class="fa-${done ? 'solid' : 'regular'} fa-circle-check" aria-hidden="true"></i></button>
             <button class="v6-sl-star${star ? ' is-on' : ''}" data-act="star" aria-pressed="${star}" aria-label="${star ? 'Unstar' : 'Star'} ${esc(s.spot_name)}"><i class="fa-${star ? 'solid' : 'regular'} fa-star"></i></button>
             ${QS && s._qstate === 'failed' ? `<div class="v6-sl-failline" role="group" aria-label="Not added yet: ${esc(s.spot_name)}"><span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Kept on this phone</span><button type="button" class="v6-linkbtn" data-act="addretry">Retry</button></div>` : ''}
+            ${es === 'failed' ? `<div class="v6-sl-failline" role="group" aria-label="Changes not sent: ${esc(s.spot_name)}"><span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Kept on this phone</span><button type="button" class="v6-linkbtn" data-act="editretry">Retry</button></div>` : ''}
             ${ws === 'failed' ? `<div class="v6-sl-failline" role="group" aria-label="Change not saved: ${esc(s.spot_name)}"><span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not saved</span><button type="button" class="v6-linkbtn" data-act="rowretry">Retry</button><button type="button" class="v6-linkbtn" data-act="rowundo">Undo change</button></div>` : ''}
             ${ex.after || ''}
           </div>`;
@@ -512,12 +521,15 @@
         let failed = 0; try { const q = JSON.parse(localStorage.getItem('s2g_spot_writes') || '{}'); failed = Object.values(q).filter(e => e.state === 'failed').length; } catch (_) {}
         const ch = k => `${k} ${k === 1 ? 'change' : 'changes'}`;
         const adds = has('s2gSpotAddsWaiting') ? s2gSpotAddsWaiting() : 0;   // UX-E-29 (batch 42)
+        const ed = has('s2gSpotEditsInfo') ? s2gSpotEditsInfo() : { waiting: 0, needs: 0, failed: 0 };   // UX-E-28 (batch 56)
         let txt, retry = false, tone = '';
         if (busy) txt = 'Checking for changes…';
+        else if (ed.needs && navigator.onLine !== false) { txt = `${ch(ed.needs)} waits for the Sheet update`;   /* the row says the full sentence */ tone = 'is-warn'; }
         else if (adds && navigator.onLine === false) txt = `${adds} new ${adds === 1 ? 'spot' : 'spots'} will be added when online`;
         else if (failed && navigator.onLine !== false) { txt = `${ch(failed)} not saved`; retry = true; tone = 'is-warn'; }
         else if (n && navigator.onLine === false) txt = `${ch(n)} will sync when online`;
         else if (n) txt = `Sending ${ch(n)}…`;
+        else if (ed.waiting && navigator.onLine === false) txt = `${ch(ed.waiting)} will sync when online`;   // UX-E-28 (batch 56)
         else {
             const at = parseInt(localStorage.getItem('s2g_last_sync_at') || '', 10);
             if (navigator.onLine === false) txt = 'Offline · showing spots saved on this phone';
@@ -583,6 +595,8 @@
                 const nb = [...document.querySelectorAll('.v6-sl-twinbtn')].find(x => x.dataset.key === k); if (nb) try { nb.focus({ preventScroll: true }); } catch (_) {}
                 return;
             }
+            if (a === 'spottrash') return openSpotTrash();   // UX-E-28 (batch 56)
+            if (a === 'editretry') { if (has('s2gFlushSpotEdits')) s2gFlushSpotEdits(); return; }
             if (a === 'dayoff') { if (has('v6ClearItineraryDay')) v6ClearItineraryDay(); else if (has('clearItineraryFilter')) clearItineraryFilter(); return render(); }
             const id = b.closest('.v6-sl-row') && b.closest('.v6-sl-row').dataset.id;
             const s = spotsAll().find(x => String(x.rowid) === String(id)); if (!s) return;
@@ -712,6 +726,7 @@
         q = q || {};
         const k = norm(q.name), c = norm(q.city || 'Global'), refK = linkKey(q.ref), mapK = linkKey(q.maps, true), at = linkCoords(q.maps);
         for (const s of spotsAll()) {
+            if (q.exclude != null && String(s.rowid) === String(q.exclude)) continue;   // UX-E-28 (batch 56): editing this one
             if (k && norm(s.spot_name) === k && norm(s.city || 'Global') === c) return { s, why: 'name' };
             if (refK && /\/[^/]{4,}/.test(refK) && linkKey(s.instagram_url) === refK) return { s, why: 'link' };
             if (mapK && !/\/maps$/.test(mapK) && linkKey(s.maps_url, true) === mapK) return { s, why: 'link' };
@@ -787,6 +802,45 @@
     try { new MutationObserver(() => paintSync()).observe(document.body, { attributes: true, attributeFilter: ['class'] }); } catch (_) {}
     window.addEventListener('online', () => setTimeout(paintSync, 50)); window.addEventListener('offline', () => setTimeout(paintSync, 50));
 
+    // ── UX-E-28 (batch 56, 24 Dec 2026): Recently removed (spots removed on this phone, 7 days) ──
+    function openSpotTrash() {
+        let sh = $('v6SpotTrash'), ov = $('v6SpotTrashOv');
+        if (!sh) {
+            ov = document.createElement('div'); ov.id = 'v6SpotTrashOv'; ov.className = 'v6-sheet-overlay';
+            sh = document.createElement('div'); sh.id = 'v6SpotTrash'; sh.className = 'v6-sheet';
+            sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 'v6SpotTrashTitle');
+            sh.innerHTML = `<div class="v6-sheet-handle" aria-hidden="true"></div>
+                <div class="v6-sheet-head"><h2 id="v6SpotTrashTitle" class="v6-sheet-title">Recently removed</h2>
+                  <button type="button" class="v6-sheet-close" data-x aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+                <div style="padding:0 20px 24px"><p class="v6-row-sub" style="margin:0 0 8px">Spots you removed stay here on this phone for 7 days. The row is kept in the Sheet, so Restore brings it back for everyone.</p>
+                  <div id="v6SpotTrashList" class="v6-grp" role="list" aria-live="polite"></div></div>`;
+            document.body.appendChild(ov); document.body.appendChild(sh);
+            const close = () => { sh.classList.remove('is-open'); ov.classList.remove('is-open'); };
+            ov.addEventListener('click', close); sh.querySelector('[data-x]').addEventListener('click', close);
+            sh.addEventListener('click', e => {
+                const b = e.target.closest('[data-restore]'); if (!b) return;
+                if (has('s2gRestoreSpot') && s2gRestoreSpot(b.dataset.restore, false)) { paintTrash(); if (!s2gSpotTrashList().length) close(); else { const nb = sh.querySelector('[data-restore]'); if (nb) try { nb.focus(); } catch (_) {} } }
+            });
+            if (has('s2gDialogize')) try { s2gDialogize(sh); } catch (_) {}
+        }
+        paintTrash();
+        ov.classList.add('is-open'); sh.classList.add('is-open');
+        setTimeout(() => { const f = sh.querySelector('[data-restore]') || sh.querySelector('[data-x]'); try { f.focus({ preventScroll: true }); } catch (_) {} }, 60);
+    }
+    function paintTrash() {
+        const box = $('v6SpotTrashList'); if (!box) return;
+        const list = has('s2gSpotTrashList') ? s2gSpotTrashList() : [];
+        const D = 86400000;
+        box.innerHTML = list.length ? list.map(e => {
+            const s = e.spot, left = Math.max(1, Math.ceil((e.at + 7 * D - Date.now()) / D));
+            const when = new Date(e.at).toLocaleDateString(s2gUiLocale(), { day: 'numeric', month: 'short' });
+            return `<div class="v6-row" role="listitem"><span class="v6-row-main"><span class="v6-row-title">${esc(s.spot_name || 'Unnamed spot')}</span>
+                <span class="v6-row-sub">${esc([s.city && !/^global$/i.test(s.city) ? s.city : '', firstCat(s)].filter(Boolean).join(' · '))} · removed ${when} · kept ${left} more day${left !== 1 ? 's' : ''}</span></span>
+                <button type="button" class="v6-btn v6-btn-ghost" data-restore="${esc(s.rowid)}" aria-label="Restore ${esc(s.spot_name || 'spot')}">Restore</button></div>`;
+        }).join('') : '<p class="v6-row-sub" style="padding:8px 0">Nothing here.</p>';
+    }
+    window.v6OpenSpotTrash = openSpotTrash;
+
     // "No booking required" isn't an alert — show it calmly on the spot card
     function hookTray() {
         const reveal = window.revealMapItemDetailTrayHUD;
@@ -796,6 +850,15 @@
             try {
                 const card = $('trayBackBookingWarningCard');
                 if (card) card.classList.toggle('v6-book-calm', !needsBooking(spot || {}));
+            } catch (_) {}
+            // UX-E-28 (batch 56, 24 Dec 2026): Details › "Edit details" / "Remove from list" act on this spot
+            try {
+                const id = spot && spot.rowid, ed = $('trayEditSpotBtn'), rm = $('trayRemoveSpotBtn');
+                if (ed) ed.onclick = () => { if (has('s2gOpenEditSpot')) s2gOpenEditSpot(id); };
+                if (rm) rm.onclick = () => { if (has('s2gRemoveSpot')) s2gRemoveSpot(id); };
+                const nm = (spot && spot.spot_name) || 'spot';
+                if (ed) ed.setAttribute('aria-label', 'Edit details: ' + nm);
+                if (rm) rm.setAttribute('aria-label', 'Remove from list: ' + nm);
             } catch (_) {}
             return r;
         };

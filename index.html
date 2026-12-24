@@ -1159,6 +1159,13 @@
                     </div>
                     <div class="v6-gl">Opening hours</div>
                     <div id="trayBackHoursGrid" class="v6-grp v6-hours-list"></div>
+                    <!-- UX-E-28 (batch 56, 24 Dec 2026): fix or remove this spot. Remove has no confirm: it hides the spot with
+                         "Removed X · Undo" and keeps it in Saved spots › Recently removed for 7 days (the Sheet row is only marked). -->
+                    <div class="v6-gl">Manage</div>
+                    <div class="v6-spot-manage">
+                        <button type="button" id="trayEditSpotBtn" class="v6-btn v6-btn-ghost"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit details</button>
+                        <button type="button" id="trayRemoveSpotBtn" class="v6-btn v6-btn-ghost v6-btn-danger-text"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Remove from list</button>
+                    </div>
                 </div>
             </div>
 
@@ -1816,6 +1823,8 @@
                 </div>
                 <div id="v6RenamePanel" class="v6-rename hidden">
                     <label for="settingsRenameField" class="v6-row-sub">New name</label>
+                    <!-- UX-A-30 (batch 55, 24 Dec 2026) -->
+                    <p class="v6-landing-help" style="margin:0">Needs a connection. You’ll see what changes before anything is renamed.</p>
                     <input type="text" id="settingsRenameField" oninput="validateProfileRenameInput()" placeholder="At least 2 characters" autocomplete="off" class="v6-input">
                     <div id="profileRenameMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 2 characters</span></div>
                     <div id="profileRenameNameTakenWarning" class="hidden v6-field-msg v6-bad"><i class="fa-solid fa-circle-xmark"></i><span>Name not available</span></div>
@@ -1827,7 +1836,10 @@
             </div>
 
             <div class="v6-gl">Switch profile</div>
-            <div id="v6ProfileList" class="v6-grp" role="radiogroup" aria-label="Profiles"></div>
+            <div id="v6ProfileList" class="v6-grp" role="radiogroup" aria-label="Profiles on this phone"></div>
+            <!-- UX-A-07 (batch 55, 24 Dec 2026): this phone's profiles only; others by exact name -->
+            <button type="button" id="v6ProfLookupBtn" class="v6-linkbtn v6-landing-other" aria-expanded="false" aria-controls="v6ProfLookup" onclick="v6ToggleLookup('v6ProfLookup')"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Use another profile</button>
+            <div id="v6ProfLookup" class="v6-rename v6-lookup hidden"></div>
 
             <!-- Legacy controls kept for JS (_fillUserDropdowns / switchUserSessionViaSettings) -->
             <div id="settingsSwitchUserSection" class="hidden" aria-hidden="true">
@@ -2115,7 +2127,7 @@
         </div>
         <div class="v6-privacy-body">
             <p class="v6-privacy-lead">Here is what leaves this phone, and where it goes. Every service below also sees your IP address, like any website.</p>
-            <div class="v6-privacy-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>Profiles have no password. Anyone with the app link can pick your profile and open your trips.</span></div>
+            <div class="v6-privacy-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>Profiles have no password. The start screen lists only profiles used on this phone, but anyone who types your exact profile name can open your trips.</span></div><!-- UX-A-07 (batch 55): was "Anyone with the app link can pick your profile and open your trips." -->
             <ul class="v6-privacy-list">
                 <li><i class="fa-solid fa-table" aria-hidden="true"></i><div><b>Your spots and trips</b><span>Spot and trip details, your profile name and phone type (like “iOS Phone”) go to the Save2Go Google Sheet.</span></div></li>
                 <li><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i><div><b>Location</b><span>Shows you on the map. For local weather, sky and place names it goes to Open-Meteo, 7Timer and OpenStreetMap.</span></div></li>
@@ -2131,8 +2143,13 @@
                 <li><i class="fa-solid fa-coins" aria-hidden="true"></i><div><b>Currency rates</b><span>Only the currency code goes to currency-api (Cloudflare, jsDelivr as backup). Amounts stay on this phone.</span></div></li>
                 <li><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i><div><b>Links you open</b><span>"Open in Maps" and map links send those places to Google Maps when you tap them.</span></div></li>
                 <li><i class="fa-solid fa-code" aria-hidden="true"></i><div><b>App files</b><span>The app loads from GitHub Pages, unpkg and cdnjs, then is saved on this phone.</span></div></li>
-                <li><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><div><b>Kept only on this phone</b><span>Settings, filters, saved searches, the error log and support info (until you copy and send it).</span></div></li>
+                <li><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><div><b>Kept only on this phone</b><span>Settings, filters, saved searches, the list of profiles used on this phone, usage counts, the error log and support info (until you copy and send it).</span></div></li>
+                <!-- UX-A-22 (batch 55, 24 Dec 2026): notification.js was never loaded and the service worker has no push handler, so the app sends no notifications. Said here instead of promising them. -->
+                <li><i class="fa-solid fa-bell-slash" aria-hidden="true"></i><div><b>Notifications</b><span>Save2Go doesn’t send notifications and never asks for permission to. For trip reminders, add your trip to your calendar.</span></div></li>
             </ul>
+            <!-- UX-0-19 (batch 55, 24 Dec 2026): local-only usage counts (s2gMetrics), filled when the sheet opens -->
+            <h3 class="v6-privacy-h" id="v6MetricsTitle">Usage counts on this phone</h3>
+            <div id="v6Metrics" class="v6-metrics" aria-labelledby="v6MetricsTitle"></div>
             <!-- UX-D-26 (batch 19, 21 Dec 2026): who makes the data the app shows (same table as the sheet footers) -->
             <h3 class="v6-privacy-h">Data sources</h3>
             <p class="v6-src v6-src-block" data-s2g-credit="all"></p>
@@ -2236,8 +2253,12 @@
             </div>
 
             <div id="loginDropdownContainer" class="v6-landing-section">
-                <div class="v6-gl">Continue as</div>
+                <!-- UX-A-07 (batch 55, 24 Dec 2026): only profiles used on this phone + "Use another profile" (exact name).
+                     Before: "Continue as" + every profile on the server. -->
+                <div id="v6LandingProfilesTitle" class="v6-gl">Profiles on this phone</div>
                 <div id="v6LandingProfiles" class="v6-grp" role="list" aria-busy="false"></div>
+                <button type="button" id="v6LandingLookupBtn" class="v6-linkbtn v6-landing-other" aria-expanded="false" aria-controls="v6LandingLookup" onclick="v6ToggleLookup('v6LandingLookup')"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Use another profile</button>
+                <div id="v6LandingLookup" class="v6-rename v6-lookup hidden"></div>
                 <!-- UX-A-21 (batch 13, 21 Dec 2026): inline status for the profile list (loading / couldn't load) -->
                 <div id="v6LandingLoadMsg" class="v6-field-msg v6-warn hidden" role="status"></div>
                 <!-- Legacy select kept for aap.js (_fillUserDropdowns / handleInitialLoginSubmit) -->
@@ -2249,12 +2270,14 @@
             <div class="v6-landing-section">
                 <div class="v6-gl">New here? Create a profile</div>
                 <!-- UX-A-21 (batch 13, 21 Dec 2026): say what a profile is. Before: no explanation. -->
-                <p id="landingProfileHelp" class="v6-landing-help">Your name keeps your trips separate. No password needed.</p>
+                <!-- UX-A-07 (batch 55): honest line (was "Your name keeps your trips separate. No password needed.") -->
+                <p id="landingProfileHelp" class="v6-landing-help">Your name keeps your trips separate. Profiles aren’t password protected: anyone who knows your profile name can open your trips.</p>
                 <input type="text" id="customUsernameInput" oninput="validateLandingRegisterInput()" placeholder="Your name"
                        autocomplete="given-name" enterkeyhint="go" class="v6-input" aria-label="Your name" aria-describedby="landingProfileHelp" maxlength="30"
                        onkeydown="if(event.key==='Enter' && !document.getElementById('beginSessionBtn').disabled) handleInitialLoginSubmit()">
                 <div id="landingRegisterMinCharWarning" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-triangle-exclamation"></i><span>Use at least 2 characters</span></div>
-                <div id="landingRegisterNameTakenWarning" class="hidden v6-field-msg v6-bad"><i class="fa-solid fa-circle-xmark"></i><span>That name is taken. Pick it above or try another.</span></div>
+                <div id="landingRegisterNameTakenWarning" class="hidden v6-field-msg v6-bad"><i class="fa-solid fa-circle-xmark"></i><span>That name is already a profile. Pick another name, or sign in to it:</span> <button type="button" id="landingTakenSignIn" class="v6-landing-retry" onclick="v6LandingSignIn(this.dataset.name)">Sign in</button></div><!-- UX-A-07 (batch 55): was "Pick it above or try another." -->
+
                 <div id="landingOfflineNote" class="hidden v6-field-msg v6-warn"><i class="fa-solid fa-cloud" aria-hidden="true"></i><span>You’re offline. Your profile will be saved on this phone only.</span></div>
                 <button onclick="handleInitialLoginSubmit()" id="beginSessionBtn" disabled class="v6-btn v6-btn-primary v6-btn-block opacity-40 cursor-not-allowed">Create profile</button>
             </div>

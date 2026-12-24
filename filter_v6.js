@@ -237,6 +237,8 @@
     const undoMine = () => { const u = undoUser(), now = Date.now(); return _undoHist.filter(e => e.user === u && now - e.at < UNDO_AGE); };
     const undoLive = () => undoMine().filter(e => e.state === 'live');
     function undoStat(k) {   // UX-0-07 Measure: local counters undo_shown vs undo_tapped (never sent anywhere)
+        // UX-0-19 (batch 55, 24 Dec 2026): now counted by s2gMetrics (per profile, shown in Privacy and data). Before: own key s2g_undo_stats.
+        if (window.s2gMetrics) { window.s2gMetrics.count('undo_' + k); return; }
         try { const o = JSON.parse(localStorage.getItem('s2g_undo_stats') || '{}'); o[k] = (o[k] || 0) + 1; localStorage.setItem('s2g_undo_stats', JSON.stringify(o)); } catch (_) {}
     }
     function undoShow(e, ttl) {
@@ -309,7 +311,7 @@
         _undoHist.push(e);
         while (_undoHist.length > UNDO_MAX) _undoHist.shift();
         undoStat('shown');
-        undoShow(e);
+        if (!o.silent) undoShow(e);   // UX-E-28 (batch 56): silent = listed in Recent changes only (another snack is already up)
         paintHubUndo(); paintUndoSheet();
         return e.id;
     }
@@ -703,7 +705,8 @@
         if (!names.length) return;
         const c = count ? ` · ${count}` : '';   // UX-C-07 (batch 28): header searches say the count here too
         snack(names.length === 1 ? `Showing “${name}”${c} · “${names[0]}” turned off` : `Showing “${name}”${c} · ${names.length} earlier searches turned off`,
-              names.length === 1 ? 'Keep both' : 'Keep all', () => keepPrevious(off));
+              names.length === 1 ? 'Keep both' : 'Keep all', () => { if (window.s2gMetrics) window.s2gMetrics.count('search_keep_both'); keepPrevious(off); });
+        if (window.s2gMetrics) window.s2gMetrics.count('search_replace');   // UX-0-19 (batch 55): replace vs Keep both (batch 18 default)
     }
     // UX-C-29 (batch 17, 21 Dec 2026): count matches in the user's current scope (city + Starred + done
     // hidden — the same scope the saved-search chips use). Before: "“Tapas” · 10 spots · saved" while
@@ -737,7 +740,7 @@
     window.v6WidenSearchScope = widenScope;
 
     // ── Search: AI ──────────────────────────────────────────────────────────
-    let lastAiQuery = '';
+    let lastAiQuery = '', aiRetryPending = false;
     async function aiSearch(raw) {
         const q = String(raw || '').trim();
         if (!q || busy || !has('submitSmartSearch')) return;
@@ -750,6 +753,7 @@
         // UX-C-32 (batch 30): smart_search.js rebuilds the entry on a re-run; keep its tier and the user's name
         const tiers = new Map(G.filters().map(x => [x.id, { pinned: x.pinned, userNamed: x.userNamed, name: x.name }]));
         noteAiRun();   // UX-C-13 (batch 30): the privacy note counts AI searches
+        if (window.s2gMetrics) window.s2gMetrics.count('ai_search_run');   // UX-0-19 (batch 55)
         try { await submitSmartSearch(); } catch (e) { console.warn('[V6 filter] AI search', e); }
         busy = false;
         const cs = G.chip();
@@ -1097,6 +1101,12 @@
                        : s === 'zero' ? `No spots match ${qv}, so nothing was saved. Try fewer words, or a keyword search.`
                        : s === 'error' ? 'Couldn\'t reach AI search. Check your connection.' : '';
             const job = (s === 'spell' || s === 'p1') ? 'busy' : s === 'error' ? 'error' : (s === 'p2' || s === 'refine') ? 'ok' : 'fallback';
+            // UX-C-15 / UX-0-19 Measure (batch 55, 24 Dec 2026): fallback/error banners shown vs Retry tapped vs Retry that worked (once per status)
+            if (window.s2gMetrics && !aiStatus._m && (job === 'error' || job === 'fallback' || job === 'ok')) {
+                aiStatus._m = 1;
+                if (job === 'ok') { if (aiRetryPending) window.s2gMetrics.count('ai_retry_ok'); aiRetryPending = false; }
+                else if (s !== 'zero') { window.s2gMetrics.count('ai_search_fail_shown'); aiRetryPending = false; }
+            }
             const tone = { busy: 'is-busy', error: 'is-error', ok: 'is-ok', fallback: 'is-warn' }[job];
             const icon = { busy: 'fa-circle-notch fa-spin', error: 'fa-triangle-exclamation', ok: 'fa-check', fallback: 'fa-circle-info' }[job];
             // UX-C-30: a way out while AI works, and a way back in when it didn't
@@ -1464,7 +1474,8 @@
         else if (a === 'morecats') { showAllCats = !showAllCats; render(); }
         else if (a === 'clearq') { const i = $('v6FInput'); if (i) { i.value = ''; i.focus(); } }   // UX-C-22
         else if (a === 'cancelai') { if (typeof window._ssCancelAI === 'function') window._ssCancelAI(); if (aiStatus && aiStatus.state === 'spell') { aiStatus = { state: 'cancelled', name: '', query: aiStatus.query }; } render(); }
-        else if (a === 'retryai') { if (lastAiQuery) { const i = $('v6FInput'); if (i) i.value = lastAiQuery; aiSearch(lastAiQuery); } }
+        else if (a === 'retryai') { if (lastAiQuery) { aiRetryPending = true; if (window.s2gMetrics) window.s2gMetrics.count('ai_retry_tap');   // UX-C-15 Measure (batch 55)
+                 const i = $('v6FInput'); if (i) i.value = lastAiQuery; aiSearch(lastAiQuery); } }
         else if (a === 'widen') widenScope(v);                                   // UX-C-29 (batch 17)
         // UX-C-35 (batch 18): Edit puts the words back in the field, focused, cursor at the end. A new run replaces.
         else if (a === 'editq') { const q = aiStatus && aiStatus.query; const i = $('v6FInput'); if (q && i) { i.value = q; i.focus(); try { i.setSelectionRange(q.length, q.length); } catch (_) {} i.scrollIntoView && i.scrollIntoView({ block: 'nearest' }); } }
