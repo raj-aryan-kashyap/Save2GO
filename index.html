@@ -6,6 +6,26 @@
     <!-- UX-A-09 (batch 24, 23 Dec 2026): viewport-fit=cover so env(safe-area-inset-*) is reported; style.css pads the header and tab bar with it. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Save2Go</title>
+    <!-- UX-A-31 (batch 48, 24 Dec 2026): the first frame is the launch screen, not a white page.
+         Before: nothing styled the page until the Tailwind CDN script and style.css arrived, so a cold launch showed a
+         blank (white in Safari) frame between the iOS/Android splash and the loader. Now: the page background is the
+         manifest colour (#0b0f17) from the first paint, and html::before draws the same 72 px rounded mark at the exact
+         spot the loader puts it (centre 83 px above the middle), so splash → first frame → loader is one still image.
+         body (bg-slate-950, full height) covers it once the app paints. -->
+    <meta name="color-scheme" content="dark">
+    <style>
+        html { background: #0b0f17; color-scheme: dark; }
+        html::before { content: ""; position: fixed; z-index: -1; left: calc(50% - 36px); top: calc(50% - 119px); width: 72px; height: 72px;
+            border-radius: 20px; background: #222b3d url(save2go_app_icon_192x192.png) center / 72px 72px no-repeat; }
+        body { background: #0b0f17; }
+    </style>
+    <script>
+        // UX-0-11 (batch 49, 24 Dec 2026): Increase Contrast. The system setting (prefers-contrast: more) puts
+        // html.s2g-hc on before first paint and follows changes live; style.css keys one token override block off
+        // that class (so the same rules can be checked by adding the class). The app stays dark: no light theme now.
+        (function () { try { var m = matchMedia('(prefers-contrast: more)'), f = function () { document.documentElement.classList.toggle('s2g-hc', m.matches); };
+            f(); if (m.addEventListener) m.addEventListener('change', f); } catch (e) {} })();
+    </script>
     <script>
         // UX-A-35 (batch 13, 21 Dec 2026): one place that catches unexpected errors.
         // Before: no error/unhandledrejection listener, so a thrown error left the UI half-updated
@@ -59,15 +79,26 @@
         })();
     </script>
 
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- UX-0-21 (batch 54, 24 Dec 2026): the Tailwind Play CDN runtime is gone. Before: <script src="https://cdn.tailwindcss.com">
+         (407 KB script, 127 KB over the wire, render-blocking, then built CSS in the page at run time). Now: tailwind.build.css,
+         a precompiled stylesheet (51 KB, 9 KB gzip) linked at the END of <head>, after style.css, which is exactly where the
+         runtime put its <style> — so the cascade order is unchanged. Same Tailwind version as the CDN served (3.4.17).
+         Adding a NEW Tailwind class in HTML or JS? Rebuild, or it won't exist:
+           npm i -D tailwindcss@3.4.17   (in a scratch folder outside the project)
+           tailwind.config.js: content: ['<project>/index.html', '<project>/*.js'], theme: { extend: {} }
+           input: @tailwind base; @tailwind components; @tailwind utilities;
+           npx tailwindcss -c tailwind.config.js -i in.css -o <project>/tailwind.build.css --minify
+         Rollback: put the CDN script back here and delete the <link> before </head>. -->
     <link class="map-core-css" rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" />
     
     <link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
-    <link rel="apple-touch-icon" href="save2go_app_icon_192x192.png">
+    <!-- UX-A-31 (batch 48): iOS uses a 180 px opaque icon (was the 192 px file, scaled by iOS). -->
+    <link rel="apple-touch-icon" sizes="180x180" href="save2go_app_icon_180x180.png">
     
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Save2Go">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link class="manifest-ref" rel="manifest" href="manifest.json">
@@ -77,33 +108,66 @@
         // after every edit, so it is off on localhost (add ?sw=1 to test offline/PWA).
         const _isLocalDev = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
                          && !/[?&]sw=1\b/.test(location.search);
-        if (_isLocalDev && 'serviceWorker' in navigator) {
+        if (_isLocalDev && navigator.serviceWorker) {   // UX-A-12 (batch 48): truthy check, so a missing container can't stop this script
             navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
             if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k)));
         }
-        if ('serviceWorker' in navigator && !_isLocalDev) {
-            navigator.serviceWorker.register('sw.js');
-
-            // When a new service worker takes control via skipWaiting + clients.claim(),
-            // reload the page so the updated shell files (aap.js, map.js, etc.) are
-            // actually loaded into memory — not just cached in the background.
-            //
-            // Guard 1: `refreshing` flag prevents a double-reload if controllerchange
-            //          fires more than once in rapid succession (harmless edge case).
-            // Guard 2: only reload when there WAS a previous controller, meaning this
-            //          is a genuine update — not the very first SW install on a clean
-            //          browser, which would cause a premature reload before the app loads.
-            let _swRefreshing = false;
-            navigator.serviceWorker.addEventListener('controllerchange', () => {
-                if (_swRefreshing) return;
-                if (!navigator.serviceWorker.controller) return; // first-ever install — skip
-                _swRefreshing = true;
-                window.location.reload();
+        // UX-A-12 (batch 48, 24 Dec 2026): the update moment is announced and user-initiated.
+        // Before: sw.js skipped waiting at once and this page reloaded on controllerchange, silently, even mid-typing.
+        // Now: a new worker waits (sw.js). When one is waiting the app shows "Update ready" with a Reload action
+        // (snackbar tier, once per version per session). Reload asks the worker to take over, then the page reloads.
+        // If the user ignores it, the update is applied quietly when the app is hidden with no sheet open and no
+        // field being typed in, or simply on the next cold start. Offline: no update is found, nothing is shown.
+        // A takeover started elsewhere (another tab) never reloads over a focused field: it says "Updated · Reload".
+        window.s2gUpdateSafe = function () {
+            var a = document.activeElement;
+            if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable) && String(a.value || a.textContent || '').trim()) return false;
+            if ([].some.call(document.querySelectorAll('.v6-sheet.is-open'), function (x) { return x.getClientRects().length; })) return false;   // a sheet on screen
+            try { if (window.eval('typeof _aiAssistIsProcessing !== "undefined" && _aiAssistIsProcessing')) return false; } catch (_) {}
+            return true;
+        };
+        window.s2gWireUpdates = function (sw, reg) {
+            var waiting = null, accepted = false, reloading = false, shownFor = null;
+            function snack(msg, label, fn) {
+                var tries = 0;
+                (function go() {
+                    if (typeof window.v6Snack === 'function') return window.v6Snack(msg, label, fn, 10000);
+                    if (++tries < 40) setTimeout(go, 500);     // the app is still starting: wait for the snackbar
+                })();
+            }
+            function apply() { if (!waiting || accepted) return; accepted = true; try { waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (_) {} }
+            function offer(w) {
+                if (!w || !sw.controller) return;               // first install: nothing to replace
+                waiting = w;
+                if (shownFor === w) return; shownFor = w;
+                window.s2gUpdateWaiting = true;
+                snack('Update ready', 'Reload', apply);
+            }
+            if (reg.waiting) offer(reg.waiting);
+            reg.addEventListener('updatefound', function () {
+                var nw = reg.installing; if (!nw) return;
+                nw.addEventListener('statechange', function () { if (nw.state === 'installed') offer(nw); });
             });
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') { try { reg.update().catch(function () {}); } catch (_) {} }
+                else if (waiting && window.s2gUpdateSafe()) apply();     // apply quietly while the app is out of sight
+            });
+            sw.addEventListener('controllerchange', function () {
+                if (reloading) return;
+                if (!waiting && !accepted && !shownFor) return;           // first-ever install: no reload
+                if (accepted || document.visibilityState === 'hidden' || window.s2gUpdateSafe()) { reloading = true; window.location.reload(); return; }
+                snack('Updated', 'Reload', function () { reloading = true; window.location.reload(); });
+            });
+            return { apply: apply, offer: offer };
+        };
+        if (navigator.serviceWorker && !_isLocalDev) {
+            navigator.serviceWorker.register('sw.js').then(function (reg) { window.s2gWireUpdates(navigator.serviceWorker, reg); }).catch(function () {});
         }
     </script>
     
     <link rel="stylesheet" href="style.css">
+    <!-- UX-0-21 (batch 54, 24 Dec 2026): keep this LAST in <head> (the old Tailwind runtime injected its styles here). -->
+    <link rel="stylesheet" href="tailwind.build.css">
 </head>
 <body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col overflow-hidden selection:bg-transparent select-none">
 
@@ -186,7 +250,7 @@
     <div id="noteExpandedOverlayHUD" class="fixed inset-0 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-6 hidden transition-all duration-200">
         <div id="noteExpandedOverlayCard" class="w-full max-w-sm bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col gap-3">
             <div class="flex justify-between items-center border-b border-slate-800/60 pb-2">
-                <span class="text-[10px] uppercase font-black tracking-widest text-pink-500">Expanded View</span>
+                <span class="text-[10px] uppercase font-black tracking-widest text-pink-500">Expanded view</span>
                 <button onclick="manuallyCloseNoteOverlayHUD()" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div id="noteExpandedOverlayScrollBox" class="max-h-[50dvh] overflow-y-auto subtle-scrollbar pr-1">
@@ -487,7 +551,7 @@
                                 <!-- Header row: label + broom button -->
                                 <div class="flex items-center justify-between mb-2">
                                     <span class="text-[12px] font-black uppercase tracking-widest"
-                                          style="color:rgba(167,139,250,0.65);">Custom Filters</span>
+                                          style="color:rgba(167,139,250,0.65);">Custom filters</span>
                                     <button onclick="_ssBroomConfirm()"
                                             class="flex items-center justify-center w-6 h-6 rounded-lg transition-all active:scale-90"
                                             style="background:rgba(139,92,246,0.22);border:1px solid rgba(139,92,246,0.45);-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;"
@@ -529,7 +593,7 @@
 
                         <!-- ── City grid ──────────────────────────────────── -->
                         <div class="flex items-center justify-between mb-2.5">
-                            <span class="text-[11px] font-black text-slate-500 uppercase tracking-widest">Select City</span>
+                            <span class="text-[11px] font-black text-slate-500 uppercase tracking-widest">City</span><!-- UX-0-12 (batch 54, 24 Dec 2026): was "Select City", the last Title Case label in the DOM; "City" matches the V6 filter sheet -->
                             <span id="filterSheetCityBadge"
                                   class="hidden bg-pink-600 text-white px-1.5 py-0.5 rounded-full text-[9px] font-black">1</span>
                         </div>
@@ -678,7 +742,7 @@
 
             <div id="v6LegacyHudColumn" class="absolute top-28 right-4 z-[400] flex flex-col items-end gap-1.5 pointer-events-none w-full max-w-[280px]">
                 <button id="v6LegacyStyleBtn" onclick="document.getElementById('mapLayerStyleDropdownDeck').classList.toggle('hidden'); event.stopPropagation();" class="px-3 py-2 bg-slate-900/95 border border-slate-800 text-[10px] font-black uppercase tracking-wider rounded-xl shadow-2xl text-slate-300 flex items-center gap-1.5 active:bg-slate-800 pointer-events-auto">
-                    <span id="activeLayerDisplayLabel">Style: Dark</span><span>▼</span>
+                    <span id="activeLayerDisplayLabel">Style: dark</span><span>▼</span>
                 </button>
                 
                 <!-- UX-B-15 (batch 8, 18 Dec 2026): Before: 4×55 px cards, 11 px labels (8 px in markup), pink border only,
@@ -710,8 +774,8 @@
                     <div class="w-px h-3 bg-slate-700 shrink-0"></div>
                     <div class="flex-1 overflow-hidden relative" style="height:1.1em">
                         <div id="mapWeatherTicker" class="absolute weather-ticker-anim" style="top:0;left:0">
-                            <span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: —°C</span>
-                            <span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: —°C</span>
+                            <span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels like: —°C</span>
+                            <span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels like: —°C</span>
                         </div>
                     </div>
                 </div>
@@ -763,9 +827,8 @@
             <div id="sgHeatLegendPill"
                  class="hidden fixed left-3 z-[460] pointer-events-auto select-none"
                  style="top:50%;transform:translateY(-50%);"
-                 onclick="sgOpenHeatmapControls()" tabindex="0"
-                 onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();sgOpenHeatmapControls();}"
-                 aria-label="Heatmap legend – tap to open controls"><!-- UX-D-07 (batch 31): keyboard-reachable; focus returns here when the sheet closes -->
+                 onclick="sgOpenHeatmapControls()" role="group"
+                 aria-label="Sky overlay"><!-- UX-B-17 (batch 50, 24 Dec 2026): a group, not a button; the keyboard route is the "Sky overlay settings" button ui_v6.js adds (no nested buttons) -->
                 <div class="flex flex-col items-center gap-1.5 bg-slate-900/90 backdrop-blur border border-slate-700/60 rounded-2xl px-2.5 py-3 shadow-2xl"
                      style="box-shadow:0 4px 24px rgba(0,0,0,0.6),0 0 0 1px rgba(167,139,250,0.15);">
                     <!-- Sliders icon -->
@@ -845,6 +908,16 @@
                         </div>
                     </div>
                     <p id="sgSwitchNote" class="sg-ctl-note" role="status" aria-live="polite" hidden></p>
+
+                    <!-- UX-D-29 (batch 50, 24 Dec 2026): red night-vision display (ui_v6.js s2gRedLight*) -->
+                    <div class="v6-gl">Night vision</div>
+                    <div class="v6-grp">
+                        <div class="v6-row v6-row-switch" onclick="if(!event.target.closest('button'))this.querySelector('.v6-switch').click()">
+                            <i class="fa-solid fa-eye v6-row-ico" aria-hidden="true"></i>
+                            <div class="v6-row-main"><div class="v6-row-title">Red light</div><div class="v6-row-sub">Red on black keeps your eyes used to the dark</div></div>
+                            <button type="button" class="v6-switch s2g-red-switch" role="switch" aria-checked="false" aria-label="Red light" onclick="s2gToggleRedLight()"><span></span></button>
+                        </div>
+                    </div>
 
                     <div class="v6-gl">Search area</div>
                     <div class="v6-grp">
@@ -1008,7 +1081,7 @@
                              Before: Sync, Tasks, Location, Settings and Profile were unreachable inside a trip. -->
                         <button id="v6ItdAvatar" type="button" class="v6-itd-ava" aria-label="Account, sync, tasks and settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="v6Hub"><span id="v6ItdAvaInitials">?</span><span id="v6ItdAvaDot" class="v6-avatar-dot"></span></button>
                     </div>
-                    <div id="v6DayStrip" class="v6-daystrip" role="tablist" aria-label="Days"></div>
+                    <div id="v6DayStrip" class="v6-daystrip"></div><!-- UX-F-23 (batch 46): the tablist is an inner div built by itin_tab_v6.js, "+ Day" sits outside it -->
                     <!-- legacy nodes still referenced by itinerary.js -->
                     <div class="hidden" aria-hidden="true">
                         <div id="itinDayNavBar"></div><button id="itinNavPrevBtn"></button><button id="itinNavNextBtn"></button>
@@ -1417,21 +1490,20 @@
          icon + 15 px verb label) rising above the "+", in reading order Add a spot → Ask AI → Route on map; the first
          row gets focus on open, ↑/↓ move, Escape / phone Back / a tap outside close and focus returns to "+".
          Same ids and onclick actions as before. -->
+    <!-- UX-E-39 (batch 51, 24 Dec 2026): one add entry. Before: two rows, "Add a spot" (form) and "Ask AI to add spots"
+         (a second sheet). Now: one "Add a spot" row that opens one sheet with two modes ("Type it in" / "Let AI fill it
+         in"); #fabSat3 is removed (its sheet is the AI mode of the same sheet). -->
     <button id="fabSat2" class="fab-satellite fab-sat-primary" inert aria-hidden="true" data-fab-i="0"
             onclick="toggleFabMenu(); toggleQuickAddModal(true);">
-        <i class="fa-solid fa-pencil" aria-hidden="true"></i><span class="fab-sat-lbl">Add a spot</span>
+        <i class="fa-solid fa-location-dot" aria-hidden="true"></i><span class="fab-sat-lbl">Add a spot</span>
     </button>
-    <button id="fabSat3" class="fab-satellite" inert aria-hidden="true" data-fab-i="1"
-            onclick="toggleFabMenu(); openAIAssistNotepad();">
-        <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span class="fab-sat-lbl">Ask AI to add spots</span>
-    </button>
-    <button id="fabSat1" class="fab-satellite" inert aria-hidden="true" data-fab-i="2"
+    <button id="fabSat1" class="fab-satellite" inert aria-hidden="true" data-fab-i="1"
             onclick="toggleFabMenu(); v6OpenRouteSheet();">
         <i class="fa-solid fa-route" aria-hidden="true"></i><span class="fab-sat-lbl">Route on map</span>
     </button>
 
     <!-- Main FAB: z-[452] keeps it above satellites (z-[451]) and the glow (z-[448]) -->
-    <button id="globalFloatingActionPlusButton" onclick="toggleFabMenu()" aria-label="Add a spot, ask AI or plan a route" aria-expanded="false" aria-controls="fabSat2 fabSat3 fabSat1"
+    <button id="globalFloatingActionPlusButton" onclick="toggleFabMenu()" aria-label="Add a spot or plan a route" aria-expanded="false" aria-controls="fabSat2 fabSat1"
             class="fixed bottom-24 left-4 w-12 h-12 bg-gradient-to-tr from-pink-500 to-violet-600 rounded-full flex items-center justify-center text-white shadow-2xl shadow-pink-500/20 z-[452] border border-white/10 text-lg"
             style="-webkit-tap-highlight-color:transparent;">
         <i id="fabPlusIcon" class="fa-solid fa-plus"></i>
@@ -1448,6 +1520,11 @@
                 <h3 class="v6-modal-title"><i class="fa-solid fa-location-dot v6-modal-ico" aria-hidden="true"></i><span id="quickAddTitle">Add a spot</span></h3>
                 <!-- UX-E-10 (batch 11, 18 Dec 2026): neutral V6 close, 32 px circle + 44 px hit area. Before: 28 px red (reads as destructive). -->
                 <button type="button" onclick="toggleQuickAddModal(false)" aria-label="Close" class="v6-sheet-close v6-qa-close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            <!-- UX-E-39 (batch 51, 24 Dec 2026): Add a spot and AI Assist are two modes of one sheet; this switch is in both. -->
+            <div class="v6-add-modes" role="radiogroup" aria-label="How to add the spot">
+                <button type="button" role="radio" aria-checked="true" tabindex="0" data-add-mode="form"><i class="fa-solid fa-pen" aria-hidden="true"></i> Type it in</button>
+                <button type="button" role="radio" aria-checked="false" tabindex="-1" data-add-mode="ai"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Let AI fill it in</button>
             </div>
             
             <!-- UX-E-06 (17 Dec 2026): a real form — labels tied to fields, 16 px inputs, keyboard hints, visible focus -->
@@ -1466,6 +1543,11 @@
                         <button type="button" id="new-paste-btn" class="v6-btn v6-btn-ghost v6-qa-pastebtn"><i class="fa-regular fa-clipboard" aria-hidden="true"></i> Paste</button>
                     </div>
                     <p id="new-paste-hint" class="v6-qa-hint" role="status" aria-live="polite">It goes into the right field below. A Google Maps link also fills the name.</p>
+                </div>
+                <!-- UX-E-39 + UX-E-33 (batch 51, 24 Dec 2026): the AI path inside the form (was a separate + menu row). -->
+                <div class="v6-qa-aicard">
+                    <p>Paste a description or several links?</p>
+                    <button type="button" class="v6-btn v6-btn-ghost v6-qa-aibtn" onclick="s2gAddMode('ai')"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Let AI fill this in</button>
                 </div>
                 <div>
                     <label for="new-keyword" class="v6-qa-label">Name <span class="v6-qa-req">(required)</span></label>
@@ -1548,7 +1630,7 @@
             <div class="v6-sh-head v6-modal-head" data-sheet-grab>
                 <div class="v6-modal-headtxt">
                     <div>
-                        <h3 id="aiAssistTitle" class="v6-modal-title"><i class="fa-solid fa-wand-magic-sparkles v6-modal-ico" aria-hidden="true"></i>AI Assist</h3>
+                        <h3 id="aiAssistTitle" class="v6-modal-title"><i class="fa-solid fa-location-dot v6-modal-ico" aria-hidden="true"></i>Add a spot</h3><!-- UX-E-39 (batch 51): one sheet name (was "AI Assist") -->
                         <!-- UX-E-22 (batch 21, 21 Dec 2026): 13 px text-2 (was 10 px), one plain sentence, no brand name. -->
                         <p class="v6-ai-sub">Paste a link or describe a place. We’ll pull out the details.</p>
                     </div>
@@ -1561,6 +1643,11 @@
                 </button>
             </div>
 
+            <!-- UX-E-39 (batch 51, 24 Dec 2026): Add a spot and AI Assist are two modes of one sheet; this switch is in both. -->
+            <div class="v6-add-modes" role="radiogroup" aria-label="How to add the spot">
+                <button type="button" role="radio" aria-checked="false" tabindex="-1" data-add-mode="form"><i class="fa-solid fa-pen" aria-hidden="true"></i> Type it in</button>
+                <button type="button" role="radio" aria-checked="true" tabindex="0" data-add-mode="ai"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Let AI fill it in</button>
+            </div>
             <!-- ── PANEL 1: Form (default) ────────────────────────────────── -->
             <div id="aiAssistFormPanel" style="display:flex;flex-direction:column;flex:1;overflow:hidden;min-height:0;">
 
@@ -1633,9 +1720,9 @@
                     <div class="flex flex-col items-center" style="width:68px;">
                         <div id="aiAssistStep2Dot" class="w-8 h-8 rounded-full flex items-center justify-center mb-1.5 transition-all"
                              style="background:rgba(30,41,59,0.9);border:2px solid rgba(51,65,85,0.5);">
-                            <i id="aiAssistStepIcon2" class="fa-solid fa-cloud-arrow-up" style="font-size:9px;color:#475569;"></i>
+                            <i id="aiAssistStepIcon2" class="fa-solid fa-list-check" style="font-size:9px;color:#475569;"></i>
                         </div>
-                        <span id="aiAssistStepLabel2" class="v6-ai-step font-bold text-center leading-tight" style="color:#8c95a8;">Saving</span>
+                        <span id="aiAssistStepLabel2" class="v6-ai-step font-bold text-center leading-tight" style="color:#8c95a8;">Review</span><!-- UX-E-03 (batch 51): Reading → Review → Added (was Reading → Saving → Added) -->
                     </div>
 
                     <!-- Connector 2 -->
@@ -1659,6 +1746,23 @@
                 <button id="aiAssistCancelBtn" type="button" onclick="_aiAssistCancel()" class="v6-ai-cancel">Cancel</button>
                 <!-- UX-E-05 (batch 21, 21 Dec 2026): after a save, go straight to the new spot. -->
                 <button id="aiAssistViewBtn" type="button" class="v6-btn v6-btn-primary v6-ai-view" style="display:none">View in Saved spots</button>
+            </div>
+
+            <!-- ── PANEL 2b: Review (UX-E-03, batch 51, 24 Dec 2026) ──────────
+                 Before: the AI answer was written to the shared sheet straight away; nobody saw it first.
+                 Now: each found spot is listed (name and city editable, category, link, location found or not,
+                 "already saved" warning) with a switch; nothing is written until "Add N spots". -->
+            <div id="aiAssistReviewPanel" class="v6-ai-rv" style="display:none;">
+                <div class="v6-modal-scroll">
+                    <h4 id="aiAssistReviewTitle" class="v6-ai-rv-title" tabindex="-1"></h4>
+                    <p class="v6-ai-rv-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> AI can get details wrong. Nothing is saved until you tap Add.</p>
+                    <ul id="aiAssistReviewList" class="v6-ai-rv-list"></ul>
+                </div>
+                <div class="v6-modal-foot v6-ai-rv-foot">
+                    <p id="aiAssistReviewHint" class="v6-ai-emptyhint" role="status" aria-live="polite" hidden></p>
+                    <button type="button" id="aiAssistReviewSave" class="v6-btn v6-btn-primary v6-btn-block v6-modal-primary" onclick="_aiAssistReviewSave()">Add spots</button>
+                    <button type="button" id="aiAssistReviewBack" class="v6-btn v6-btn-ghost v6-btn-block v6-ai-rv-back" onclick="_aiAssistReviewBack()">Back to text</button>
+                </div>
             </div>
 
             <!-- ── PANEL 3: Error ─────────────────────────────────────────── -->
@@ -2026,7 +2130,7 @@
                 <li><i class="fa-solid fa-calendar-day" aria-hidden="true"></i><div><b>Public holidays</b><span>The country and year of your trip city go to Nager.Date to check holidays.</span></div></li>
                 <li><i class="fa-solid fa-coins" aria-hidden="true"></i><div><b>Currency rates</b><span>Only the currency code goes to currency-api (Cloudflare, jsDelivr as backup). Amounts stay on this phone.</span></div></li>
                 <li><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i><div><b>Links you open</b><span>"Open in Maps" and map links send those places to Google Maps when you tap them.</span></div></li>
-                <li><i class="fa-solid fa-code" aria-hidden="true"></i><div><b>App files</b><span>The app loads from GitHub Pages, Tailwind, unpkg and cdnjs, then is saved on this phone.</span></div></li>
+                <li><i class="fa-solid fa-code" aria-hidden="true"></i><div><b>App files</b><span>The app loads from GitHub Pages, unpkg and cdnjs, then is saved on this phone.</span></div></li>
                 <li><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i><div><b>Kept only on this phone</b><span>Settings, filters, saved searches, the error log and support info (until you copy and send it).</span></div></li>
             </ul>
             <!-- UX-D-26 (batch 19, 21 Dec 2026): who makes the data the app shows (same table as the sheet footers) -->
@@ -2082,10 +2186,11 @@
                     <p class="text-xs text-slate-400 leading-relaxed font-medium">Deleting online history can't be undone. Enter the admin password to continue.</p>
                 </div>
                 <!-- Password input -->
-                <input type="password" id="purgePasswordInput" placeholder="Admin password" autocomplete="off"
+                <input type="password" id="purgePasswordInput" placeholder="Admin password" autocomplete="off" aria-label="Admin password" aria-describedby="purgePasswordError" enterkeyhint="go" onkeydown="if(event.key==='Enter'){event.preventDefault();executePurgeWithPassword();}"
                     class="w-full bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-xs text-slate-200 focus:outline-none focus:border-red-500/50 placeholder-slate-600 mb-2">
                 <!-- Inline error -->
-                <div id="purgePasswordError" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-red-400/80 pl-0.5 mb-3">
+                <!-- UX-A-13 (batch 54, 24 Dec 2026): role="alert" so the inline error is announced; the dialog stays open on a wrong password. -->
+                <div id="purgePasswordError" role="alert" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-red-400/80 pl-0.5 mb-3">
                     <i class="fa-solid fa-circle-xmark text-[9px]"></i>
                     <span id="purgePasswordErrorText">Incorrect password. Access denied.</span>
                 </div>
@@ -2466,7 +2571,7 @@
                 <div class="flex-1 text-center text-[8px] font-black uppercase tracking-widest text-slate-600">Hour</div>
                 <div class="w-[calc(28px+24px)]"></div><!-- colon spacer -->
                 <div class="flex-1 text-center text-[8px] font-black uppercase tracking-widest text-slate-600">Min</div>
-                <div class="w-[58px] text-center text-[8px] font-black uppercase tracking-widest text-slate-600">Period</div>
+                <div id="timeDrumPeriodLabel" class="w-[58px] text-center text-[8px] font-black uppercase tracking-widest text-slate-600">Period</div>
             </div>
 
             <!-- Confirm -->
@@ -2789,6 +2894,15 @@
              STARGAZING TAB PANEL
              ═══════════════════════════════════════════════════════════════ -->
         <div id="sgPanel" class="hidden" role="tabpanel" aria-labelledby="wdTabStargazing">
+
+            <!-- UX-D-29 (batch 50, 24 Dec 2026): Red light switch at the top of Tonight's sky (same setting as the sky overlay sheet) -->
+            <div class="v6-grp s2g-red-grp">
+                <div class="v6-row v6-row-switch" onclick="if(!event.target.closest('button'))this.querySelector('.v6-switch').click()">
+                    <i class="fa-solid fa-eye v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Red light</div><div class="v6-row-sub">For use outside at night</div></div>
+                    <button type="button" class="v6-switch s2g-red-switch" role="switch" aria-checked="false" aria-label="Red light" onclick="s2gToggleRedLight()"><span></span></button>
+                </div>
+            </div>
 
             <!-- Loading state -->
             <div id="sgLoading" class="v6-wx-load" role="status" aria-live="polite">

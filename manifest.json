@@ -10,9 +10,13 @@
   "share_target": {
     "action": "./?share=1",
     "method": "GET",
-    "params": { "title": "title", "text": "text", "url": "url" }
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
   },
-  "description": "AI-powered travel spot tracker with smart search, custom filters, and live weather — synced with Google Sheets.",
+  "description": "Save the places you find and turn them into day plans you can follow offline.",
   "icons": [
     {
       "src": "save2go_app_icon_192x192.png",
@@ -27,7 +31,7 @@
       "purpose": "any"
     },
     {
-      "src": "save2go_app_icon_512x512.png",
+      "src": "save2go_app_icon_maskable_512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

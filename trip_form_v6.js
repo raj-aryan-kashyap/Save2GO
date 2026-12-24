@@ -52,18 +52,45 @@
     }
     const foodCount = city => spots().filter(s => s.city === city && FOOD.test(s.category || '')).length;
 
+    // ── UX-F-28 (batch 46, 24 Dec 2026): "Build like last time" ──────────────
+    // Before: freshState() hard-coded Full days, 09:00–21:00, lunch + dinner and every type, and nothing was remembered,
+    // so the common case was open → dates (2) → Next → Next → wait → Build, with step 2 re-checked every time. Now: each
+    // built trip stores its choices per profile (s2g_trip_prefs_<user>: city, pace, day times, meals, place types for
+    // that city); a new trip starts from them, and step 1 shows them as one line ("Full days · 9:00 am–9:00 pm · lunch
+    // and dinner · all 6 types") with "Build like last time" (first time: "Build with defaults") that goes straight to
+    // the preview, and "Change" that opens step 2. City changed → pace and times kept, types and meals reset (by design).
+    const prefsKey = () => { let u = ''; try { u = currentUser || ''; } catch (_) {} return 's2g_trip_prefs_' + (String(u).trim().toLowerCase().replace(/\s+/g, '_') || 'guest'); };
+    function loadPrefs() { try { const p = JSON.parse(localStorage.getItem(prefsKey()) || 'null'); return p && p.v === 1 ? p : null; } catch (_) { return null; } }
+    function savePrefs(cfg) {
+        try { localStorage.setItem(prefsKey(), JSON.stringify({ v: 1, at: Date.now(), city: cfg.city, pacing: cfg.pacing, start: cfg.start, end: cfg.end,
+            meals: MEAL_KEYS.filter(k => (cfg.meals || []).includes(k)), cats: (cfg.categories || []).map(c => String(c).toLowerCase()) })); } catch (_) {}
+    }
+    function quickSummary() {
+        const total = catsFor(st.city).length, n = catsFor(st.city).filter(c => st.cats.has(c.label.toLowerCase())).length;
+        const fc = foodCount(st.city) > 0, ms = MEAL_KEYS.filter(k => st.meals[k] && fc);
+        const meals = !ms.length ? 'no meals' : ms.length === 1 ? ms[0] : ms.slice(0, -1).join(', ') + ' and ' + ms[ms.length - 1];
+        return [st.pacing === 'relaxed' ? 'Relaxed' : 'Full days', `${fmtT(st.start)}–${fmtT(st.end)}`, meals, n === total ? `all ${total} type${total !== 1 ? 's' : ''}` : `${n} of ${total} types`].join(' · ');
+    }
+
     // ── state ────────────────────────────────────────────────────────────────
     let st = null;
     function freshState(over) {
         const c = cities()[0];
         let city = c ? c[0] : '';
+        const pf = loadPrefs();   // UX-F-28 (batch 46)
+        if (pf && pf.city && cities().some(x => x[0] === pf.city)) city = pf.city;
         try { if (checkedCitiesStateArray && checkedCitiesStateArray.length === 1) city = checkedCitiesStateArray[0]; } catch (_) {}
         // UX-F-34 (batch 22, 21 Dec 2026): a preset city (from the map's "New trip in Paris") also drives categories and meals
         if (over && over.city && cities().some(x => x[0] === over.city)) city = over.city;
         const fc = foodCount(city);
+        const all = catsFor(city).map(c => c.label.toLowerCase());
+        const pc = pf && pf.city === city && Array.isArray(pf.cats) ? all.filter(k => pf.cats.includes(k)) : [];
+        const meals = pf && pf.city === city && Array.isArray(pf.meals) ? { breakfast: fc > 0 && pf.meals.includes('breakfast'), lunch: fc > 0 && pf.meals.includes('lunch'), dinner: fc > 0 && pf.meals.includes('dinner') }
+            : { breakfast: false, lunch: fc > 0, dinner: fc > 0 };
         return Object.assign({ mode: 'new', step: 1, title: '', city, dates: new Set(), anchor: null, open: false, cal: null, baseText: '',
-            cats: new Set(catsFor(city).map(c => c.label.toLowerCase())), meals: { breakfast: false, lunch: fc > 0, dinner: fc > 0 },
-            pacing: 'max', start: 540, end: 1260, errors: {}, preview: null }, over || {});
+            cats: new Set(pc.length ? pc : all), meals,
+            pacing: pf && pf.pacing === 'relaxed' ? 'relaxed' : 'max', start: pf && pf.start != null ? pf.start : 540, end: pf && pf.end != null ? pf.end : 1260,
+            _prefs: !!pf, errors: {}, preview: null }, over || {});
     }
     function fromItin(it, mode) {
         const cfg = it.config || {};
@@ -77,6 +104,44 @@
             baseText: b, cats: new Set(cs.length ? cs : catsFor(it.city).map(c => c.label.toLowerCase())), meals,
             pacing: cfg.pacing || 'max', start: cfg.start ?? 540, end: cfg.end ?? 1260 });
     }
+
+    // ── UX-F-29 (batch 45, 24 Dec 2026): a draft of the New trip form survives the app being suspended or closed ──
+    // Before: the form lived only in memory, so iOS evicting the PWA (e.g. while checking an address in Maps), a
+    // pull-to-refresh or an app update threw away the city, dates, places, meals and times. Now: steps 1–2 of a *new*
+    // trip are written to localStorage per profile (s2g_trip_draft_<user>) on every change and when the page is hidden;
+    // the next "New trip" restores it with a one-line "Draft restored · Clear". Past dates are dropped (with a note), a
+    // draft for a city with no saved spots any more is ignored, drafts expire after 7 days, and the draft is deleted on
+    // a successful build and when the form is closed through the batch-36/43 "Discard this trip?" guard (or closed
+    // empty). Re-plan and "Copy to new dates" are not drafted (the trip itself is the source).
+    const DRAFT_TTL = 7 * 864e5;
+    const draftKey = () => { let u = ''; try { u = currentUser || ''; } catch (_) {} return 's2g_trip_draft_' + (String(u).trim().toLowerCase().replace(/\s+/g, '_') || 'guest'); };
+    function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (_) {} }
+    function saveDraft() {
+        if (!st || st.mode !== 'new') return;
+        const worth = st.dates.size || (st.title || '').trim() || (st.baseText || '').trim() || st.step > 1;
+        if (!worth) return clearDraft();
+        try { localStorage.setItem(draftKey(), JSON.stringify({ v: 1, at: Date.now(), step: Math.min(st.step, 2), title: st.title, city: st.city, dates: [...st.dates].sort(),
+            baseText: st.baseText, cats: [...st.cats], meals: st.meals, pacing: st.pacing, start: st.start, end: st.end, autoTitle: st._autoTitle || null })); } catch (_) {}
+    }
+    function loadDraft(over) {
+        let d = null; try { d = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch (_) {}
+        if (!d || d.v !== 1) return null;
+        if (!(Date.now() - d.at < DRAFT_TTL) || !cities().some(c => c[0] === d.city)) { clearDraft(); return null; }
+        if (over && over.city && over.city !== d.city) return null;   // "New trip in Rome" from the map: keep the Paris draft for later
+        const t = todayY(), dates = (d.dates || []).filter(x => x >= t);
+        return freshState({ step: dates.length ? d.step || 1 : 1, title: d.title || '', city: d.city, dates: new Set(dates), baseText: d.baseText || '',
+            cats: new Set(d.cats || []), meals: Object.assign({ breakfast: false, lunch: false, dinner: false }, d.meals || {}), pacing: d.pacing || 'max',
+            start: d.start ?? 540, end: d.end ?? 1260, _autoTitle: d.autoTitle || null, keepSpot: over && over.keepSpot || null,
+            _restored: { dropped: (d.dates || []).length - dates.length } });
+    }
+    const draftBanner = () => !st._restored ? '' : `<div class="v6-tf-draft" role="status"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Draft restored${st._restored.dropped ? ` · ${st._restored.dropped} past day${st._restored.dropped !== 1 ? 's' : ''} removed` : ''}</span><button type="button" data-draftclear>Clear</button></div>`;
+    function clearDraftNow() {
+        const prev = st; clearDraft();
+        st = freshState(prev.keepSpot ? { keepSpot: prev.keepSpot } : null); st._snap = snapOf(st); paint(); focusStep();
+        snack('Draft cleared', 'Undo', () => { if (!$('v6TfSheet').classList.contains('is-open')) return; st = prev; paint(); }, 7000);
+    }
+    const onHide = e => { if (e.type === 'pagehide' || document.visibilityState === 'hidden') saveDraft(); };
+    document.addEventListener('visibilitychange', onHide); window.addEventListener('pagehide', onHide);
 
     // ════════════════════════════════════════════════════════════════════
     //  SHEET
@@ -95,7 +160,7 @@
           <div id="v6TfLive" class="sr-only" role="status" aria-live="polite"></div>`;   /* UX-F-09 (batch 44): calendar summary is announced */
         document.body.appendChild(ov); document.body.appendChild(sh);
         ov.onclick = tryClose; $('v6TfClose').onclick = tryClose;
-        $('v6TfBack').onclick = () => { if (st.step > 1) { st.step--; paint(); focusStep(); } else tryClose(); };
+        $('v6TfBack').onclick = () => { if (st.step > 1) { st._tok = (st._tok || 0) + 1; st.step--; paint(); focusStep(); } else tryClose(); };   // UX-F-22 (batch 46): Back also drops a plan still running
         $('v6TfNext').onclick = next;
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && sh.classList.contains('is-open')) tryClose(); });
     }
@@ -119,6 +184,7 @@
             : st.step === 3 ? { title: 'Leave without re-planning?', body: 'Your trip stays exactly as it is. You can change dates and places any time.', action: 'Leave', cancel: 'Stay' }
             : { title: 'Discard changes?', body: 'The dates and choices you changed here will be lost. Your trip stays as it is.', action: 'Discard', cancel: 'Keep editing', danger: true };
         if (dirty && has('v6Confirm') && !(await v6Confirm(ask))) return;
+        if (st && st.mode === 'new') clearDraft();   // UX-F-29 (batch 45): "Discard" (or closing an empty form) deletes the draft
         $('v6TfSheet').classList.remove('is-open'); $('v6TfOverlay').classList.add('hidden'); st = null;
     }
     // UX-F-16 (batch 12, 18 Dec 2026): one name per action. Before: "Plan a trip" / "Plan again" / "Re-plan trip".
@@ -134,11 +200,16 @@
         $('v6TfBack').textContent = st.step === 1 ? 'Cancel' : 'Back';
         $('v6TfNext').textContent = st.step < 3 ? 'Next' : st.mode === 'replan' ? 'Apply changes' : 'Build trip';
         $('v6TfNext').disabled = st.step === 3 && (!st.preview || st.preview.loading || st.preview.error);
+        // UX-F-28 (batch 46): on step 1 of a new trip "Build like last time" is the primary; Next becomes the quieter path
+        const quick = st.step === 1 && st.mode === 'new';
+        $('v6TfNext').classList.toggle('v6-btn-primary', !quick); $('v6TfNext').classList.toggle('v6-btn-ghost', quick);
         const body = $('v6TfBody');
         body.innerHTML = st.step === 1 ? step1() : st.step === 2 ? step2() : step3();
         // UX-F-10: summary line for the multi-error case (DET-32)
         const nErr = Object.keys(st.errors || {}).length;
         if (nErr > 1) body.insertAdjacentHTML('afterbegin', `<div class="v6-tf-sum"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${nErr} things to fix below</div>`);
+        if (st.step < 3) body.insertAdjacentHTML('afterbegin', draftBanner());   // UX-F-29 (batch 45)
+        saveDraft();
         bind(body);
         body.scrollTop = 0;
     }
@@ -159,7 +230,9 @@
           <div class="v6-tf-field" role="group" aria-label="Dates"${errAttr('dates')}><span>Dates</span>${calendar()}${errHtml('dates', e.dates)}</div>
           <label class="v6-tf-field"><span>Staying at <i>(optional)</i></span><input id="tfBase" class="v6-input" list="tfBaseList" value="${esc(st.baseText)}" placeholder="Hotel, address or a saved spot" autocomplete="off">
             <datalist id="tfBaseList"><option value="My location"></option>${spots().filter(s => s.city === st.city && parseFloat(s.latitude)).sort((a, b) => HOTEL.test(b.category || '') - HOTEL.test(a.category || '')).slice(0, 150).map(s => `<option value="${esc(s.spot_name)}"></option>`).join('')}</datalist>
-            <em class="v6-tf-hint">Each day starts here. Blank = city centre.</em></label>`;
+            <em class="v6-tf-hint">Each day starts here. Blank = city centre.</em></label>
+          ${st.mode === 'new' ? `<div class="v6-tf-quick" role="group" aria-labelledby="tfQuickLbl"><div class="v6-tf-quick-sum"><span id="tfQuickLbl">${st._prefs ? 'Your last choices' : 'Defaults'}</span><span id="tfQuickSum">${esc(quickSummary())}</span></div>
+            <div class="v6-tf-quick-acts"><button type="button" class="v6-btn v6-btn-primary" data-quick aria-describedby="tfQuickSum">${st._prefs ? 'Build like last time' : 'Build with defaults'}</button><button type="button" class="v6-btn v6-btn-ghost" data-quickedit aria-label="Change what's included">Change</button></div></div>` : ''}`;
     }
     // UX-F-09 (batch 44, 24 Dec 2026): a predictable range calendar. Before: one tap had five outcomes (anchor, fill,
     // remove, extend, or silently replace the whole selection), start/end looked like the middle, the week always
@@ -250,6 +323,13 @@
         const live = $('v6TfLive'); if (live) live.textContent = ($('v6CalSum') || {}).textContent || '';
         if (wantFocus) focusDay(ds);
     }
+    // UX-F-37 (batch 45): re-paint step 2 without jumping to the top and keep focus on the control just used
+    // (before: every switch / pace / preset tap re-rendered the body, scrolled to the top and dropped focus)
+    function repaintKeep(sel) {
+        const body = $('v6TfBody'), top = body ? body.scrollTop : 0;
+        paint(); if (body) body.scrollTop = top;
+        const el = body && body.querySelector(sel); if (el) try { el.focus({ preventScroll: true }); } catch (_) {}
+    }
     function moveFocus(ds, delta, unit) {
         const d = dObj(ds);
         if (unit === 'm') d.setMonth(d.getMonth() + delta); else d.setDate(d.getDate() + delta);
@@ -267,18 +347,19 @@
         const cats = catsFor(st.city), fc = foodCount(st.city), e = st.errors;
         const all = cats.length && cats.every(c => st.cats.has(c.label.toLowerCase()));
         return `
-          <div class="v6-tf-field"><span>Places <i>· ${st.cats.size} of ${cats.length} types</i> <button class="v6-linkbtn" data-allcats>${all ? 'Clear' : 'Select all'}</button></span>
-            <div class="v6-fchips" role="group" aria-label="Places"${errAttr('cats')}>${cats.map(c => { const k = c.label.toLowerCase(), on = st.cats.has(k); return `<button class="v6-fchip${on ? ' is-on' : ''}" data-cat="${esc(k)}" aria-pressed="${on}">${esc(c.label)} <b>${c.n}</b></button>`; }).join('') || '<em class="v6-tf-hint">No saved spots in this city yet.</em>'}</div>
+          <div class="v6-tf-field"><span><span id="tfCatsLbl">Places</span> <i>· ${st.cats.size} of ${cats.length} types</i> <button class="v6-linkbtn" data-allcats>${all ? 'Clear' : 'Select all'}</button></span>
+            <div class="v6-fchips" role="group" aria-labelledby="tfCatsLbl"${errAttr('cats')}>${cats.map(c => { const k = c.label.toLowerCase(), on = st.cats.has(k); return `<button class="v6-fchip${on ? ' is-on' : ''}" data-cat="${esc(k)}" aria-pressed="${on}">${esc(c.label)} <b>${c.n}</b></button>`; }).join('') || '<em class="v6-tf-hint">No saved spots in this city yet.</em>'}</div>
             ${errHtml('cats', e.cats)}
             <em class="v6-tf-hint">The planner picks the best of these for each day — order doesn't matter.</em></div>
-          <div class="v6-tf-field"><span>Meals <i>· ${fc} saved food spot${fc !== 1 ? 's' : ''} in ${esc(st.city)}</i></span>
-            <div class="v6-grp">${MEAL_KEYS.map(k => `<div class="v6-row"><span class="v6-row-main"><span class="v6-row-title">${k.charAt(0).toUpperCase() + k.slice(1)}</span><span class="v6-row-sub">${{ breakfast: 'Around 8:30', lunch: '11:30–14:00, near where you are', dinner: '18:30–21:00' }[k]}</span></span>
-              <button class="v6-switch" data-meal="${k}" aria-pressed="${!!st.meals[k] && fc > 0}" aria-label="${k}" ${fc ? '' : 'disabled'}><span></span></button></div>`).join('')}</div>
-            ${fc ? '' : '<em class="v6-tf-hint">Save some food spots in this city to plan meals.</em>'}</div>
-          <div class="v6-tf-field"><span>Pace</span>
-            <div class="v6-seg v6-tf-seg"><button data-pace="max" aria-pressed="${st.pacing === 'max'}" class="${st.pacing === 'max' ? 'is-on' : ''}"><b>Full days</b><small>Up to 9 places</small></button><button data-pace="relaxed" aria-pressed="${st.pacing === 'relaxed'}" class="${st.pacing === 'relaxed' ? 'is-on' : ''}"><b>Relaxed</b><small>Up to 5 + a break</small></button></div></div>
-          <div class="v6-tf-field"><span>Day starts and ends</span>
-            <div class="v6-fchips">${[['Early', 480, 1200], ['Standard', 540, 1260], ['Late', 660, 1440], ['Night owl', 720, 1560]].map(([l, a, b]) => `<button class="v6-fchip${st.start === a && st.end === b ? ' is-on' : ''}" data-preset="${a},${b}">${l} <b>${fmtT(a)}–${fmtT(b)}</b></button>`).join('')}</div>
+          <div class="v6-tf-field"><span><span id="tfMealsLbl">Meals</span> <i>· ${fc} saved food spot${fc !== 1 ? 's' : ''} in ${esc(st.city)}</i></span>
+            <div class="v6-grp" role="group" aria-labelledby="tfMealsLbl">${MEAL_KEYS.map(k => `<div class="v6-row v6-row-switch${fc ? '' : ' is-disabled'}"><span class="v6-row-main"><span class="v6-row-title" id="tfMeal-${k}">${k.charAt(0).toUpperCase() + k.slice(1)}</span><span class="v6-row-sub" id="tfMealSub-${k}">${{ breakfast: 'Around 8:30', lunch: '11:30–14:00, near where you are', dinner: '18:30–21:00' }[k]}</span></span>
+              <button type="button" class="v6-switch" data-meal="${k}" role="switch" aria-checked="${!!st.meals[k] && fc > 0}" aria-labelledby="tfMeal-${k}" aria-describedby="tfMealSub-${k}${fc ? '' : ' tfMealHint'}" ${fc ? '' : 'aria-disabled="true"'}><span></span></button></div>`).join('')}</div>
+            ${fc ? '' : '<em class="v6-tf-hint" id="tfMealHint">Save some food spots in this city to plan meals.</em>'}</div>
+          <div class="v6-tf-field"><span id="tfPaceLbl">Pace</span>
+            <div class="v6-seg v6-tf-seg" role="radiogroup" aria-labelledby="tfPaceLbl">${[['max', 'Full days', 'Up to 9 places'], ['relaxed', 'Relaxed', 'Up to 5 + a break']].map(([v, l, sub]) => `<button type="button" data-pace="${v}" role="radio" aria-checked="${st.pacing === v}" tabindex="${st.pacing === v ? 0 : -1}" class="${st.pacing === v ? 'is-on' : ''}"><b>${l}</b><small>${sub}</small></button>`).join('')}</div></div>
+          <div class="v6-tf-field"><span id="tfTimesLbl">Day starts and ends</span>
+            ${(() => { const P = [['Early', 480, 1200], ['Standard', 540, 1260], ['Late', 660, 1440], ['Night owl', 720, 1560]]; const anyOn = P.some(([, a, b]) => st.start === a && st.end === b);
+              return `<div class="v6-fchips" role="radiogroup" aria-labelledby="tfTimesLbl">${P.map(([l, a, b], i) => { const on = st.start === a && st.end === b; return `<button type="button" class="v6-fchip${on ? ' is-on' : ''}" data-preset="${a},${b}" role="radio" aria-checked="${on}" tabindex="${on || (!anyOn && i === 0) ? 0 : -1}">${l} <b>${fmtT(a)}–${fmtT(b)}</b></button>`; }).join('')}</div>`; })()}
             <div class="v6-tf-times"><label><small>Start</small><select id="tfStart" class="v6-input"${errAttr('time')}>${TIMES_S.map(m => `<option value="${m}"${m === st.start ? ' selected' : ''}>${fmtT(m)}</option>`).join('')}</select></label>
               <label><small>End</small><select id="tfEnd" class="v6-input"${errAttr('time')}>${TIMES_E.map(m => `<option value="${m}"${m === st.end ? ' selected' : ''}>${fmtT(m)}${m >= 1440 ? ' (next day)' : ''}</option>`).join('')}</select></label></div>
             ${errHtml('time', e.time)}</div>`;
@@ -287,40 +368,59 @@
     // ── step 3: preview / what changes ───────────────────────────────────────
     function step3() {
         const p = st.preview;
-        if (!p || p.loading) return `<div class="v6-empty-card"><i class="fa-solid fa-spinner v6-spin"></i><div class="v6-row-sub">Planning ${st.dates.size} day${st.dates.size !== 1 ? 's' : ''}…</div></div>`;
+        // UX-F-22 (batch 46): planning can be stopped. Cancel (and Back) ignore the late result and return to step 2 with
+        // every choice intact; a re-plan changes nothing until "Apply changes", so the previous plan is kept.
+        if (!p || p.loading) return `<div class="v6-empty-card" role="status"><i class="fa-solid fa-spinner v6-spin" aria-hidden="true"></i><div class="v6-row-sub">Planning ${st.dates.size} day${st.dates.size !== 1 ? 's' : ''}…</div><button type="button" class="v6-btn v6-btn-ghost" data-plancancel>Cancel</button></div>`;
         if (p.error) return `<div class="v6-empty-card"><i class="fa-solid fa-triangle-exclamation"></i><div class="v6-row-title">${esc(p.error)}</div><button class="v6-btn v6-btn-ghost" data-retry>Try again</button></div>`;
         const days = p.days, n = days.reduce((a, d) => a + d.timeline.length, 0);
         const warn = [];
         (p.notes.trip || []).forEach(t => { if (!/^Days start from/.test(t)) warn.push(t); });
         Object.entries(p.notes.days || {}).forEach(([ds, arr]) => arr.filter(t => !/^Sunset/.test(t)).forEach(t => warn.push(`${fmtD(ds)}: ${t}`)));
         const d = p.diff;
+        // UX-F-22 (batch 46, 24 Dec 2026): the counts open into the stops they count. Before: "5 stops get a new time or
+        // day", "3 new stops" and at most 4 dropped names ("…"), and "Good to know" silently cut at 8 notes. Now: each
+        // count is a 44 px disclosure (aria-expanded) listing every stop with old → new day and time, the dropped list is
+        // complete, and notes over 8 end with "Show 3 more". New trips get the summary line of their choices + Change.
+        const ex = st.exp3 || (st.exp3 = {});
+        const disc3 = (k, ico, title, list) => !list.length ? `<div class="v6-row"><i class="fa-solid ${ico} v6-row-ico" aria-hidden="true"></i><span class="v6-row-main"><span class="v6-row-title">${title}</span></span></div>`
+            : `<button type="button" class="v6-row v6-tf-x3" data-x3="${k}" aria-expanded="${!!ex[k]}" aria-controls="tfX3-${k}"><i class="fa-solid ${ico} v6-row-ico" aria-hidden="true"></i><span class="v6-row-main"><span class="v6-row-title">${title}</span></span><i class="fa-solid fa-chevron-down v6-row-ico v6-st-chev" aria-hidden="true"></i></button>
+              <ul class="v6-tf-x3list" id="tfX3-${k}"${ex[k] ? '' : ' hidden'}>${list.map(r => `<li><b>${esc(r.name)}</b><span>${esc(r.txt)}</span></li>`).join('')}</ul>`;
+        const NOTE_CAP = 8, notesShown = st.notesAll ? warn : warn.slice(0, NOTE_CAP);
         return `
+          ${st.mode !== 'replan' ? `<div class="v6-tf-quick v6-tf-quick-3"><div class="v6-tf-quick-sum"><span>Planned with</span><span>${esc(quickSummary())}</span></div><button type="button" class="v6-btn v6-btn-ghost" data-quickedit3 aria-label="Change what's included">Change</button></div>` : ''}
           <div class="v6-ov-tot"><div><b>${days.length}</b><span>day${days.length !== 1 ? 's' : ''}</span></div><div><b>${n}</b><span>stops</span></div><div><b>${esc(p.baseLabel)}</b><span>start point</span></div></div>
           ${d ? `<div class="v6-gl">What changes</div><div class="v6-grp">
               ${d.kept ? `<div class="v6-row"><i class="fa-solid fa-lock v6-row-ico is-ok"></i><span class="v6-row-main"><span class="v6-row-title">Kept as they are</span><span class="v6-row-sub">${esc(d.keptTxt)}</span></span></div>` : ''}
               ${d.carried ? `<div class="v6-row"><i class="fa-regular fa-note-sticky v6-row-ico is-ok"></i><span class="v6-row-main"><span class="v6-row-title">Notes and tickets carried over</span><span class="v6-row-sub">${d.carried} stop${d.carried !== 1 ? 's' : ''}</span></span></div>` : ''}
-              <div class="v6-row"><i class="fa-solid fa-arrows-rotate v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">${d.moved} stop${d.moved !== 1 ? 's' : ''} get a new time or day</span></span></div>
-              <div class="v6-row"><i class="fa-solid fa-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">${d.added} new stop${d.added !== 1 ? 's' : ''}</span></span></div>
-              <div class="v6-row"><i class="fa-solid fa-minus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">${d.removed} stop${d.removed !== 1 ? 's' : ''} dropped</span>${d.removedNames.length ? `<span class="v6-row-sub">${esc(d.removedNames.slice(0, 4).join(', '))}${d.removed > 4 ? '…' : ''}</span>` : ''}</span></div>
+              ${disc3('moved', 'fa-arrows-rotate', `${d.moved} stop${d.moved !== 1 ? 's get' : ' gets'} a new time or day`, d.movedList || [])}
+              ${disc3('added', 'fa-plus', `${d.added} new stop${d.added !== 1 ? 's' : ''}`, d.addedList || [])}
+              ${disc3('removed', 'fa-minus', `${d.removed} stop${d.removed !== 1 ? 's' : ''} dropped`, d.removedList || [])}
               ${d.lostDays.length ? `<div class="v6-row"><i class="fa-solid fa-triangle-exclamation v6-row-ico is-warn"></i><span class="v6-row-main"><span class="v6-row-title">Removed day${d.lostDays.length !== 1 ? 's' : ''} had progress</span><span class="v6-row-sub">${esc(d.lostDays.join(' · '))}</span></span></div>` : ''}
             </div><div class="v6-fhint">You can undo this right after.</div>` : ''}
           <div class="v6-gl">Days</div>
           <div class="v6-grp">${days.map((x, i) => `<div class="v6-row"><span class="v6-ov-date"><b>${dObj(x.date).getDate()}</b><small>${fmtD(x.date, { weekday: 'short' })}</small></span>
               <span class="v6-row-main"><span class="v6-row-title">Day ${i + 1} · ${x.timeline.length} stop${x.timeline.length !== 1 ? 's' : ''}</span><span class="v6-row-sub">${x.timeline.length ? `${fmtT(x.timeline[0].sch_start)}–${fmtT(x.timeline[x.timeline.length - 1].sch_end)} · ${esc((x.timeline.filter(t => !t._meal).length ? x.timeline.filter(t => !t._meal) : x.timeline).slice(0, 3).map(t => t.spot_name).join(', '))}` : 'Nothing fits this day'}</span></span></div>`).join('')}</div>
-          ${warn.length ? `<div class="v6-gl">Good to know</div><div class="v6-grp">${warn.slice(0, 8).map(t => `<div class="v6-row"><i class="fa-solid fa-circle-info v6-row-ico"></i><span class="v6-row-sub" style="color:var(--v6-text-2)">${esc(t)}</span></div>`).join('')}</div>` : ''}`;
+          ${warn.length ? `<div class="v6-gl">Good to know</div><div class="v6-grp">${notesShown.map(t => `<div class="v6-row"><i class="fa-solid fa-circle-info v6-row-ico" aria-hidden="true"></i><span class="v6-row-sub" style="color:var(--v6-text-2)">${esc(t)}</span></div>`).join('')}${warn.length > notesShown.length ? `<button type="button" class="v6-row v6-tf-more" data-morenotes>Show ${warn.length - notesShown.length} more</button>` : ''}</div>` : ''}`;
     }
 
     function bind(body) {
         const on = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
-        on('tfTitle', 'oninput', e => { st.title = e.target.value; if (st.errors.title) { delete st.errors.title; setTitleErr(''); } });
+        on('tfTitle', 'oninput', e => { st.title = e.target.value; saveDraft(); if (st.errors.title) { delete st.errors.title; setTitleErr(''); } });
         // UX-F-10: check the name when the field loses focus (UXH-31), updating only the error so focus isn't lost
         on('tfTitle', 'onblur', () => { if (!st || st.step !== 1) return; const m = titleError(); if (m) st.errors.title = m; else delete st.errors.title; setTitleErr(m); });
         on('tfCity', 'onchange', e => { if (st._autoTitle && st.title === st._autoTitle) { st.title = ''; st._autoTitle = null; } st.city = e.target.value; st.cats = new Set(catsFor(st.city).map(c => c.label.toLowerCase())); const fc = foodCount(st.city); st.meals = { breakfast: false, lunch: fc > 0, dinner: fc > 0 }; paint(); });
-        on('tfBase', 'oninput', e => { st.baseText = e.target.value; });
+        on('tfBase', 'oninput', e => { st.baseText = e.target.value; saveDraft(); });
         on('tfStart', 'onchange', e => { st.start = +e.target.value; delete st.errors.time; paint(); });
         on('tfEnd', 'onchange', e => { st.end = +e.target.value; delete st.errors.time; paint(); });
         // UX-F-09 (batch 44): arrow keys move between days (roving tabindex), Home/End = week, PageUp/PageDown = month
         body.onkeydown = e => {
+            // UX-F-37 (batch 45): arrows / Home / End move the choice inside the Pace and Day-times radio groups
+            const rd = e.target.closest && e.target.closest('[role="radio"]');
+            if (rd && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+                const all = [...rd.parentElement.querySelectorAll('[role="radio"]')], i = all.indexOf(rd);
+                const n = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + all.length) % all.length;
+                e.preventDefault(); all[n].click(); return;
+            }
             const b = e.target.closest && e.target.closest('[data-cal]'); if (!b) return;
             const K = { ArrowLeft: [-1, 'd'], ArrowRight: [1, 'd'], ArrowUp: [-7, 'd'], ArrowDown: [7, 'd'], PageUp: [-1, 'm'], PageDown: [1, 'm'] }[e.key];
             const ds = b.dataset.cal;
@@ -328,17 +428,30 @@
             if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); const col = (dObj(ds).getDay() - firstWeekday() + 7) % 7; return moveFocus(ds, e.key === 'Home' ? -col : 6 - col, 'd'); }
         };
         body.onclick = e => {
+            // UX-F-37 (batch 45): a tap anywhere on a meal row toggles its switch (batch 28 switch rows)
+            const sr = !e.target.closest('button') && e.target.closest('.v6-row-switch');
+            if (sr) { const sw = sr.querySelector('.v6-switch'); if (sw) sw.click(); return; }
             const b = e.target.closest('button'); if (!b || b.disabled) return;
+            if (b.getAttribute('aria-disabled') === 'true') { const h = $('tfMealHint'); if (h) { h.classList.remove('is-flash'); void h.offsetWidth; h.classList.add('is-flash'); } return; }
             // UX-F-09 (batch 44): keep the scroll position and keyboard focus on the day; ask before replacing a range
             if (b.dataset.cal) { const ds = b.dataset.cal, kb = document.activeElement === b; const r = tapDay(ds); delete st.errors.dates; if (r && r.then) return r.then(() => { if (st && st.step === 1) calPaint(ds, true); }); return calPaint(ds, kb); }
             if (b.dataset.calnav) { const n = +b.dataset.calnav; let m = st.cal.m + n, y = st.cal.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } st.cal = { y, m }; calPaint(); const nb = $('v6TfBody').querySelector(`[data-calnav="${n}"]`); if (nb && !nb.disabled) nb.focus({ preventScroll: true }); return; }
             if (b.hasAttribute('data-calclear')) { st.dates = new Set(); st.open = false; st.anchor = null; calPaint(); const f = $('v6TfBody').querySelector('.v6-cal-d[tabindex="0"]'); if (f) f.focus({ preventScroll: true }); return; }
             if (b.dataset.cat) { const k = b.dataset.cat; st.cats.has(k) ? st.cats.delete(k) : st.cats.add(k); delete st.errors.cats; return paint(); }
             if (b.hasAttribute('data-allcats')) { const cs = catsFor(st.city).map(c => c.label.toLowerCase()); st.cats = cs.every(k => st.cats.has(k)) ? new Set() : new Set(cs); return paint(); }
-            if (b.dataset.meal) { st.meals[b.dataset.meal] = !st.meals[b.dataset.meal]; return paint(); }
-            if (b.dataset.pace) { st.pacing = b.dataset.pace; return paint(); }
-            if (b.dataset.preset) { const [a, z] = b.dataset.preset.split(',').map(Number); st.start = a; st.end = z; return paint(); }
+            if (b.dataset.meal) { st.meals[b.dataset.meal] = !st.meals[b.dataset.meal]; return repaintKeep(`[data-meal="${b.dataset.meal}"]`); }
+            if (b.dataset.pace) { st.pacing = b.dataset.pace; return repaintKeep(`[data-pace="${st.pacing}"]`); }
+            if (b.dataset.preset) { const [a, z] = b.dataset.preset.split(',').map(Number); st.start = a; st.end = z; return repaintKeep(`[data-preset="${a},${z}"]`); }
             if (b.hasAttribute('data-retry')) return runPreview();
+            // UX-F-22 (batch 46): stop planning, expand a count, show capped notes
+            if (b.hasAttribute('data-plancancel')) { st._tok = (st._tok || 0) + 1; st.preview = null; st.step = 2; paint(); focusStep(); const lv = $('v6TfLive'); if (lv) lv.textContent = 'Planning stopped. Your choices are kept.'; return; }
+            if (b.dataset.x3) { const k = b.dataset.x3; st.exp3 = st.exp3 || {}; st.exp3[k] = !st.exp3[k]; const l = $('tfX3-' + k); if (l) l.hidden = !st.exp3[k]; b.setAttribute('aria-expanded', String(!!st.exp3[k])); return; }
+            if (b.hasAttribute('data-morenotes')) { st.notesAll = true; const body2 = $('v6TfBody'), top = body2.scrollTop; paint(); body2.scrollTop = top; return; }
+            // UX-F-28 (batch 46): build with the shown choices / change them
+            if (b.hasAttribute('data-quick')) return quickBuild();
+            if (b.hasAttribute('data-quickedit')) return next();
+            if (b.hasAttribute('data-quickedit3')) { st._tok = (st._tok || 0) + 1; st.step = 2; paint(); focusStep(); return; }
+            if (b.hasAttribute('data-draftclear')) return clearDraftNow();   // UX-F-29 (batch 45)
         };
     }
 
@@ -381,6 +494,11 @@
             return;
         }
         commit();
+    }
+    function quickBuild() {   // UX-F-28 (batch 46): step 1 → preview with the remembered choices (still checked)
+        if (!validate(1)) { paint(); const f = $('v6TfBody').querySelector('.v6-tf-err'); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+        if (!validate(2)) { st.step = 2; paint(); focusStep(); return; }
+        st.step = 3; paint(); focusStep(); runPreview();
     }
     function cfgFromState() {
         const catLabels = catsFor(st.city).filter(c => st.cats.has(c.label.toLowerCase())).map(c => c.label);
@@ -442,26 +560,32 @@
     function diffOf(old, days, dates) {
         const before = new Map(), after = new Map();
         (old.days || []).forEach(d => (d.timeline || []).forEach(x => { if (!x.isSkipped) before.set(String(x.rowid), { d: d.date, t: x.sch_start, x }); }));
-        days.forEach(d => d.timeline.forEach(x => { if (!x.isSkipped) after.set(String(x.rowid), { d: d.date, t: x.sch_start }); }));
+        days.forEach(d => d.timeline.forEach(x => { if (!x.isSkipped) after.set(String(x.rowid), { d: d.date, t: x.sch_start, x }); }));
         let moved = 0, added = 0; const removedNames = [];
-        after.forEach((v, k) => { const b = before.get(k); if (!b) added++; else if (b.d !== v.d || Math.abs(b.t - v.t) >= 15) moved++; });
-        before.forEach((v, k) => { if (!after.has(k)) removedNames.push(v.x.spot_name); });
+        // UX-F-22 (batch 46): keep the stops behind each count, with old and new day/time
+        const when = (ds, t) => `${fmtD(ds)} · ${fmtT(t)}`, nm = x => (I() ? I().hydrate(x) : x).spot_name || x.spot_name || 'Stop';
+        const movedList = [], addedList = [], removedList = [];
+        after.forEach((v, k) => { const b = before.get(k);
+            if (!b) { added++; addedList.push({ name: nm(v.x), txt: when(v.d, v.t) }); }
+            else if (b.d !== v.d || Math.abs(b.t - v.t) >= 15) { moved++; movedList.push({ name: nm(b.x), txt: `${when(b.d, b.t)} → ${b.d === v.d ? fmtT(v.t) : when(v.d, v.t)}` }); } });
+        before.forEach((v, k) => { if (!after.has(k)) { removedNames.push(v.x.spot_name); removedList.push({ name: nm(v.x), txt: `was ${when(v.d, v.t)}` }); } });
         let done = 0, booked = 0, pinned = 0;
         (old.days || []).forEach(d => (d.timeline || []).forEach(x => { if (!dates.includes(d.date)) return; if (x.isDone) done++; else if (x._bookedTime != null) booked++; else if (x._pinned) pinned++; }));
         const lostDays = (old.days || []).filter(d => !d.isSuggested && d.date && !dates.includes(d.date) && (d.timeline || []).some(x => x.isDone || hasUserStuff(x) || fixed(x)))
             .map(d => `${fmtD(d.date)}: ${(d.timeline || []).filter(x => x.isDone).length} done`);
         const keptTxt = [done && `${done} done`, booked && `${booked} booked`, pinned && `${pinned} fixed time`].filter(Boolean).join(' · ');
-        return { kept: done + booked + pinned, keptTxt, moved, added, removed: removedNames.length, removedNames, lostDays };
+        return { kept: done + booked + pinned, keptTxt, moved, added, removed: removedNames.length, removedNames, lostDays, movedList, addedList, removedList };
     }
 
     async function runPreview() {
-        st.preview = { loading: true }; paint();
+        st.preview = { loading: true }; st.exp3 = {}; st.notesAll = false; paint();
+        const tok = st._tok = (st._tok || 0) + 1;   // UX-F-22 (batch 46): a cancelled or superseded plan is ignored
         const cfg = cfgFromState();
         try {
             const old = st.editId ? itins().find(i => i.id === st.editId) : null;
             if (old) Object.assign(cfg, lockPlan(old, cfg.dates));
             const { plan, base } = await window.v6PlanFromConfig(cfg);
-            if (!st || st.step !== 3) return;
+            if (!st || st.step !== 3 || st._tok !== tok) return;
             const days = plan.days.map(d => ({ date: d.date, timeline: d.timeline }));
             let diff = null;
             if (old) { const carried = mergeInto(old, days); diff = diffOf(old, days, cfg.dates); diff.carried = carried; }
@@ -470,6 +594,7 @@
             st.preview = { days, notes: plan.notes, base, diff, cfg, baseLabel: base ? (base.source === 'centre' ? 'City centre' : base.label) : '—' };
         } catch (err) {
             console.error('[Trip form] preview failed', err);
+            if (!st || st.step !== 3 || st._tok !== tok) return;
             st.preview = { error: 'Something went wrong while planning. Try again.' };
         }
         paint();
@@ -478,6 +603,7 @@
     function commit() {
         const p = st.preview; if (!p || !p.days) return;
         const cfg = p.cfg, base = p.base;
+        savePrefs(cfg);   // UX-F-28 (batch 46): the next new trip starts from these choices
         const config = { dates: cfg.dates, categories: cfg.categories.concat(cfg.meals.map(() => 'Food')), meals: cfg.meals, pacing: cfg.pacing, start: cfg.start, end: cfg.end,
             base: base ? { label: base.label, lat: base.lat, lon: base.lon, source: base.source, input: cfg.baseText } : null, engine: 'v6' };
         let it;
@@ -493,9 +619,11 @@
             snack(`“${it.title}” updated`, 'Undo', () => { Object.assign(it, JSON.parse(undo)); if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save'); if (I()) I().render(); toast('Back to the earlier plan'); }, 9000);
             return;
         }
+        clearDraft();   // UX-F-29 (batch 45): built → the draft is done
         it = { id: Date.now().toString(), title: st.title.trim(), city: cfg.city, user: (typeof currentUser !== 'undefined') ? currentUser : null, days: p.days, config, _planNotes: p.notes };
         savedItineraries.push(it);
         if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save');
+        if (has('s2gJourneyMark')) s2gJourneyMark('firstTripAt');   // UX-0-17 (batch 48, 24 Dec 2026): time to first trip, this phone only
         const keep = st.keepSpot;
         close();
         // UX-F-34 (batch 22): coming from the map, land on the new trip in the Itinerary tab
@@ -586,7 +714,7 @@
             }
             // UX-F-34 (batch 22): optional { city, keepSpot } from the map's "Add to trip" when there is no trip for that city
             const o = opts && typeof opts === 'object' && !(opts instanceof Event) ? opts : null;
-            openForm(freshState(o && o.city ? { city: o.city, keepSpot: o.keepSpot || null } : null));
+            openForm(loadDraft(o) || freshState(o && o.city ? { city: o.city, keepSpot: o.keepSpot || null } : null));   // UX-F-29 (batch 45)
         };
         window.openEditItineraryModal = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'replan')); };
         window.v6TripPlanAgain = id => { const it = itins().find(i => i.id === id); if (it) openForm(fromItin(it, 'again')); };

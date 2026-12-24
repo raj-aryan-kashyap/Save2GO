@@ -279,13 +279,31 @@
     // ════════════════════════════════════════════════════════════════════
     //  2. AVATAR + ACCOUNT HUB
     // ════════════════════════════════════════════════════════════════════
-    function initials(name) {
+    function baseInitials(name) {
         const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
         if (!parts.length) return '?';
         // UX-A-11 (batch 13, 21 Dec 2026): Array.from keeps emoji / surrogate pairs whole (was parts[0][0])
         const ch = w => Array.from(w)[0] || '';
         return (ch(parts[0]) + (parts[1] ? ch(parts[1]) : '')).toUpperCase();
     }
+    // UX-A-23 (batch 52, 24 Dec 2026): two-letter initials when profiles on this phone share a first letter.
+    // Before: Aryan / Alankrita both "A", Raj / Rahhh both "R" (avatar, profile list, landing list). Now: a one-word
+    // name that collides gets its first letter + the first letter where it differs from the others ("Ar" / "Al",
+    // "Rj" / "Rh"); two-word names keep "RA"-style initials unless those collide too. Same rule in the switch snackbar.
+    function initials(name, list) {
+        const base = baseInitials(name);
+        if (base === '?') return base;
+        const me = String(name || '').trim();
+        const others = (list || users()).map(u => String(u || '').trim()).filter(u => u && u.toLowerCase() !== me.toLowerCase() && baseInitials(u) === base);
+        if (!others.length) return base;
+        const a = Array.from(me.replace(/\s+/g, ''));
+        for (let k = 1; k < a.length; k++) {
+            if (/\s/.test(a[k])) continue;
+            if (others.every(o => (Array.from(o.replace(/\s+/g, ''))[k] || '').toLowerCase() !== a[k].toLowerCase())) return a[0].toUpperCase() + a[k].toLowerCase();
+        }
+        return base;
+    }
+    window.s2gInitials = initials;
     // UX-A-04 (17 Dec 2026): connection state comes from the browser, is spelled out in words,
     // and has a shape cue. Before: a green/amber dot copied from a hidden legacy indicator that
     // never updated (setupNetworkListeners was never called), so it stayed green offline.
@@ -697,6 +715,10 @@
             `Connection: ${navigator.onLine === false ? 'offline' : 'online'} · last sync ${last ? t(last) : 'never'}`,
             `Profile set: ${read.user() ? 'yes' : 'no'} · spots ${read.spots().length} · unsynced trip changes ${pend ? pend.total : '?'}`,
             `Launch times (last ${launches.length}): ${launches.map(l => (l.ms / 1000).toFixed(1) + 's' + (l.how && l.how !== 'ready' ? ' ' + l.how : '')).join(', ') || 'none'}`,
+            // UX-A-12 / UX-A-32 (batch 48): installed or browser, and time to the first saved spot / trip (this phone only)
+            (() => { const e = typeof window.s2gInstallEnv === 'function' ? window.s2gInstallEnv() : {}; const j = typeof window.s2gJourney === 'function' ? window.s2gJourney() : {};
+                const d = (a, b) => (j[a] && j[b] ? Math.round((j[b] - j[a]) / 1000) + 's' : '—');
+                return `Mode: ${e.standalone ? 'home-screen app' : 'browser'} · first spot ${d('firstOpen', 'firstSpotAt')} after first open · first trip ${d('firstOpen', 'firstTripAt')}`; })(),
             `Errors (last ${errs.length}):`,
         ].concat(errs.length ? errs.map(e => `- ${t(e.t)} ${e.kind || ''} ${e.msg}${e.at ? ' @ ' + e.at : ''}${e.n > 1 ? ' ×' + e.n : ''}`) : ['- none']);
         return lines.join('\n');
@@ -941,11 +963,19 @@
             wb.setAttribute('aria-label', `Weather, ${n < 0 ? 'minus ' + Math.abs(n) : n} ${Math.abs(n) === 1 ? 'degree' : 'degrees'} Celsius${desc ? ', ' + desc.toLowerCase() : ''}${asOf ? '. ' + asOf : ''}. Opens forecast`);
             if (asOf) wb.title = asOf; else wb.removeAttribute('title');
             wb.removeAttribute('aria-busy');
+            // UX-B-16 parked piece (batch 50, 24 Dec 2026): the age is visible, not only in the tooltip / label.
+            // Before: "18°" looked live even when the reading was 3 h old or the phone was offline.
+            // Now: "18° · 3 h ago" once the reading is ≥ 1 h old or offline (shared s2gAgo wording, batch 32);
+            // fresh readings stay short. Re-checked every 60 s.
+            const ageMin = at ? (Date.now() - at) / 60000 : 0;
+            setPillAge(at && (wxOff || ageMin >= 60) && typeof window.s2gAgo === 'function' ? window.s2gAgo(at) : '');
         } else if (wxOff) {
+            setPillAge('');
             wb.setAttribute('aria-label', 'Weather, offline, no reading. Opens forecast');
             wb.removeAttribute('aria-busy');
             $('v6InfoWeatherIcon').className = 'fa-solid fa-cloud';
         } else {
+            setPillAge('');
             wb.setAttribute('aria-label', 'Weather, no reading yet. Opens forecast');
             wb.setAttribute('aria-busy', 'true');
         }
@@ -958,6 +988,111 @@
         const hasRate = !!fx && !/^exchange$/i.test(fx);
         $('v6InfoCurrencyText').textContent = hasRate ? fx : 'Currency';
         $('v6InfoCurrency').setAttribute('aria-label', hasRate ? `Currency, ${fx.replace(/\s*=\s*/, ' is ')}. Opens converter` : 'Currency, no rate yet. Opens converter');
+        syncLayerNet();
+    }
+    // UX-B-16 parked piece (batch 50): the visible age part of the weather pill ("· 3 h ago"), aria-hidden because the
+    // button's name already says "Updated 3 h ago" / "Offline · updated 3 h ago".
+    function setPillAge(txt) {
+        const wb = $('v6InfoWeather'); if (!wb) return;
+        let s = $('v6InfoWeatherAge');
+        if (!txt) { if (s) s.remove(); wb.classList.remove('is-stale'); return; }
+        if (!s) { s = document.createElement('span'); s.id = 'v6InfoWeatherAge'; s.className = 'v6-info-age'; s.setAttribute('aria-hidden', 'true'); wb.appendChild(s); }
+        s.textContent = '· ' + txt;
+        wb.classList.add('is-stale');
+    }
+
+    // UX-B-16 parked piece (batch 50, 24 Dec 2026): offline, the map styles you are not on say "Needs internet".
+    // Before: Terrain / Satellite (never cached, no tile caching by decision, batch 23) could be picked offline and
+    // left a blank map. Now: offline, every style except the current one shows "Needs internet" under its name and is
+    // disabled-with-reason (aria-disabled, stays focusable); a tap keeps the current style and says why (warn toast).
+    function syncLayerNet() {
+        const off = navigator.onLine === false;
+        document.querySelectorAll('#mapLayerStyleDropdownDeck .v6-layer-opt').forEach(b => {
+            const need = off && !b.classList.contains('is-on');
+            let sub = b.querySelector('.v6-layer-net');
+            if (need && !sub) {
+                sub = document.createElement('span'); sub.className = 'v6-layer-net'; sub.textContent = 'Needs internet';
+                const nm = b.querySelector('.v6-layer-name'); if (nm) nm.appendChild(sub); else b.appendChild(sub);
+            } else if (!need && sub) sub.remove();
+            if (need) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+        });
+    }
+    // ════════════════════════════════════════════════════════════════════
+    //  UX-D-29 (batch 50, 24 Dec 2026): Red light (night-vision display) for the sky screens
+    //  Before: no way to protect dark adaptation; every sky surface used white-ish text, a violet accent and a bright map.
+    //  Now: a "Red light" switch (Tonight's sky and the sky overlay sheet; one setting, s2g_red_light) turns the screen
+    //  red-on-black while a sky surface is showing — Tonight's sky, the Stargazing planner, or the map with the sky
+    //  overlay on — and only then. One SVG colour matrix on <html> (root: no containing-block side effects) maps every
+    //  pixel to red = luminance × 2.2 − 0.1 with green = blue = 0, so text (#a3abbb and up) is full red (5.3:1 on
+    //  black) and nothing has a green/blue channel. Increase Contrast uses a steeper curve (×3 − 0.15). A "Red light ·
+    //  Turn off" pill stays on screen the whole time, so the mode is visible and one tap away from off.
+    //  Note: the iOS status bar can't be tinted by a web app.
+    // ════════════════════════════════════════════════════════════════════
+    const RED_KEY = 's2g_red_light';
+    function redPref() { try { return localStorage.getItem(RED_KEY) === '1'; } catch (_) { return false; } }
+    function shown(el) { return !!el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none'; }
+    function skySurfaceOpen() {
+        const b = document.body;
+        if (b.classList.contains('v6-sky-on') && b.classList.contains('v6-tab-map')) return true;
+        if (shown($('sgPlannerPanel'))) return true;
+        return shown($('weatherDrawerOverlay')) && shown($('sgPanel'));
+    }
+    function syncRed() {
+        const pref = redPref(), on = pref && skySurfaceOpen();
+        document.documentElement.classList.toggle('s2g-red', on);
+        document.querySelectorAll('.s2g-red-switch').forEach(s => s.setAttribute('aria-checked', String(pref)));
+        const pill = $('s2gRedPill'); if (pill) pill.hidden = !on;
+    }
+    window.s2gToggleRedLight = function (force) {
+        const v = typeof force === 'boolean' ? force : !redPref();
+        try { localStorage.setItem(RED_KEY, v ? '1' : '0'); } catch (_) {}
+        syncRed();
+        const live = $('s2gRedLive'); if (live) live.textContent = v ? 'Red light on' : 'Red light off';
+    };
+    function initRedLight() {
+        if ($('s2gRedFilters')) return;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.id = 's2gRedFilters'; svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+        svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+        const lum = '0.2126 0.7152 0.0722 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0';
+        svg.innerHTML =
+            `<filter id="s2gRedFilter" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${lum}"/><feComponentTransfer><feFuncR type="linear" slope="2.2" intercept="-0.1"/></feComponentTransfer></filter>` +
+            `<filter id="s2gRedFilterHC" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${lum}"/><feComponentTransfer><feFuncR type="linear" slope="3" intercept="-0.15"/></feComponentTransfer></filter>`;
+        document.body.appendChild(svg);
+        const pill = document.createElement('button');
+        pill.id = 's2gRedPill'; pill.type = 'button'; pill.className = 's2g-red-pill'; pill.hidden = true;
+        pill.innerHTML = '<i class="fa-solid fa-eye" aria-hidden="true"></i> Red light <span class="s2g-red-off">Turn off</span>';
+        pill.setAttribute('aria-label', 'Red light is on. Turn off');
+        pill.addEventListener('click', () => window.s2gToggleRedLight(false));
+        document.body.appendChild(pill);
+        const live = document.createElement('div'); live.id = 's2gRedLive'; live.className = 'sr-only'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
+        document.body.appendChild(live);
+        const mo = new MutationObserver(syncRed);
+        mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        ['sgPlannerPanel', 'weatherDrawerOverlay', 'sgPanel'].forEach(id => { const el = $(id); if (el) mo.observe(el, { attributes: true, attributeFilter: ['class', 'style'] }); });
+        syncRed();
+    }
+    window.s2gSyncRedLight = syncRed;
+
+    function initLayerNet() {
+        const deck = $('mapLayerStyleDropdownDeck');
+        if (!deck || deck.dataset.b16) return;
+        deck.dataset.b16 = '1';
+        deck.addEventListener('click', e => {
+            const b = e.target.closest('.v6-layer-opt[aria-disabled="true"]');
+            if (!b) return;
+            e.preventDefault(); e.stopPropagation();
+            const name = ((b.querySelector('.v6-layer-name') || {}).firstChild || {}).textContent || 'This style';
+            const cur = deck.querySelector('.v6-layer-opt.is-on .v6-layer-name');
+            const curName = cur && cur.firstChild ? cur.firstChild.textContent.trim() : 'the current style';
+            const msg = `${name.trim()} needs internet. The map stays on ${curName} until you're back online.`;
+            if (typeof window.v6Notify === 'function') window.v6Notify('warn', msg); else if (typeof window.v6Toast === 'function') window.v6Toast(msg, 6000, 'warn');
+        }, true);
+        window.addEventListener('online', () => { syncLayerNet(); refreshInfoPill(); });
+        window.addEventListener('offline', () => { syncLayerNet(); refreshInfoPill(); });
+        const lb = $('v6LayersBtn'); if (lb) lb.addEventListener('click', syncLayerNet, true);
+        setInterval(() => { try { refreshInfoPill(); } catch (_) {} }, 60000);   // the pill's "3 h ago" stays true
+        syncLayerNet();
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -1031,8 +1166,14 @@
                 return;
             }
             pill.dataset.mode = 'list';
-            pill.setAttribute('aria-label', 'List spots in view');
-            $('v6SpotsPillText').textContent = n === 1 ? '1 spot here' : `${n} spots here`;
+            // UX-C-36 (batch 53, 24 Dec 2026): when filters (e.g. from last time) hide spots, the pill also says how many
+            // the filters show. Before: "12 spots here" only. Now: "12 spots here · 40 of 683" (spoken in full).
+            const base = n === 1 ? '1 spot here' : `${n} spots here`;
+            const cut = filtersOn > 0 && total > 0 && filtered < total;
+            $('v6SpotsPillText').textContent = cut ? `${base} · ${filtered} of ${total}` : base;
+            pill.classList.toggle('is-filtered', cut);
+            pill.setAttribute('aria-label', cut ? `List ${base.replace(' here', ' in view')}. Filters show ${filtered} of ${total} spots`
+                : 'List spots in view');
             pill.classList.toggle('hidden', n === 0);
         }, 120);
     }
@@ -1278,17 +1419,111 @@
         pill.dataset.v6 = '1';
         const head = document.createElement('div');
         head.className = 'v6-skybar-head';
-        head.innerHTML = '<span><i class="fa-solid fa-star" aria-hidden="true"></i> Sky overlay</span>' +
+        // UX-B-17 parked piece (batch 50, 24 Dec 2026): no button inside a button.
+        // Before: the whole pill was role="button" tabindex=0 ("Sky overlay settings") with the ✕ button nested inside it,
+        // so a screen reader met a button in a button and Enter on the ✕ could open the sheet.
+        // Now: the pill is a labelled group; it holds two sibling 44 px buttons — "Sky overlay settings" (title + sliders
+        // icon) and "Turn off sky overlay" (✕). A tap on the bar itself still opens the settings (pointer convenience only).
+        head.innerHTML = '<button type="button" class="v6-skybar-open" aria-label="Sky overlay settings" aria-haspopup="dialog">' +
+                         '<i class="fa-solid fa-star" aria-hidden="true"></i> <span>Sky overlay</span> <i class="fa-solid fa-sliders v6-skybar-sl" aria-hidden="true"></i></button>' +
                          '<span id="v6SkyNote" class="v6-skybar-note"></span>' +
-                         '<button class="v6-skybar-x" aria-label="Turn off sky overlay"><i class="fa-solid fa-xmark"></i></button>';
+                         '<button type="button" class="v6-skybar-x" aria-label="Turn off sky overlay"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
         pill.firstElementChild.prepend(head);
+        head.querySelector('.v6-skybar-open').addEventListener('click', e => {
+            e.stopPropagation();
+            if (has('sgOpenHeatmapControls')) sgOpenHeatmapControls();
+        });
         head.querySelector('.v6-skybar-x').addEventListener('click', e => {
             e.stopPropagation();
             if (has('sgTurnOffHeatmap')) sgTurnOffHeatmap(); else if (skyOn() && has('sgToggleHeatmap')) sgToggleHeatmap();
             setTimeout(syncSky, 50);
         });
-        pill.setAttribute('role', 'button');
-        pill.setAttribute('aria-label', 'Sky overlay settings');
+        pill.removeAttribute('tabindex');
+        pill.removeAttribute('onkeydown');
+        pill.setAttribute('role', 'group');
+        pill.setAttribute('aria-label', 'Sky overlay');
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  UX-B-39 (batch 50, 24 Dec 2026): one overlay layout for the map
+    //  Before: the day bar, sky legend, sky spot HUD and snackbar each had their own fixed `bottom` (92 / 160 / 76 /
+    //  96 px…), so turning on two of them made them sit on top of each other (measured at 390×780: day bar × HUD
+    //  302×47 px, snackbar × day bar 302×58, HUD × + button 48×43). Now three slots:
+    //   • top-left info  — info pill, then the route HUD 8 px under it (top-lane, CSS + this function);
+    //   • top-right rail — layers / fit / recenter (unchanged);
+    //   • bottom lane    — stacked from the tab bar up, in priority order, 8 px apart, never overlapping:
+    //       sky spot HUD (full width, sits on the tab bar) → day bar → sky legend → spots pill / first-run card,
+    //     and the snackbar goes above the whole lane (filter_v6.js placeSnack reads s2gOverlayLaneTop()).
+    //  When another bottom overlay is showing, the sky legend collapses to its title row + bar (`is-compact`).
+    //  The left column (+ button, its satellites, holiday button) starts above the HUD via --s2g-lane-base.
+    // ════════════════════════════════════════════════════════════════════
+    const LANE = ['sgSpotHUD', 'v6DayBar', 'sgHeatLegendPill', 'v6SpotsPill', 'v6FirstRun'];
+    let _laneTop = null, _laneRaf = 0;
+    function laneVisible(el) {
+        if (!el || el.classList.contains('hidden')) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().height > 1;
+    }
+    function layoutOverlays() {
+        _laneRaf = 0;
+        const body = document.body;
+        const nav = $('masterGlobalNavigationBarDeck');
+        const vh = window.innerHeight;
+        const navR = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect() : null;
+        const navH = navR && navR.height ? Math.max(0, vh - navR.top) : 0;
+        const onMap = body.classList.contains('v6-tab-map');
+        const els = LANE.map(id => $(id));
+        els.forEach(el => { if (el) el.style.removeProperty('bottom'); });
+        const leg = $('sgHeatLegendPill');
+        const vis = els.filter(laneVisible);
+        if (leg) leg.classList.toggle('is-compact', vis.length > 1 && vis.includes(leg) && vis.some(e => e.id === 'sgSpotHUD' || e.id === 'v6DayBar'));
+        if (!onMap) { body.style.removeProperty('--s2g-lane-base'); _laneTop = null; return; }
+        let bottom = navH + 16;           // first floating item keeps the old 16 px gap above the tab bar
+        let base = navH;                  // left column (+ button) base
+        let top = vh - navH;
+        // short landscape: the day bar and the sky legend share one row (left / right half, CSS) instead of stacking
+        const pair = vh <= 500 && window.innerWidth > vh && vis.some(e => e.id === 'v6DayBar') && vis.includes(leg);
+        body.classList.toggle('s2g-lane-pair', pair);
+        let rowBottom = null;
+        vis.forEach(el => {
+            if (pair && el === leg && rowBottom != null) {   // same row as the day bar
+                el.style.setProperty('bottom', rowBottom + 'px', 'important');
+                const h = el.getBoundingClientRect().height, dh = $('v6DayBar').getBoundingClientRect().height;
+                if (h > dh) { top = vh - rowBottom - h; bottom = rowBottom + h + 8; }
+                return;
+            }
+            if (pair && el.id === 'v6DayBar') rowBottom = bottom;
+            if (el.id === 'sgSpotHUD') {  // full-width bar: sits on the tab bar, everything else moves above it
+                el.style.setProperty('bottom', navH + 'px', 'important');
+                const h = el.getBoundingClientRect().height;
+                top = vh - navH - h; base = navH + h; bottom = base + 8;
+                return;
+            }
+            el.style.setProperty('bottom', bottom + 'px', 'important');
+            const h = el.getBoundingClientRect().height;
+            top = vh - bottom - h;
+            bottom = bottom + h + 8;
+        });
+        body.style.setProperty('--s2g-lane-base', base + 'px');
+        // the left column (+ button, holiday button) counts too, so the snackbar never covers the + button
+        ['globalFloatingActionPlusButton', 'holidayNotifierWrapper'].forEach(id => {
+            const el = $(id);
+            if (el && laneVisible(el) && +getComputedStyle(el).opacity > 0.05) top = Math.min(top, el.getBoundingClientRect().top);
+        });
+        _laneTop = top < vh - navH ? top : null;
+        // the snackbar sits above the lane (filter_v6.js placeSnack)
+        const sn = $('v6Snack'); if (sn && sn.classList.contains('is-on') && typeof window.s2gPlaceSnack === 'function') window.s2gPlaceSnack(sn);
+    }
+    function queueLayout() { if (!_laneRaf) _laneRaf = requestAnimationFrame(layoutOverlays); }
+    // px from the top of the viewport where the bottom lane starts (null when nothing floats over the map)
+    window.s2gOverlayLaneTop = () => { if (_laneRaf) { cancelAnimationFrame(_laneRaf); layoutOverlays(); } return _laneTop; };
+    window.s2gLayoutOverlays = layoutOverlays;
+    function initOverlayLayout() {
+        const mo = new MutationObserver(queueLayout);
+        LANE.forEach(id => { const el = $(id); if (el) mo.observe(el, { attributes: true, attributeFilter: ['class', 'hidden'], childList: true, subtree: true }); });
+        new MutationObserver(queueLayout).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('resize', queueLayout);
+        queueLayout();
     }
 
     // Quick-amount chips show the "you pay" currency symbol (€10, €50 …)
@@ -1333,7 +1568,7 @@
         if (loading) { list.innerHTML = '<div class="v6-row v6-lskel-row" aria-hidden="true"><span class="v6-lskel v6-lskel-ava"></span><span class="v6-lskel v6-lskel-line"></span></div>'.repeat(2); return; }
         list.innerHTML = all.map(u =>
             `<button class="v6-row v6-prof-row" role="listitem" data-user="${esc(u)}">` +
-            `<span class="v6-ava">${esc(initials(u))}</span>` +
+            `<span class="v6-ava">${esc(initials(u, all))}</span>` +
             `<span class="v6-row-main"><span class="v6-row-title">${esc(u)}</span></span>` +
             `<i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i></button>`).join('');
     }
@@ -1437,6 +1672,70 @@
     // message used a speech bubble, a toast, a result modal or an alert depending on who wrote it.
     // Retired: the speech bubble (triggerCuteSpeechBubbleHUD now routes to a tier-3 toast) and result modals for
     // reversible results (switched profile, renamed, trips removed from this phone, "No change").
+    //
+    // UX-0-15 (batch 49, 24 Dec 2026): one entry point per feedback pattern (spec: ux-skills/FEEDBACK.md).
+    //   v6Notify(kind, msg, opts) picks the surface from the kind, so callers stop choosing durations and tones:
+    //     'confirm' → toast ok 3 s · 'info' → toast 3 s · 'warn' → toast warn ≥ 6 s (opts.action) ·
+    //     'error' → sticky error toast, role=alert, opts.retry adds "Try again" · 'undo' → s2gUndo (8 s, paused on hold) ·
+    //     'action' → snackbar with one next step (opts.label + opts.fn).
+    //   s2gBanner(host, {tone, icon, title, text, action, onDismiss}) → the one inline banner (.v6-inline).
+    //   s2gLoadState(el, 'loading'|'error', opts) → the one skeleton + error block (batch 7 _s2gLoadState, aap.js).
+    //   s2gBusy(btn, on) → the loading state of any button (aria-busy + spinner + taps ignored; UX-0-25).
+    // Before: callers picked v6Toast / v6Snack / a bubble / a modal with their own ms and tone.
+    window.v6Notify = function (kind, msg, opts) {
+        opts = opts || {};
+        switch (kind) {
+            case 'confirm': return toast(msg, opts.ms || 3000, 'ok', opts.action);
+            case 'warn':    return toast(msg, Math.max(opts.ms || 0, 6000), 'warn', opts.action);
+            case 'error':   return toast(msg, 0, 'error', opts.retry ? { label: opts.retryLabel || 'Try again', fn: opts.retry } : opts.action);
+            case 'undo':    if (window.s2gUndo) return window.s2gUndo.push({ label: msg, undo: opts.undo, ttl: opts.ms });
+                            if (typeof window.v6Snack === 'function') return window.v6Snack(msg, 'Undo', opts.undo, opts.ms || 8000);
+                            return toast(msg, 3000, 'ok');
+            case 'action':  if (typeof window.v6Snack === 'function') return window.v6Snack(msg, opts.label, opts.fn, opts.ms || 8000, opts);
+                            return toast(msg, opts.ms || 6000, '', opts.label ? { label: opts.label, fn: opts.fn } : null);
+            default:        return toast(msg, opts.ms || 3000, 'info', opts.action);
+        }
+    };
+    const BANNER_ICON = { info: 'fa-circle-info', ok: 'fa-circle-check', warn: 'fa-triangle-exclamation', error: 'fa-circle-exclamation' };
+    window.s2gBanner = function (host, o) {
+        if (!host) return null;
+        o = o || {};
+        const tone = BANNER_ICON[o.tone] ? o.tone : 'info';
+        const el = document.createElement('div');
+        el.className = 'v6-inline'; el.dataset.tone = tone;
+        el.setAttribute('role', tone === 'error' ? 'alert' : 'status');
+        const ico = document.createElement('i'); ico.className = 'fa-solid ' + (o.icon || BANNER_ICON[tone]); ico.setAttribute('aria-hidden', 'true');
+        const body = document.createElement('div'); body.className = 'v6-inline-body';
+        if (o.title) { const t = document.createElement('p'); t.className = 'v6-inline-title'; t.textContent = o.title; body.appendChild(t); }
+        if (o.text) { const t = document.createElement('p'); t.className = 'v6-inline-text'; t.textContent = o.text; body.appendChild(t); }
+        el.append(ico, body);
+        if (o.action && o.action.label) {
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'v6-btn v6-btn-ghost v6-inline-act'; b.textContent = o.action.label;
+            b.addEventListener('click', () => o.action.fn && o.action.fn(b)); el.appendChild(b);
+        }
+        if (o.onDismiss) {
+            const x = document.createElement('button'); x.type = 'button'; x.className = 'v6-icon-btn v6-inline-x'; x.setAttribute('aria-label', 'Dismiss');
+            x.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+            x.addEventListener('click', () => { el.remove(); o.onDismiss(); }); el.appendChild(x);
+        }
+        if (o.replace !== false) host.querySelectorAll(':scope > .v6-inline').forEach(n => n.remove());
+        host.prepend(el);
+        return el;
+    };
+    window.s2gLoadState = (el, state, opts) => (typeof window._s2gLoadState === 'function' ? window._s2gLoadState(el, state, opts) : undefined);
+    window.s2gBusy = function (btn, on) {
+        if (!btn) return;
+        if (on) {
+            if (btn.getAttribute('aria-busy') === 'true') return;
+            btn.style.minWidth = Math.ceil(btn.getBoundingClientRect().width) + 'px';   // width locked, label swaps for a spinner
+            btn.setAttribute('aria-busy', 'true'); btn.dataset.s2gBusyWasDisabled = btn.disabled ? '1' : '';
+            btn.disabled = true;
+        } else {
+            btn.removeAttribute('aria-busy'); btn.style.minWidth = '';
+            if (!btn.dataset.s2gBusyWasDisabled) btn.disabled = false;
+            delete btn.dataset.s2gBusyWasDisabled;
+        }
+    };
     window.s2gInlineError = (field, msg) => {
         if (!field) return false;
         const id = (field.id || 'fld') + '-s2gerr';
@@ -1594,6 +1893,7 @@
         const hit = existingValues(field).find(v => fold(v) === fold(t));
         return hit || t;
     }
+    window.s2gMatchExisting = matchExisting;   // UX-E-03 (batch 51): the AI review list matches typed cities to your spelling too
     // UX-E-07: links — add https:// when missing, strip tracking, reject non-web schemes.
     function normaliseLink(raw) {
         let v = String(raw || '').trim();
@@ -1774,6 +2074,19 @@
             if (pasteHint) {
                 pasteHint.classList.toggle('is-ok', !!said.length); pasteHint.classList.toggle('is-warn', !said.length);
                 pasteHint.textContent = said.length ? '\u2713 Added: ' + said.join(', ') + '. Check the fields below.' : (text && String(text).trim() ? '\u26A0 That isn\u2019t a link. Copy the link from Google Maps or Instagram and try again.' : '\u26A0 Nothing to paste. Copy a link first.');
+                // UX-E-39 + UX-E-33 (batch 51, 24 Dec 2026): text that is a description, or holds several place links, is
+                // offered to AI (which can add several spots at once) instead of a dead end or a silently overwritten field.
+                // Before: "That isn't a link…" only, and a second Instagram link replaced the first.
+                const refCount = urls.filter(u => !isMaps(u)).length;
+                const offerAi = (!said.length && text && String(text).trim().length > 3) || refCount > 1 || urls.length > 2;
+                if (offerAi) {
+                    window.s2gSetLastPaste && window.s2gSetLastPaste(String(text));
+                    pasteHint.textContent = said.length ? '\u2713 Added: ' + said.join(', ') + '. Several places? ' : (urls.length ? '' : 'That isn\u2019t a link. ');
+                    const b = document.createElement('button'); b.type = 'button'; b.className = 'v6-linkbtn'; b.textContent = urls.length > 1 ? 'Let AI add each place' : 'Let AI fill this in from your text';
+                    b.addEventListener('click', () => { if (typeof window.s2gAddMode === 'function') window.s2gAddMode('ai', { text: String(text) }); });
+                    pasteHint.appendChild(b);
+                    if (!said.length && pasteIn) pasteIn.value = '';
+                }
             }
             if (said.length && pasteIn) pasteIn.value = '';
             if (said.length) setTimeout(dupeCheck, 0);
@@ -2028,6 +2341,9 @@
 
         // Weather · sky · currency
         buildSkyBar();
+        initOverlayLayout();   // UX-B-39 (batch 50)
+        initLayerNet();        // UX-B-16 (batch 50)
+        initRedLight();        // UX-D-29 (batch 50)
         // The sky settings sheet lives inside the map view's stacking context, so
         // the tab bar and + button drew on top of it. Lift it to <body>.
         ['sgHeatControlsBackdrop', 'sgHeatControlsDrawer'].forEach(id => { const el = $(id); if (el) document.body.appendChild(el); });
@@ -2161,6 +2477,9 @@
         welcome: { ico: 'fa-map-location-dot', title: 'Save spots, then plan trips', sub: 'Save places you find, from a link or by hand. They go on the map, ready to plan into days.', btn: 'Add your first spot', icoBtn: 'fa-plus' },
         empty:   { ico: 'fa-map-location-dot', title: 'No saved spots yet', sub: 'Add your first spot, or paste a Google Maps link.', btn: 'Add a spot', icoBtn: 'fa-plus' },
         win:     { ico: 'fa-circle-check', title: 'First spot saved', sub: 'It’s on the map and in Saved spots. Save a few more, then plan a day in Trips.', btn: 'Plan a trip', icoBtn: 'fa-route' },
+        // UX-A-12 (batch 48, 24 Dec 2026): iPhone install tip, same card (one tip component, never at launch)
+        install: { ico: 'fa-mobile-screen-button', title: 'Add Save2Go to your Home Screen', sub: 'Tap Share, then Add to Home Screen. It opens full screen and works offline.', btn: 'Not now', icoBtn: '' },
+        inapp:   { ico: 'fa-compass', title: 'Open in Safari to install', sub: 'This app’s browser can’t add Save2Go to your Home Screen. Open this page in Safari, then tap Share, then Add to Home Screen.', btn: 'Not now', icoBtn: '' },
     };
     function frRender(mode) {
         const fr = $('v6FirstRun'); if (!fr) return;
@@ -2171,34 +2490,129 @@
         $('v6FirstRunTitle').textContent = c.title;
         $('v6FirstRunSub').textContent = c.sub;
         $('v6FirstRunBtnTxt').textContent = c.btn;
-        const bi = $('v6FirstRunBtn').querySelector('i'); if (bi) bi.className = 'fa-solid ' + c.icoBtn;
-        $('v6FirstRunX').setAttribute('aria-label', mode === 'win' ? 'Close' : 'Hide this tip');
+        const bi = $('v6FirstRunBtn').querySelector('i'); if (bi) { bi.className = c.icoBtn ? 'fa-solid ' + c.icoBtn : ''; bi.hidden = !c.icoBtn; }
+        const tip = mode === 'install' || mode === 'inapp';   // UX-A-12 (batch 48): "Not now" is neutral (ghost), equal weight to X
+        $('v6FirstRunBtn').classList.toggle('v6-btn-primary', !tip); $('v6FirstRunBtn').classList.toggle('v6-btn-ghost', tip);
+        $('v6FirstRunX').setAttribute('aria-label', mode === 'win' || tip ? 'Close' : 'Hide this tip');
         fr.classList.toggle('is-win', mode === 'win');
-        if (mode === 'win') fr.setAttribute('aria-live', 'polite'); else fr.removeAttribute('aria-live');
+        if (mode === 'win' || tip) fr.setAttribute('aria-live', 'polite'); else fr.removeAttribute('aria-live');
         if (fr.classList.contains('hidden') || was !== mode) { fr.classList.remove('hidden', 'is-in'); void fr.offsetWidth; fr.classList.add('is-in'); }
     }
     window.s2gFirstRunUpdate = function (total, loaded) {
-        if (frMode === 'win') return;                       // the win stays until closed, used or timed out
+        if (frMode === 'win' || frMode === 'install' || frMode === 'inapp') return;   // the win / tip stays until closed, used or timed out
         const st = frGet();
+        // UX-A-32 (batch 48, 24 Dec 2026): a profile created on this phone sees the welcome until its first save, even
+        // when the shared library already has spots (before: only at 0 spots, so new profiles on a busy map never did).
+        if (st.fresh && !st.dismissed && !st.won && loaded) {
+            if (!st.seen) frSet({ seen: Date.now() });
+            frWelcomeNow = true; frShownNow = true; frRender('welcome'); return;
+        }
         if (total === 0 && loaded && !st.dismissed) {
             if (!st.seen) { frSet({ seen: Date.now() }); frWelcomeNow = true; }
             frShownNow = true;
             frRender(frWelcomeNow ? 'welcome' : 'empty');
-        } else if (total > 0 && loaded && frShownNow && !st.won) {
+        } else if (total > 0 && loaded && frShownNow && !st.won && !st.fresh) {
             frSet({ won: Date.now() });                     // once per profile
             frRender('win');
             clearTimeout(frWinTimer); frWinTimer = setTimeout(() => { if (frMode === 'win') frRender(null); }, 20000);
         } else frRender(null);
     };
     window.s2gFirstRunDismiss = function () {
-        if (frMode === 'win') { clearTimeout(frWinTimer); frRender(null); return; }
+        if (frMode === 'install' || frMode === 'inapp') { installDismiss(); return; }
+        if (frMode === 'win') { clearTimeout(frWinTimer); frRender(null); installAfterWin(); return; }
         frSet({ dismissed: Date.now() }); frRender(null);
         toast('Tip hidden. Settings › Help can show it again.', 3500);
     };
     window.s2gFirstRunAction = function () {
-        if (frMode === 'win') { clearTimeout(frWinTimer); frRender(null); if (fn('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary'); return; }
-        if (fn('toggleQuickAddModal')) toggleQuickAddModal(true);
+        if (frMode === 'install' || frMode === 'inapp') { installDismiss(); return; }
+        if (frMode === 'win') {
+            // UX-A-32 / UX-0-17 (batch 48): "Plan a trip" opens New trip with the first spot's city.
+            // Before: it only switched to Trips, where the user still had to find and tap New trip (2 taps → 1).
+            clearTimeout(frWinTimer); frRender(null);
+            const city = frGet().firstCity || '';
+            if (fn('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary');
+            if (fn('openItineraryCreationDrawerForm')) setTimeout(() => window.openItineraryCreationDrawerForm(city && city !== 'Global' ? { city } : undefined), 250);
+            return;
+        }
+        if (fn('toggleQuickAddModal')) {
+            toggleQuickAddModal(true);
+            // UX-A-32 (batch 48): start at the paste box (the one field that fills the rest)
+            setTimeout(() => { const p = $('new-paste'); if (p && p.offsetParent) try { p.focus({ preventScroll: true }); } catch (_) {} }, 120);
+        }
     };
+
+    // ── UX-A-32 / UX-0-17 (batch 48, 24 Dec 2026): journey timestamps (this phone only, nothing is sent) ──
+    // s2g_journey_v1 = { firstOpen, profileAt, firstSpotAt, firstTripAt } — time-to-first-win, readable in support info.
+    const J_KEY = 's2g_journey_v1';
+    const jGet = () => { try { return JSON.parse(localStorage.getItem(J_KEY) || '{}') || {}; } catch (_) { return {}; } };
+    const jMark = k => { const j = jGet(); if (j[k]) return; j[k] = Date.now(); try { localStorage.setItem(J_KEY, JSON.stringify(j)); } catch (_) {} };
+    jMark('firstOpen');
+    window.s2gJourney = jGet;
+    window.s2gJourneyMark = jMark;
+    window.s2gFirstRunMarkNew = function (name) {
+        const a = frAll(), k = String(name || user() || '_');
+        a[k] = Object.assign({}, a[k] || {}, { fresh: Date.now() });
+        try { localStorage.setItem(FR_KEY, JSON.stringify(a)); } catch (_) {}
+        jMark('profileAt');
+    };
+    // Every save calls this (Add a spot, offline queue, AI Assist). First save of a fresh profile → the win card.
+    window.s2gOnSpotSaved = function (info) {
+        info = info || {};
+        jMark('firstSpotAt');
+        const st = frGet();
+        if (!st.won && (st.fresh || frShownNow)) {
+            frSet({ won: Date.now(), firstCity: info.city || '' });
+            frRender('win');
+            clearTimeout(frWinTimer); frWinTimer = setTimeout(() => { if (frMode === 'win') { frRender(null); installAfterWin(); } }, 20000);
+            return;
+        }
+        installWhenClear();
+    };
+
+    // ── UX-A-12 (batch 48, 24 Dec 2026): iPhone "Add to Home Screen" tip ──
+    // Rules: iOS, not already installed (navigator.standalone / display-mode standalone), shown after a saved spot,
+    // never at launch, at most once per session, never again once closed (s2g_install_tip_v1 on this phone).
+    // In Instagram / Facebook / WhatsApp / TikTok / Google app browsers Add to Home Screen doesn't exist: say "Open in Safari".
+    const IT_KEY = 's2g_install_tip_v1';
+    let itShownThisSession = false;
+    window.s2gInstallEnv = function () {
+        const ua = navigator.userAgent || '';
+        const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+        let standalone = navigator.standalone === true;
+        try { standalone = standalone || window.matchMedia('(display-mode: standalone)').matches; } catch (_) {}
+        const inapp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|Snapchat|TikTok|musical_ly|BytedanceWebview|GSA\//.test(ua);
+        return { ios, standalone, inapp };
+    };
+    function installMode() {
+        const e = window.s2gInstallEnv();
+        if (!e.ios || e.standalone) return null;
+        try { if (localStorage.getItem(IT_KEY)) return null; } catch (_) {}
+        return e.inapp ? 'inapp' : 'install';
+    }
+    function installShow() {
+        const m = installMode(); if (!m || itShownThisSession) return false;
+        if (frMode && frMode !== 'empty') return false;      // never over the welcome or the win
+        itShownThisSession = true; frRender(m); return true;
+    }
+    function installWhenClear(tries) {
+        if (!installMode() || itShownThisSession) return;
+        tries = tries || 0;
+        const busy = [...document.querySelectorAll('.v6-sheet.is-open')].some(x => x.getClientRects().length) ||   // only sheets actually on screen ($('quickAddModal') && !$('quickAddModal').classList.contains('hidden')) ||
+            ($('aiAssistNotepadModal') && !$('aiAssistNotepadModal').classList.contains('hidden') && $('aiAssistNotepadModal').offsetParent);
+        // wait for the "Saved …" snackbar / any toast to finish, so the tip never stacks on them
+        const talking = document.querySelector('.v6-snack.is-on, .v6-toast.is-on');
+        if (busy || talking || frMode === 'win') { if (tries < 120) setTimeout(() => installWhenClear(tries + 1), 1000); return; }
+        setTimeout(installShow, 600);
+    }
+    function installAfterWin() { installWhenClear(); }
+    function installDismiss() {
+        try { localStorage.setItem(IT_KEY, String(Date.now())); } catch (_) {}
+        frRender(null);
+        toast('Settings › Help › Add to Home Screen has the steps any time.', 3500);
+    }
+    window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.__s2gInstallPrompt = e; });   // Android: kept for Help › Install
+    window.addEventListener('appinstalled', () => { window.__s2gInstallPrompt = null; try { localStorage.setItem(IT_KEY, 'installed'); } catch (_) {} });
+    window.s2gInstallTipReset = function () { try { localStorage.removeItem(IT_KEY); } catch (_) {} itShownThisSession = false; };
     window.s2gFirstRunReset = function () {
         const a = frAll(); delete a[user() || '_']; try { localStorage.setItem(FR_KEY, JSON.stringify(a)); } catch (_) {}
         frWelcomeNow = false; frShownNow = false; frMode = null;
@@ -2209,20 +2623,23 @@
 
     // ── UX-0-18: Help sheet (task answers, each 40 words or fewer) ──
     const HELP = [
-        ['fa-bookmark', 'Save a spot', 'Tap + on the map, then Add spot manually, or AI Assist to paste an Instagram, TikTok or Google Maps link. The spot appears on the map and in Saved spots.', 'Add a spot', () => { if (fn('toggleQuickAddModal')) toggleQuickAddModal(true); }],
+        ['fa-bookmark', 'Save a spot', 'Tap + on the map, then Add a spot. Paste a Google Maps or Instagram link, or choose “Let AI fill it in” to paste a description or several links. The spot appears on the map and in Saved spots.'   /* UX-E-39 (batch 51): one entry */, 'Add a spot', () => { if (fn('toggleQuickAddModal')) toggleQuickAddModal(true); }],
         ['fa-route', 'Plan a trip', 'Open Trips and tap New trip. Pick a city, your dates and where you’re staying. Save2Go turns your saved spots in that city into days of stops.', 'Open Trips', () => { if (fn('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary'); }],
         ['fa-check', 'Mark a stop visited', 'Open a trip day and tap a stop, then Mark visited or Skip. Visited spots are hidden on the map until you turn on Show visited spots in Filters.'],
         ['fa-wifi', 'Use it offline', 'Your spots, trips and saved searches are kept on this phone, so they open without signal. Changes sync when you’re back online. Map images need a connection.'],
         ['fa-share-nodes', 'Share a trip', 'Open the trip, tap its menu, then Share trip. Send it as text, a read-only link or a PDF. Booking codes are left out unless you turn them on.'],
         ['fa-wand-magic-sparkles', 'Search with AI', 'In search, choose AI and describe what you want, like “quiet cafés with a view”. Only the words you type are sent to Google Gemini, never your spots. Keyword search stays on this phone.'],
         ['fa-location-crosshairs', 'Why location?', 'Save2Go asks only when you tap a location button. It shows you on the map, starts routes from where you are and gets local weather. You can say Not now.'],
+        // UX-A-12 (batch 48, 24 Dec 2026): the way back to the install steps after the tip is closed. "Install" appears
+        // only where the browser offers it (Chromium's beforeinstallprompt, feature-detected, not UA-sniffed).
+        ['fa-mobile-screen-button', 'Add to Home Screen', 'iPhone: open Save2Go in Safari, tap Share, then Add to Home Screen. Android: open the browser menu, then Install app or Add to Home screen. It then opens full screen and works offline.', 'Install', () => { const e = window.__s2gInstallPrompt; if (!e) return; window.__s2gInstallPrompt = null; try { e.prompt(); } catch (_) {} }, () => !!window.__s2gInstallPrompt],
         ['fa-envelope', 'Report a problem', 'Settings › Report a problem opens an email draft in your mail app with support info (no spot names or locations). You read it and send it yourself.', 'Report a problem', () => { if (fn('s2gReportProblem')) window.s2gReportProblem(); }],
     ];
     window.s2gHelpTopics = HELP.map(h => ({ title: h[1], words: h[2].split(/\s+/).length }));
     window.s2gOpenHelp = function () {
         const items = HELP.map((h, i) =>
             `<details class="v6-help-item"><summary><i class="fa-solid ${h[0]}" aria-hidden="true"></i><span>${esc(h[1])}</span><i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i></summary>` +
-            `<p>${esc(h[2])}</p>` + (h[3] ? `<button type="button" class="v6-btn v6-btn-ghost v6-help-go" data-i="${i}">${esc(h[3])}</button>` : '') + `</details>`).join('');
+            `<p>${esc(h[2])}</p>` + (h[3] && (!h[5] || h[5]()) ? `<button type="button" class="v6-btn v6-btn-ghost v6-help-go" data-i="${i}">${esc(h[3])}</button>` : '') + `</details>`).join('');
         sheet('v6Help', 'Help', `<p class="v6-b38-lead">Short answers to the things people ask most. Tap one to open it.</p><div class="v6-help-list">${items}</div>` +
             '<div class="v6-b38-actions"><button type="button" class="v6-btn v6-btn-ghost" data-a="tips"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Show first-run tips again</button></div>',
             sh => {
@@ -2247,12 +2664,14 @@
         const dev = String(g('deviceId') || '');
         const hw = String(g('cachedHardwareString') || '');
         sheet('v6About', 'About', `<div class="v6-about-name">Save2Go ${esc(ver)}</div>` +
-            `<p class="v6-b38-lead">Save spots you find, then turn them into day-by-day trips.${build ? ' Build ' + esc(build) + '.' : ''}</p>` +
+            // UX-0-26 (batch 48, 24 Dec 2026): the one-sentence promise (UX_BACKLOG.md "Product promise and not-doing list")
+            `<p class="v6-b38-lead">Save the places you find and turn them into day plans you can follow offline.${build ? ' Build ' + esc(build) + '.' : ''}</p>` +
             '<h3 class="v6-about-h">What’s new</h3><ul class="v6-about-list">' +
+            '<li>Updates no longer reload by surprise: tap Reload when you see “Update ready”.</li>' +   // UX-A-12 (batch 48)
             '<li>Help in Settings, with short answers to common questions.</li>' +
             '<li>Export my data: your spots, trips and saved searches as a file.</li>' +
             '<li>Location is asked for only when you tap a location button.</li>' +
-            '<li>One word for each thing: spots, trips, stops and visited.</li></ul>' +
+            '</ul>' +
             '<h3 class="v6-about-h">Credits</h3><p class="v6-src v6-src-block" data-s2g-credit="all"></p>' +
             '<p class="v6-b38-lead">Map: Leaflet and © OpenStreetMap contributors. Icons: Font Awesome.</p>' +
             '<details class="v6-about-details"><summary>Details for support</summary>' +

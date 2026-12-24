@@ -653,7 +653,7 @@ function setMapBaseLayerProviderSource(styleKey) {
         updateWhenZooming: false,
     };
     let providerUrl, bgColour;
-    const visibleLabel = { dark: 'Style: Dark', light: 'Style: Light', terrain: 'Style: Terrain', satellite: 'Style: Satellite' }[styleKey];
+    const visibleLabel = { dark: 'Style: dark', light: 'Style: light', terrain: 'Style: terrain', satellite: 'Style: satellite' }   // UX-0-12 (batch 54): sentence case[styleKey];
 
     if (styleKey === 'satellite') {
         providerUrl = _ESRI_SAT.url;
@@ -1120,14 +1120,15 @@ function startLiveHardwareGPSTracking() {
                         stroke: false, pointerEvents: 'none'
                     }).addTo(leafletMapInstance);
                 }
+                _s2gNoteAccuracy(accuracy);   // UX-B-09 (batch 53): approximate state + visible circle
 
                 if (isCameraLocked) {
                     leafletMapInstance.setView([userLat, userLon], leafletMapInstance.getZoom());
                     if (_compassAwaitingFix) {
-                        _compassAwaitingFix = false; _compassAnnounce('Centered on you');   // UX-B-09
+                        _compassAwaitingFix = false; _compassAnnounce(_s2gCenteredMsg());   // UX-B-09 (+ batch 53 approximate)
                         s2gHaptic('light');                                                 // UX-B-23 (batch 27)
                         _cmpClearFallbackTimer();                                           // UX-B-38 (batch 16)
-                        if (typeof window.v6Snack === 'function') window.v6Snack('Centered on you', null, null, 2500);
+                        if (typeof window.v6Snack === 'function') window.v6Snack(_s2gCenteredMsg(), null, null, 2500);
                     }
                 }
             }
@@ -1230,6 +1231,7 @@ function _executeInstantRecenterSnap() {
                         userAccuracyRadiusCircle.setLatLng([freshLat, freshLon])
                                                 .setRadius(pos.coords.accuracy || 0);
                     }
+                    _s2gNoteAccuracy(pos.coords.accuracy || 0);   // UX-B-09 (batch 53)
                     if (leafletMapInstance && isCameraLocked) {
                         leafletMapInstance.panTo([freshLat, freshLon], { animate: true, duration: 0.5 });
                     }
@@ -1463,7 +1465,9 @@ function triggerRecenterToGpsHardwareAction(event) {
     // UX-B-09 (batch 8): the 360° spin on every press is gone (it also played when nothing moved, against
     // the "You're here" pulse). The press scale above stays; the state change itself is the feedback.
     if (!alreadyHere && cachedUserCoords && leafletMapInstance) {
-        _compassAnnounce('Centered on you');
+        _compassAnnounce(_s2gCenteredMsg());
+        // UX-B-09 (batch 53): a rough fix says so on screen, not only to VoiceOver
+        if (_s2gIsApprox() && typeof window.v6Snack === 'function') window.v6Snack(_s2gCenteredMsg(), null, null, 3500);
         s2gHaptic('light');   // UX-B-23 (batch 27): light tick on recenter (extra to the live text + camera move)
     } else if (!cachedUserCoords) {
         // No fix yet: lock the camera so the first fix centres the map, and say we are looking.
@@ -1511,6 +1515,7 @@ function triggerRecenterToGpsHardwareAction(event) {
                         userAccuracyRadiusCircle.setLatLng([freshLat, freshLon])
                                                 .setRadius(pos.coords.accuracy || 0);
                     }
+                    _s2gNoteAccuracy(pos.coords.accuracy || 0);   // UX-B-09 (batch 53)
                     if (leafletMapInstance && isCameraLocked) {
                         leafletMapInstance.panTo([freshLat, freshLon], { animate: true, duration: 0.5 });
                     }
@@ -1546,8 +1551,31 @@ function _compassState() {
     else if (isCameraLocked && (cachedUserCoords || finding)) mode = 'following';
     else if (liveGpsWatchId !== null && gpsStatusCachedBool) mode = 'free';
     else mode = 'off';
-    return { mode, finding, blocked };
+    const approx = !blocked && !finding && mode !== 'off' && _s2gIsApprox();   // UX-B-09 (batch 53)
+    return { mode, finding, blocked, approx };
 }
+
+// ═══ UX-B-09 (batch 53, 24 Dec 2026): "approximate" location state ═══════════════════════════════
+// Before: a 5 km Wi-Fi / IP fix showed the same "following" arrow as a 5 m GPS fix, and the accuracy circle was
+// a faint fill with no edge. Now: accuracy > 500 m → the compass gets a dotted ring + "≈" badge (shape, not
+// colour), its name and every press say "Approximate location (± 1.2 km)", and the accuracy circle gets a
+// dashed edge so the area is visible on the map.
+let _s2gLocAccuracy = 0;
+const _S2G_APPROX_M = 500;
+function _s2gIsApprox() { return !!cachedUserCoords && _s2gLocAccuracy > _S2G_APPROX_M; }
+function _s2gApproxText() { return `Approximate location (± ${s2gFmtDistance(_s2gLocAccuracy).replace(/\u00a0/g, ' ')})`; }
+function _s2gCenteredMsg() { return _s2gIsApprox() ? _s2gApproxText() : 'Centered on you'; }
+function _s2gNoteAccuracy(acc) {
+    _s2gLocAccuracy = Number(acc) || 0;
+    const ap = _s2gLocAccuracy > _S2G_APPROX_M;
+    try {
+        if (userAccuracyRadiusCircle) userAccuracyRadiusCircle.setStyle(ap
+            ? { stroke: true, color: '#93c5fd', weight: 1.5, opacity: 0.9, dashArray: '5 5', fillOpacity: 0.16 }
+            : { stroke: false, fillOpacity: 0.12 });
+    } catch (_) {}
+    syncCameraLockVisualUIState();
+}
+window._s2gNoteAccuracy = _s2gNoteAccuracy;   // for tests / other modules
 
 function syncCameraLockVisualUIState() {
     const compassBtn = document.getElementById('hardwareCompassRecenterButtonNode');
@@ -1559,7 +1587,7 @@ function syncCameraLockVisualUIState() {
         .filter(cls => compassBtn.classList.contains(cls));
 
     const st = _compassState();
-    compassBtn.className = _CMP_BASE + ' is-' + st.mode + (st.finding ? ' is-finding' : '');
+    compassBtn.className = _CMP_BASE + ' is-' + st.mode + (st.finding ? ' is-finding' : '') + (st.approx ? ' is-approx' : '');
     if (st.mode === 'free') compassBtn.classList.add('compass-explore-glow');
     compassBtn.dataset.state = st.mode;
     compassBtn.setAttribute('aria-pressed', st.mode === 'following' ? 'true' : 'false');
@@ -1567,8 +1595,10 @@ function syncCameraLockVisualUIState() {
     compassBtn.setAttribute('aria-label',
         st.blocked                 ? 'Location is off. Center on my location'
       : st.finding                 ? 'Finding your location'
+      : st.approx                  ? _s2gApproxText() + (st.mode === 'following' ? '. Following' : '. Center on my location')   // UX-B-09 (batch 53)
       : st.mode === 'following'    ? 'Following your location'
       :                              'Center on my location');
+    if (st.approx) compassBtn.title = _s2gApproxText(); else compassBtn.removeAttribute('title');
 
     // Restore mid-flight animation classes
     liveAnimClasses.forEach(cls => compassBtn.classList.add(cls));
@@ -1841,8 +1871,21 @@ function _itinNearestNeighborPath(pts) {
 
 function plotDynamicMarkersOnCanvasMap() {
     if(!mapMarkersLayerGroup || !leafletMapInstance) return;
+    // UX-B-10 (batch 53, 24 Dec 2026): keep keyboard focus on the same pin across a re-render.
+    // Before: every pan/zoom (incl. Leaflet's own autoPanOnFocus when Tab reaches an edge pin) rebuilt the markers
+    // and focus fell to <body>. Now: remember the focused pin's row id and re-focus that pin after the rebuild.
+    let _s2gFocusRow = null;
+    try {
+        const ae = document.activeElement;
+        if (ae && ae.classList && ae.classList.contains('v6-pin'))
+            for (const [rid, mk] of _s2gMarkerByRow) { if (mk.getElement && mk.getElement() === ae) { _s2gFocusRow = rid; break; } }
+    } catch (_) {}
     mapMarkersLayerGroup.clearLayers();
     _s2gMarkerByRow.clear();
+    if (_s2gFocusRow != null) setTimeout(() => {
+        const mk = _s2gMarkerByRow.get(_s2gFocusRow), el = mk && mk.getElement && mk.getElement();
+        if (el && document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch (_) {} }
+    }, 0);
     if (typeof v6RefreshSpotsPill === 'function') v6RefreshSpotsPill();   // batch 7: empty-filter pill (debounced)
 
     if(typeof getFilteredDatasetRows !== 'function') return;
@@ -2040,7 +2083,7 @@ function plotDynamicMarkersOnCanvasMap() {
         });
         if (_pathCoords.length >= 2) {
             L.polyline(_pathCoords, {
-                color:     '#c026d3',   // fuchsia-600 — midpoint of pink→violet
+                color:     '#8b7cf6',   // UX-B-24 (batch 49): itinerary = violet accent (was fuchsia #c026d3, pink→violet midpoint)
                 weight:    2.5,
                 opacity:   0.75,
                 dashArray: '6, 8',
@@ -2852,8 +2895,8 @@ function _applyMapWeatherData(w) {
         `<div class="w-px h-3 bg-slate-700 shrink-0"></div>` +
         `<div class="flex-1 overflow-hidden relative" style="height:1.1em">` +
             `<div class="absolute weather-ticker-anim" style="top:0;left:0">` +
-                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: ${s2gFmtTemp(w.feelsLike ?? w.temp)}</span>` +
-                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels Like: ${s2gFmtTemp(w.feelsLike ?? w.temp)}</span>` +
+                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels like: ${s2gFmtTemp(w.feelsLike ?? w.temp)}</span>` +
+                `<span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-slate-500" style="padding-right:2.5rem">Feels like: ${s2gFmtTemp(w.feelsLike ?? w.temp)}</span>` +
             `</div>` +
         `</div>`
     );
@@ -4521,10 +4564,12 @@ async function _rteFetchOSRM(startLL, endLL, mode, signal) {
 
 // ── Map drawing ───────────────────────────────────────────────────────────
 
-// Pink app-theme colour per travel mode (all routes use the same colour)
+// UX-B-24 (batch 49, 24 Dec 2026): the route has its own non-brand hue. Before: pink #ec4899 / #f472b6, close in hue
+// to the violet itinerary legs (#8b7cf6) and a second "brand" colour. Now: cyan (--s2g-route in style.css), 6 px on
+// a dark 10 px casing, so route vs 4 px violet leg differ by hue, lightness (greyscale) and width.
 const _RTE_COLORS = {
-    car:  '#ec4899',   // pink-500
-    foot: '#f472b6',   // pink-400
+    car:  '#22d3ee',   // cyan-400 = --s2g-route
+    foot: '#67e8f9',   // cyan-300 = --s2g-route-foot
 };
 
 /**
@@ -4605,7 +4650,7 @@ function _rteDraw(routes, mode, sel, opts) {
     const latlngs = _rteLatLngs(routes[sel]);
     // Dark outline behind the chosen route for contrast against light map tiles
     _rteLayers.push(L.polyline(latlngs, {
-        color: '#1e1b2e', weight: 10, opacity: 0.32,
+        color: '#0b0f17', weight: 10, opacity: 0.55,   // UX-B-24 (batch 49): darker casing (was #1e1b2e at 0.32)
         lineJoin: 'round', lineCap: 'round',
         interactive: false, pane: 'routePane',
     }).addTo(leafletMapInstance));
@@ -4636,7 +4681,7 @@ function _rteHudInfo(routes, sel, extra) {
     }, extra || {});
 }
 
-/** UX-B-07 (batch 27): make route `i` the chosen (thick pink) one; HUD, storage and screen readers follow. */
+/** UX-B-07 (batch 27): make route `i` the chosen (thick cyan since batch 49) one; HUD, storage and screen readers follow. */
 function sgSelectRoute(i) {
     if (!_rteState || !_rteState.routes[i] || i === _rteState.sel) return;
     const { routes, mode } = _rteState;

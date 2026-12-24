@@ -717,7 +717,11 @@ async function _ssSpellCorrect(text) {
     try {
         const body = new URLSearchParams();
         body.append('text', text);
-        body.append('language', 'en-US');
+        // UX-0-20 (batch 52, 24 Dec 2026): the phone's language (e.g. "en-GB", "de-DE") instead of a fixed 'en-US'.
+        // Only this field changed; nothing else new is sent. A language the checker doesn't know returns no correction.
+        let _lang = 'en-US';
+        try { _lang = (typeof s2gDeviceLocale === 'function' ? s2gDeviceLocale() : (navigator.language || 'en-US')) || 'en-US'; } catch (_) {}
+        body.append('language', _lang);
         // disabledRules keeps LT from "correcting" Proper Nouns and
         // place names that are legitimate search terms (e.g. "Marais").
         body.append('disabledRules', 'UPPERCASE_SENTENCE_START,EN_UNPAIRED_BRACKETS');
@@ -1311,9 +1315,9 @@ function _ssBroomConfirm() {
         iconBg        : 'bg-violet-500/10',
         iconColor     : 'text-violet-400',
         topBar        : 'bg-gradient-to-r from-violet-500 to-indigo-500',
-        title         : 'Clear Custom Filters',
+        title         : 'Clear saved AI filters?',   // UX-0-12 (batch 54, 24 Dec 2026): was 'Clear Custom Filters' / 'Clear All Filters'
         body          : 'All saved AI search filters will be removed. Your search history will be preserved so you can re-run any query instantly.',
-        btnLabel      : 'Clear All Filters',
+        btnLabel      : 'Clear filters',
         btnClass      : 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500',
         callback      : clearAllCustomFilters,
         cancelCallback: () => {

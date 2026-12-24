@@ -48,10 +48,21 @@ function _getItinSyncState() {
 }
 
 /** Persist the current user's sync state. */
-function _setItinSyncState(status) {
+// UX-F-14 (batch 47, 24 Dec 2026): the state also keeps lastOk, the time of the last load that reached the server.
+// Before: only the time of the last state change was stored, so after a failed load the app could not say how old
+// the trips on the phone were. Now: a successful load (loaded=true) stamps lastOk; every other change carries it over.
+function _setItinSyncState(status, loaded) {
     const key = _itinSyncKey();
     if (!key) return;
-    localStorage.setItem(key, JSON.stringify({ status, ts: Date.now() }));
+    let lastOk = 0; try { lastOk = (JSON.parse(localStorage.getItem(key)) || {}).lastOk || 0; } catch (_) {}
+    const now = Date.now();
+    localStorage.setItem(key, JSON.stringify({ status, ts: now, lastOk: loaded ? now : lastOk }));
+}
+/** "Last updated 3 h ago" for the trips on this phone, or '' when they never loaded from the server (UX-F-14, batch 47). */
+function _itinLastOkText() {
+    const t = (_getItinSyncState() || {}).lastOk;
+    if (!t) return '';
+    return 'Last updated ' + (typeof s2gAgo === 'function' ? s2gAgo(t) : new Date(t).toLocaleString());
 }
 
 /**
@@ -477,7 +488,7 @@ async function loadUserItineraries() {
             savedItineraries = localData;
         }
 
-        _setItinSyncState('done');
+        _setItinSyncState('done', true);   // UX-F-14 (batch 47): stamp the last good load
 
     } catch (err) {
         console.warn('[ItinerarySync] cloud fetch failed, using localStorage:', err);
@@ -633,10 +644,16 @@ const _DRUM_PERIODS = ['AM','PM'];
 const _DRUM_ITEM_H  = 44; // px — must match CSS .itin-drum-item height
 const _DRUM_PAD     = 2;  // invisible spacer rows top + bottom
 
-/** Convert a 24 h "HH:MM" string into a human-friendly "HH:MM AM/PM" label. */
+// UX-0-20 (batch 52, 24 Dec 2026): the drum picker follows the phone's 12 / 24 h setting (s2gFmt.is12, batch 37).
+// Before: always Hour 12…11 + AM/PM and "09:00 PM" labels, even on a 24-hour phone. Now: on a 24-hour phone the
+// hour drum is 00…23, the Period column is hidden and the buttons read "21:00"; 12-hour phones are unchanged.
+const _DRUM_HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+function _drumIs12() { try { return !(window.s2gFmt && typeof window.s2gFmt.is12 === 'function') || window.s2gFmt.is12(); } catch (_) { return true; } }
+/** Convert a 24 h "HH:MM" string into "09:00 PM" (12 h phones) or "21:00" (24 h phones). */
 function _fmtDisplayTime(hhmm) {
     if (!hhmm || !hhmm.includes(':')) return hhmm || '';
     const [h, m] = hhmm.split(':').map(Number);
+    if (!_drumIs12()) return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     const period = h < 12 ? 'AM' : 'PM';
     const h12    = h % 12 || 12;
     return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
@@ -838,9 +855,14 @@ function openCustomTimePicker(target) {
     document.getElementById('customTimePickerModal').classList.remove('hidden');
 
     // Build drums now that the container has layout
-    _buildDrum('timeDrumHour',   _DRUM_HOURS,   hour12);
+    const is12 = _drumIs12();   // UX-0-20 (batch 52)
+    const perCol = document.getElementById('timeDrumPeriod')?.parentElement, perLbl = document.getElementById('timeDrumPeriodLabel');
+    if (perCol) perCol.hidden = !is12;
+    if (perLbl) perLbl.hidden = !is12;
+    if (is12) _buildDrum('timeDrumHour', _DRUM_HOURS, hour12);
+    else _buildDrum('timeDrumHour', _DRUM_HOURS_24, String(hRaw).padStart(2, '0'));
     _buildDrum('timeDrumMinute', _DRUM_MINUTES, minSel);
-    _buildDrum('timeDrumPeriod', _DRUM_PERIODS, period);
+    if (is12) _buildDrum('timeDrumPeriod', _DRUM_PERIODS, period);
 
     // Re-highlight after one frame to ensure the browser has committed layout
     // (scroll-snap can shift scrollTop slightly on first paint)
@@ -856,7 +878,8 @@ function openCustomTimePicker(target) {
 function confirmCustomTimePicker() {
     const h      = _readDrum('timeDrumHour');
     const m      = _readDrum('timeDrumMinute');
-    const period = _readDrum('timeDrumPeriod');
+    const is12   = _drumIs12();   // UX-0-20 (batch 52): no Period drum on 24 h phones
+    const period = is12 ? _readDrum('timeDrumPeriod') : '24';
 
     if (!h || !m || !period) { closeCustomTimePicker(); return; }
 
@@ -1874,6 +1897,7 @@ function renderItineraryMasterDashboardWorkspace() {
                 statusMsg.classList.remove('hidden');
                 statusMsg.innerHTML =
                     `<div class="text-center"><div class="text-[12px] text-slate-400">${offline ? "You're offline, so we couldn't load your saved trips." : "Couldn't load your saved trips."} New trips are saved on this phone and sync later.</div>` +
+                    (_itinLastOkText() ? `<div class="text-[12px] text-slate-400 mt-1">${_itinLastOkText()}</div>` : '') +   // UX-F-14 (batch 47)
                     `<button onclick="retryItinerarySync()" ` +
                     `class="text-[13px] text-pink-300 font-semibold inline-flex items-center gap-1.5 mx-auto min-h-[44px] px-3 active:opacity-70" ` +
                     `style="-webkit-tap-highlight-color:transparent;">` +
@@ -2150,8 +2174,11 @@ function _injectItinHolidayBanner(container, itin, dateYMD) {
                     <i class="fa-solid fa-landmark text-amber-400 text-[13px]"></i>
                 </div>
                 <div class="min-w-0">
-                    <p class="text-[9px] font-black uppercase tracking-widest text-amber-500/60 mb-0.5">Public Holiday · ${_esc(itin.city)}</p>
-                    <p class="text-[12px] font-bold text-amber-200 truncate">${_name}${_local}</p>
+                    <!-- UX-D-35 (batch 50, 24 Dec 2026): says where it applies. Before: "PUBLIC HOLIDAY · MUNICH" for a
+                         Bavaria-only day and for national ones alike (9 px caps). Now: "Regional holiday in Bavaria, not nationwide · Munich" /
+                         "National holiday in France · Paris", 12 px sentence case. -->
+                    <p class="text-[12px] font-medium text-amber-300 mb-0.5">${_esc(holiday.scope ? holiday.scope.text : 'Public holiday')} · ${_esc(itin.city)}</p>
+                    <p class="text-[13px] font-bold text-amber-200 truncate">${_name}${_local}</p>
                     <!-- UX-D-26 (batch 19, 21 Dec 2026): holiday source credited where it is shown -->
                     <p class="v6-src v6-src-tight">${typeof s2gCreditHtml === 'function' ? s2gCreditHtml('holiday') : 'Holiday dates from Nager.Date.'}</p>
                 </div>
@@ -2556,12 +2583,46 @@ function _s2gToggleSuggestBanner(e, show) {
     if (show) _s2gHiddenSuggestBanner.delete(itin.id); else _s2gHiddenSuggestBanner.add(itin.id);
     renderDetailViewTimeline();
 }
+// UX-0-07 (batch 52, 24 Dec 2026): "Undo moved stops" (banner and move notice) now uses the shared s2gUndo service.
+// Before: its own path — always a confirm, then a plain "Plan restored" toast that could not be taken back and
+// never showed in Recent changes. Now: if the move's snackbar Undo is still the newest change, the button runs
+// it (same as the day-header Undo, no confirm); otherwise the confirmed restore is kept and then offered as
+// "Plan restored · Undo" (9 s, in Recent changes), which puts the moved plan back and syncs it.
+const _S2G_RECALC_KEYS = ['days', '_recalcBaseSnapshot', '_recalcMoveGuidance', '_pendingSuggestedDays', '_preRecalcSnapshot', '_suggestedBanner', '_recalcChangedDates'];
+function _s2gRecalcLiveUndo(itin) {
+    const live = window.__s2gRecalcUndo;
+    if (!itin || !live || live.itinId !== itin.id || !window.s2gUndo || typeof window.s2gUndo.list !== 'function') return false;
+    const L = window.s2gUndo.list().filter(x => x.state === 'live');
+    if (L.length && L[L.length - 1].id === live.id) { window.s2gUndo.undoLast(); window.__s2gRecalcUndo = null; return true; }
+    return false;
+}
+function _s2gRecalcSnap(itin) {
+    const o = {}; _S2G_RECALC_KEYS.forEach(k => { o[k] = itin[k] === undefined ? undefined : JSON.stringify(itin[k]); }); return o;
+}
+function _s2gPushRestoreUndo(itin, back) {
+    const undo = () => {
+        _S2G_RECALC_KEYS.forEach(k => { if (back[k] === undefined) delete itin[k]; else itin[k] = JSON.parse(back[k]); });
+        if (activeItineraryDayTracker >= itin.days.length) activeItineraryDayTracker = Math.max(0, itin.days.length - 1);
+        _saveItineraries();
+        syncItineraryToCloud(itin, 'save');
+        renderDetailViewTimeline();
+        _updateBurgerMenuUndoBtn();
+        if (typeof v6Toast === 'function' && navigator.onLine !== false) v6Toast('Moved stops are back');
+    };
+    if (window.s2gUndo) window.s2gUndo.push({ label: 'Plan restored', undo, ttl: 9000 });
+    else if (typeof v6Toast === 'function') v6Toast('Plan restored');
+}
 async function _s2gUndoRecalcFromBanner(e) {
     if (e) e.stopPropagation();
+    const itin = getActiveItinerary();
+    if (_s2gRecalcLiveUndo(itin)) return;
     const ok = (typeof v6Confirm === 'function')
         ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before you moved unfinished stops, and the suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
         : window.confirm('Restore the plan from before?');
-    if (ok) _dismissSuggestedBanner();
+    if (!ok) return;
+    const back = itin ? _s2gRecalcSnap(itin) : null;
+    _dismissSuggestedBanner();
+    if (itin && back) _s2gPushRestoreUndo(itin, back);
 }
 function _createSuggestedTimelineBanner(itin) {
     const count = itin._suggestedBanner?.count || 1;
@@ -2721,12 +2782,14 @@ async function _s2gUndoRecalcFromGuidance(e) {
     if (e) e.stopPropagation();
     const itin = getActiveItinerary();
     if (!itin) return;
+    if (_s2gRecalcLiveUndo(itin)) return;   // UX-0-07 (batch 52)
     const anchor = itin._recalcBaseSnapshot || itin._preRecalcSnapshot;
     if (!anchor) { if (typeof v6Toast === 'function') v6Toast('Nothing to undo'); return; }
     const ok = (typeof v6Confirm === 'function')
         ? await v6Confirm({ title: 'Restore the plan from before?', body: 'Every stop goes back to the day it was on before you moved unfinished stops, and any suggested days are removed.', action: 'Restore', cancel: 'Keep changes' })
         : window.confirm('Restore the plan from before?');
     if (!ok) return;
+    const back = _s2gRecalcSnap(itin);   // UX-0-07 (batch 52): so "Plan restored" can be undone
     itin.days = JSON.parse(JSON.stringify(anchor));
     if (activeItineraryDayTracker >= itin.days.length) activeItineraryDayTracker = Math.max(0, itin.days.length - 1);
     // Clear all recalc state — the itinerary is back to its pre-recalculation plan.
@@ -2735,11 +2798,13 @@ async function _s2gUndoRecalcFromGuidance(e) {
     itin._pendingSuggestedDays = null;
     itin._preRecalcSnapshot    = null;
     itin._suggestedBanner      = { active: false, count: 0 };
+    itin._recalcChangedDates   = null;                       // UX-F-02 (batch 47)
+    window.__s2gMovedBadges    = null;
     _saveItineraries();
     syncItineraryToCloud(itin, 'save');
     renderDetailViewTimeline();
     _updateBurgerMenuUndoBtn();
-    if (typeof v6Toast === 'function') v6Toast('Plan restored');
+    _s2gPushRestoreUndo(itin, back);   // UX-0-07 (batch 52): was v6Toast('Plan restored')
 }
 
 /**
@@ -4060,8 +4125,18 @@ function executeRecalculateEngine() {
 // Uses itin._recalcBaseSnapshot — a single snapshot of the state before the
 // first un-undone recalculation was accepted.  This replaces the old
 // _recalcHistory stack, which caused the undo button to appear spuriously.
+// UX-F-02 (batch 47, 24 Dec 2026): ⋯ › "Undo moved stops" goes through the same path as the batch 43 Undo.
+// Before: this restored the snapshot and saved on the phone only (no syncItineraryToCloud), so the cloud kept the
+// moved plan and the next load brought the moves back (registers I-02, I-03, I-27). Now: if the snackbar's Undo is
+// still the newest change it runs that (exact restore + sync); otherwise the snapshot is restored, the changed-day
+// marks and "2 moved" badges are cleared, and the trip is synced like every other edit.
 function undoRecalculate() {
     const itin = getActiveItinerary();
+    const live = window.__s2gRecalcUndo;
+    if (itin && live && live.itinId === itin.id && window.s2gUndo && typeof window.s2gUndo.list === 'function') {
+        const L = window.s2gUndo.list().filter(x => x.state === 'live');
+        if (L.length && L[L.length - 1].id === live.id) { window.s2gUndo.undoLast(); window.__s2gRecalcUndo = null; return; }
+    }
     if (!itin || !itin._recalcBaseSnapshot) {
         showRecalcResultBubble(
             ["Nothing to undo. The trip is already in its original state."],
@@ -4090,8 +4165,12 @@ function undoRecalculate() {
     itin._pendingSuggestedDays = null;
     itin._preRecalcSnapshot    = null;
     itin._suggestedBanner      = { active: false, count: 0 };
+    itin._recalcChangedDates   = null;                       // UX-F-02 (batch 47): no "moved here" line left behind
+    window.__s2gMovedBadges    = null;
+    window.__s2gRecalcUndo     = null;
 
     _saveItineraries();
+    syncItineraryToCloud(itin, 'save');                      // UX-F-02 (batch 47): was phone-only
     renderDetailViewTimeline();
     _updateBurgerMenuUndoBtn();
     showRecalcResultBubble(

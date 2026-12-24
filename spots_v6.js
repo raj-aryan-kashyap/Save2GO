@@ -598,11 +598,11 @@
                 const toDone = !isDone(s);
                 const top0 = b.getBoundingClientRect().top;   // UX-E-37 (batch 42)
                 if (toDone) keepRow(s.rowid);
-                if (has('updateCloudAction')) updateCloudAction(s.rowid, 'update_status', toDone ? 'Done' : 'Pending');
+                rowPatchRun(s.rowid, () => { if (has('updateCloudAction')) updateCloudAction(s.rowid, 'update_status', toDone ? 'Done' : 'Pending'); });   // UX-E-37 (batch 51)
                 return ack(s.rowid, 'visited', top0);
             }
             if (a === 'star' && s._pending) return pendingNote(s);
-            if (a === 'star') { const top0 = b.getBoundingClientRect().top; keepStar.set(String(s.rowid), isStar(s)); keepRow(s.rowid); if (has('updateCloudAction')) updateCloudAction(s.rowid, 'toggle_priority', isStar(s) ? 'Normal' : 'Starred'); return ack(s.rowid, 'star', top0); }
+            if (a === 'star') { const top0 = b.getBoundingClientRect().top; keepStar.set(String(s.rowid), isStar(s)); keepRow(s.rowid); rowPatchRun(s.rowid, () => { if (has('updateCloudAction')) updateCloudAction(s.rowid, 'toggle_priority', isStar(s) ? 'Normal' : 'Starred'); }); return ack(s.rowid, 'star', top0); }
         };
     }
     // ── UX-E-31 (batch 21): keep a just-visited row on screen for the Undo window ──
@@ -619,6 +619,30 @@
     // only) with a soft ring, keeps keyboard focus, and repaints from the write queue wait until the pop is over.
     // Reduce Motion: no scale; the fill change and a ring fade are the acknowledgment.
     let ackUntil = 0;
+    // ── UX-E-37 (batch 51, 24 Dec 2026): row-level update instead of a full list rebuild on star / visited ──
+    // Before: every tap rebuilt all ~310 rows (renderListAnimated → render) and repainted the map pins and trip view
+    // inside the tap handler: 114–123 ms of script, first frame with the pop 131–199 ms after the tap.
+    // Now: the tapped row's controls are patched in place (star / check state, aria, row "visited" look and icon) and
+    // the pop starts in the next frame; the full repaint (sub-line "Syncing", order) follows from the write queue
+    // after the 520 ms pop, and the map / trip view repaint 600 ms later (aap.js updateCloudAction).
+    function rowPatchRun(id, fn) {
+        ackUntil = Date.now() + 520;   // queue repaints wait for the pop
+        window.__v6RowPatch = String(id);
+        try { fn(); } finally { window.__v6RowPatch = null; }
+    }
+    function patchRow(id) {
+        const s = spotsAll().find(x => String(x.rowid) === String(id));
+        const el = document.querySelector(`.v6-sl-row[data-id="${String(id).replace(/["\\]/g, '')}"]`);
+        if (!s || !el) return false;
+        const done = isDone(s), star = isStar(s);
+        el.classList.toggle('is-done', done);
+        const st = el.querySelector('.v6-sl-star');
+        if (st) { st.classList.toggle('is-on', star); st.setAttribute('aria-pressed', String(star)); st.setAttribute('aria-label', `${star ? 'Unstar' : 'Star'} ${s.spot_name}`); const i = st.querySelector('i'); if (i) i.className = `fa-${star ? 'solid' : 'regular'} fa-star`; }
+        const dn = el.querySelector('.v6-sl-done');
+        if (dn) { dn.classList.toggle('is-on', done); dn.setAttribute('aria-pressed', String(done)); const i = dn.querySelector('i'); if (i) i.className = `fa-${done ? 'solid' : 'regular'} fa-circle-check`; }
+        const ic = el.querySelector('.v6-sl-ic i'); if (ic) ic.className = `fa-solid ${done ? 'fa-check' : iconFor(s)}`;
+        return true;
+    }
     function ack(id, act, top0) {
         const sel = act === 'star' ? '.v6-sl-star' : '.v6-sl-done';
         const el = document.querySelector(`.v6-sl-row[data-id="${String(id).replace(/["\\]/g, '')}"] ${sel}`);
@@ -721,7 +745,15 @@
                 // UX-E-01 (batch 33, 23 Dec 2026): offline, the snack says where the change is. Undo stays an Undo
                 // (it is not proof the sheet has it; the row and the header line show that).
                 if (navigator.onLine === false) msg += '. Saved on this phone · will sync when online';
-                v6Snack(msg, 'Undo', () => { window.__v6UndoRun = true; try { orig.call(window, s.rowid, action, prev); } finally { window.__v6UndoRun = false; } });
+                // UX-E-15 (batch 52, 24 Dec 2026): quick star taps (or quick visited taps) within 3 s join one Undo
+                // ("3 starred · Undo all" reverts all three); the restored rows flash. Mixed star/unstar stay separate.
+                const on = action === 'update_status' ? String(value).toLowerCase() === 'done' : isStar({ priority: value });
+                const group = action + ':' + (on ? 1 : 0);
+                const off = navigator.onLine === false ? ' · will sync when online' : '';
+                const groupLabel = n => (action === 'update_status' ? (on ? `${n} marked visited` : `${n} marked not visited`) : (on ? `${n} starred` : `${n} unstarred`)) + off;
+                const rid = String(s.rowid).replace(/["\\]/g, '');
+                const flash = () => [...document.querySelectorAll(`.v6-sl-row[data-id="${rid}"]`)];
+                v6Snack(msg, 'Undo', () => { window.__v6UndoRun = true; try { orig.call(window, s.rowid, action, prev); } finally { window.__v6UndoRun = false; } }, undefined, { group, groupLabel, flash });
             }
             return r;
         };
@@ -772,7 +804,7 @@
 
     function hook() {
         window.renderList = render;
-        window.renderListAnimated = function () { render(); };
+        window.renderListAnimated = function (rowId) { if (window.__v6RowPatch != null && String(rowId) === window.__v6RowPatch && patchRow(rowId)) return; render(); };   // UX-E-37 (batch 51): patch the tapped row
         window.updateLiveDistancesUI = function () {
             try { if (activeTabID !== 'list') return; } catch (_) { return; }
             if (effectiveSort(getFilteredDatasetRows()) === 'near' && Date.now() - (window.__v6SlLast || 0) > 20000) { window.__v6SlLast = Date.now(); render(); }

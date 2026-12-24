@@ -331,6 +331,17 @@
     const GRAB_ZONE = '.v6-sheet-handle, .v6-sheet-head, .v6-spot-head, .v6-wx-head, [data-sheet-grab]';
     const SURFACE = '.v6-sheet, .v6-sheet-body, .v6-sgcal, .weather-drawer-sheet, #mapDetailTrayHUD';
     const NO_DRAG = 'input, textarea, select, [contenteditable="true"], [role="slider"], .leaflet-container, [data-act="grip"], [data-no-sheet-drag]';
+    /* UX-C-08 (batch 53, 24 Dec 2026): snap points for sheets that opt in with data-s2g-snap="half" (the filter
+       sheet on the Trips tab). Before: one height (90 dvh) and a drag could only close. Now: full ↔ half (55 dvh,
+       class .is-half) by dragging the grabber/header; a drag down from half closes as before. Announced politely. */
+    const snapHalf = el => !!(el && el.getAttribute && el.getAttribute('data-s2g-snap') === 'half');
+    function setSnap(el, pos) {
+        el.classList.toggle('is-half', pos === 'half');
+        let live = document.getElementById('s2gSnapLive');
+        if (!live) { live = document.createElement('div'); live.id = 's2gSnapLive'; live.className = 'sr-only'; live.setAttribute('aria-live', 'polite'); document.body.appendChild(live); }
+        live.textContent = pos === 'half' ? 'Sheet at half height' : 'Sheet expanded';
+    }
+    window.s2gSheetSnap = setSnap;
     const reduceMotion = () => (typeof window.s2gReduceMotion === 'function' ? window.s2gReduceMotion() : matchMedia('(prefers-reduced-motion: reduce)').matches);
     let drag = null, suppressClickUntil = 0;
     function scrollBox(t, surf) {
@@ -369,13 +380,22 @@
         const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
         if (!drag.on) {
             if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-            if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || (drag.sc && drag.sc.scrollTop > 0)) { drag = null; return; }
+            // UX-C-08 (batch 53): a half-height sheet (data-s2g-snap="half" + .is-half) can also be dragged UP to full
+            drag.up = dy < 0 && snapHalf(drag.surf) && drag.surf.classList.contains('is-half') && Math.abs(dy) > Math.abs(dx);
+            if (!drag.up && (dy <= 0 || Math.abs(dx) > Math.abs(dy) || (drag.sc && drag.sc.scrollTop > 0))) { drag = null; return; }
             drag.on = true;
             drag.trans = drag.surf.style.transition;
             drag.surf.setAttribute('data-s2g-dragging', '');
             const a = document.activeElement;                    // keyboard down first (C-08 / F-08 edge case)
             if (a && drag.surf.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur();
             try { drag.surf.setPointerCapture && drag.surf.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        if (drag.up) {                                           // grow the half sheet with the finger
+            drag.dy = Math.min(0, dy);
+            drag.surf.style.transition = 'none';
+            drag.surf.style.height = drag.surf.style.maxHeight = Math.min(innerHeight * 0.9, drag.h - drag.dy) + 'px';
+            if (e.cancelable) e.preventDefault();
+            return;
         }
         drag.dy = Math.max(0, dy);
         drag.last.push([e.timeStamp || performance.now(), drag.dy]); if (drag.last.length > 5) drag.last.shift();
@@ -387,9 +407,24 @@
         const g = drag; drag = null;
         if (!g.on) return;
         suppressClickUntil = Date.now() + 400;                   // the lift after a drag is not a tap
-        const L = g.last, v = L.length > 1 ? (L[L.length - 1][1] - L[0][1]) / Math.max(1, L[L.length - 1][0] - L[0][0]) : 0;
-        const dismiss = e.type !== 'pointercancel' && (g.dy > g.h * 0.25 || (v >= 0.5 && g.dy >= 30));
         const rm = reduceMotion();
+        if (g.up) {                                              // UX-C-08 (batch 53): half → full past 40 px
+            g.surf.style.height = g.surf.style.maxHeight = ''; g.surf.style.transition = g.trans || '';
+            g.surf.removeAttribute('data-s2g-dragging');
+            if (-g.dy > 40 && e.type !== 'pointercancel') setSnap(g.surf, 'full');
+            return;
+        }
+        const L = g.last, v = L.length > 1 ? (L[L.length - 1][1] - L[0][1]) / Math.max(1, L[L.length - 1][0] - L[0][0]) : 0;
+        const canHalf = snapHalf(g.surf) && !g.surf.classList.contains('is-half');
+        // UX-C-08 (batch 53): a full sheet that can be half-height: past 60 % (or a hard flick past 45 %) closes,
+        // past 15 % rests at half height, less springs back. Every other sheet keeps the batch 36 rule (25 % / flick).
+        const dismiss = e.type !== 'pointercancel' && (canHalf
+            ? (g.dy > g.h * 0.6 || (v >= 0.8 && g.dy > g.h * 0.45))
+            : (g.dy > g.h * 0.25 || (v >= 0.5 && g.dy >= 30)));
+        if (!dismiss && canHalf && e.type !== 'pointercancel' && g.dy > g.h * 0.15) {
+            endDrag(g.surf, g.trans); setSnap(g.surf, 'half');
+            return;
+        }
         if (!dismiss) {
             if (rm) endDrag(g.surf, g.trans);
             else { setT(g.surf, 0, 200); setTimeout(() => { if (!drag || drag.surf !== g.surf) endDrag(g.surf, g.trans); }, 220); }
@@ -506,4 +541,43 @@
         restore();
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(hook, 0)); else setTimeout(hook, 0);
+})();
+
+// ── UX-0-23 (batch 52, 24 Dec 2026): keep Save / the primary button above the on-screen keyboard ─────────────────
+// Before: sheets sit at bottom:0 of the layout viewport; on iPhone the keyboard shrinks only the visual viewport,
+// so a sheet's footer (Save, Apply, Add) stayed under the keyboard while typing. Now: when an input inside an open
+// .v6-sheet has focus and visualViewport is more than 80 px shorter than the window, that sheet is lifted by the
+// keyboard height and capped to the visible height (header and footer stay, the body scrolls), and the field is
+// scrolled into view. Android (which resizes the window) gets 0 lift. Cleared on blur / keyboard close.
+(function () {
+    const isField = a => a && ((/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio|button|submit|range|color|file)$/i.test(a.type || '')) || a.isContentEditable);
+    // the sheet that holds the field: a V6 sheet (lifted by `bottom`), or a modal sheet inside a bottom-aligned
+    // scrim (Add a spot, AI Assist, trip form: the scrim gets bottom padding instead)
+    function hostOf(a) {
+        if (!a || !a.closest) return null;
+        const sh = a.closest('.v6-sheet.is-open');
+        if (sh) return { sheet: sh, scrim: null };
+        const m = a.closest('.v6-modal-sheet, #itineraryCreationDrawerModal > div');
+        return m && m.parentElement ? { sheet: m, scrim: m.parentElement } : null;
+    }
+    function clear(el) { el.classList.remove('s2g-kb', 's2g-kb-host'); el.style.removeProperty('--s2g-kb'); el.style.removeProperty('--s2g-vvh'); }
+    function lift() {
+        const vv = window.visualViewport, ih = window.innerHeight;
+        const kb = vv ? Math.max(0, Math.round(ih - (vv.offsetTop + vv.height))) : 0;
+        const a = document.activeElement;
+        const h = kb > 80 && isField(a) ? hostOf(a) : null;
+        document.querySelectorAll('.s2g-kb, .s2g-kb-host').forEach(el => { if (!h || (el !== h.sheet && el !== h.scrim)) clear(el); });
+        document.body.classList.toggle('s2g-kb-open', !!h);
+        if (!h) return 0;
+        [h.sheet, h.scrim].forEach(el => { if (el) { el.style.setProperty('--s2g-kb', kb + 'px'); el.style.setProperty('--s2g-vvh', Math.round(vv.height) + 'px'); } });
+        h.sheet.classList.add('s2g-kb');
+        if (h.scrim) h.scrim.classList.add('s2g-kb-host');
+        requestAnimationFrame(() => { try { a.scrollIntoView({ block: 'nearest' }); } catch (_) {} });
+        return kb;
+    }
+    window.s2gKbLift = lift;
+    const vv = window.visualViewport;
+    if (vv && vv.addEventListener) { vv.addEventListener('resize', lift); vv.addEventListener('scroll', lift); }
+    document.addEventListener('focusin', () => setTimeout(lift, 60));
+    document.addEventListener('focusout', () => setTimeout(lift, 60));
 })();

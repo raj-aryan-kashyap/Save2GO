@@ -148,9 +148,16 @@
         if (foot) need = window.innerHeight - foot.getBoundingClientRect().top + 12;
         const vv = window.visualViewport;
         if (vv && vv.height < window.innerHeight - 80) need = Math.max(need, window.innerHeight - (vv.offsetTop + vv.height) + 12);
+        // UX-B-39 (batch 50, 24 Dec 2026): on the map with no sheet open, sit 8 px above the bottom overlay lane
+        // (day bar, sky legend, sky spot HUD, spots pill). Before: fixed at tab bar + 20 px, covering them (302×58 px).
+        if (!foot && typeof window.s2gOverlayLaneTop === 'function' && ![...document.querySelectorAll('.v6-sheet.is-open')].some(s => s.getBoundingClientRect().height > 0)) {
+            const t = window.s2gOverlayLaneTop();
+            if (t != null) need = Math.max(need, window.innerHeight - t + 8);
+        }
         const base = parseFloat(getComputedStyle(el).bottom) || 0;
         if (need > base) el.style.bottom = Math.round(need) + 'px';
     }
+    window.s2gPlaceSnack = placeSnack;   // UX-B-39 (batch 50): re-placed when the overlay lane changes
     // UX-0-07 / UX-E-15 / UX-F-03 (batch 37, 23 Dec 2026): every v6Snack(msg, 'Undo', fn) now goes through ONE undo
     // service, window.s2gUndo (below), so no caller had to change what its Undo does. Before: an Undo snack was only
     // a snackbar; a third quick action dropped the first Undo for good. Now: each Undo is kept in a session history
@@ -159,7 +166,8 @@
     let _snackSeq = 0;
     function snack(msg, actionLabel, onAction, ms, opts) {
         if (actionLabel && onAction && /^undo$/i.test(String(actionLabel).trim()) && !(opts && opts._undo) && window.s2gUndo) {
-            return window.s2gUndo.push({ label: msg, undo: onAction, ttl: ms, opts });
+            const g = opts || {};   // UX-E-15 (batch 52): group / groupLabel / flash pass through
+            return window.s2gUndo.push({ label: msg, undo: onAction, ttl: ms, opts, group: g.group, groupLabel: g.groupLabel, flash: g.flash });
         }
         _snackSeq++;
         if (ms == null) ms = actionLabel ? 8000 : 5000;
@@ -196,6 +204,8 @@
         placeSnack(el);
         const msgEl = el.querySelector('.v6-snack-msg');
         msgEl.textContent = msg;
+        // UX-A-23 (batch 52, 24 Dec 2026): optional profile initials at the start ("Switched to Raj" with "Rj")
+        if (opts && opts.ava) { const av = document.createElement('span'); av.className = 'v6-ava v6-snack-ava'; av.setAttribute('aria-hidden', 'true'); av.textContent = opts.ava; msgEl.prepend(av); }
         if (opts && opts.sub) { const sub = document.createElement('span'); sub.className = 'v6-snack-sub'; sub.textContent = opts.sub; msgEl.appendChild(sub); }
         el._undo = (opts && opts._undo) || null;
         const b = el.querySelector('.v6-snack-btn');
@@ -231,17 +241,48 @@
     }
     function undoShow(e, ttl) {
         const n = undoLive().length;
-        snack(e.label, n > 1 ? 'Undo last' : (e.actionLabel || 'Undo'), () => undoRun(e, true), ttl || e.ttl,
+        const grouped = e.undos.length > 1;   // UX-E-15 (batch 52): "3 starred · Undo all"
+        snack(e.label, grouped ? 'Undo all' : n > 1 ? 'Undo last' : (e.actionLabel || 'Undo'), () => undoRun(e, true), ttl || e.ttl,
             Object.assign({}, e.opts || {}, { _undo: e, sub: n > 1 ? `${n} changes · all in Account › Recent changes` : '' }));
     }
+    // UX-E-15 (batch 52, 24 Dec 2026): the row(s) an Undo restored get a short tint so you can see what came back.
+    // 300 ms fade normally; under Reduce Motion a static tint for 1.2 s (no animation). Before: rows re-rendered in place.
+    function undoFlash(sel) {
+        if (!sel) return;
+        const paint = () => {
+            const els = typeof sel === 'function' ? sel() : [...document.querySelectorAll(sel)];
+            const rm = typeof window.s2gReduceMotion === 'function' && window.s2gReduceMotion();
+            (els || []).filter(Boolean).forEach(el => {
+                el.classList.remove('s2g-undo-flash', 's2g-undo-flash-static'); void el.offsetWidth;
+                const c = rm ? 's2g-undo-flash-static' : 's2g-undo-flash';
+                el.classList.add(c); setTimeout(() => el.classList.remove(c), rm ? 1200 : 700);
+            });
+        };
+        setTimeout(paint, 380);   // after the list's own patch / re-render
+    }
+    window.s2gUndoFlash = undoFlash;
+    // UX-0-07 (batch 52, 24 Dec 2026): offline wording. While an undo runs, sync paths call s2gUndoNoteSync()
+    // (trip sync, star / visited queue). If that happened with no connection the message says so.
+    // Before: "Undone" offline looked the same as online. Now: "Undone · will sync when online".
+    let _undoSynced = false, _undoRunning = false;
+    window.s2gUndoNoteSync = () => { if (_undoRunning) _undoSynced = true; };
     function undoRun(e, fromSnack) {
         const top = undoLive().pop();
         if (!e || e.state !== 'live') return false;
         if (top && top !== e) { if (typeof window.v6Toast === 'function') v6Toast('Undo the newer change first', 3000, 'warn'); return false; }
         e.state = 'undone'; undoStat('tapped');
         const seq = _snackSeq;
-        try { e.undo(); }
+        _undoSynced = false; _undoRunning = true;
+        try { for (let i = e.undos.length - 1; i >= 0; i--) e.undos[i](); }   // a group is reverted newest first
         catch (err) { e.state = 'failed'; if (typeof window.v6Toast === 'function') v6Toast("Couldn't undo that. Change it back by hand.", 6000, 'error'); }
+        finally { _undoRunning = false; }
+        if (e.state === 'undone') {
+            e.flashes.forEach(undoFlash);
+            if (_undoSynced && navigator.onLine === false && typeof window.v6Toast === 'function') {
+                const n = e.undos.length;
+                setTimeout(() => v6Toast(n > 1 ? `${n} changes undone · will sync when online` : 'Undone · will sync when online', 4000, 'info'), 0);
+            }
+        }
         paintHubUndo(); paintUndoSheet();
         // the change before it comes back on the snackbar (F-03: a second Undo reverts the first), unless the undo
         // itself posted a message (e.g. "Louvre is back") or that change is over a minute old
@@ -252,7 +293,19 @@
     function undoPush(o) {
         if (!o || typeof o.undo !== 'function') return null;
         const ttl = Math.min(10000, Math.max(8000, +o.ttl || 8000));
-        const e = { id: ++_undoSeq, label: String(o.label || 'Change made'), actionLabel: o.actionLabel || 'Undo', undo: o.undo, at: Date.now(), user: undoUser(), state: 'live', ttl, opts: o.opts || null };
+        // UX-E-15 (batch 52, 24 Dec 2026): quick repeats join one entry. push({ group: 'star', groupLabel: n => `${n} starred` })
+        // within 3 s of the newest live entry of the same group (and still the newest) adds to it: one snackbar
+        // "3 starred · Undo all", one Recent changes row, Undo reverts all of them. Before: 3 stars = 3 entries and
+        // "3 changes · Undo last" (each star undone one at a time).
+        const top = undoLive().pop();
+        if (o.group && top && top.group === o.group && Date.now() - top.last < 3000) {
+            top.undos.push(o.undo); if (o.flash) top.flashes.push(o.flash);
+            top.last = Date.now();
+            top.label = typeof o.groupLabel === 'function' ? o.groupLabel(top.undos.length) : `${top.undos.length} changes`;
+            undoShow(top, ttl); paintHubUndo(); paintUndoSheet();
+            return top.id;
+        }
+        const e = { id: ++_undoSeq, label: String(o.label || 'Change made'), actionLabel: o.actionLabel || 'Undo', undo: o.undo, undos: [o.undo], flashes: o.flash ? [o.flash] : [], group: o.group || null, last: Date.now(), at: Date.now(), user: undoUser(), state: 'live', ttl, opts: o.opts || null };
         _undoHist.push(e);
         while (_undoHist.length > UNDO_MAX) _undoHist.shift();
         undoStat('shown');
@@ -1321,6 +1374,12 @@
         if (!G.chip()) aiStatus = null;
         render();
         $('v6FOverlay').classList.remove('hidden');
+        // UX-C-08 (batch 53, 24 Dec 2026): on the Trips tab (city + Starred only) the sheet opens at half height
+        // (55 dvh) so the trips stay visible; drag the grabber up for full height (back_v6.js snap points).
+        // Before: always 90 dvh. The Map tab keeps the full sheet (long category list).
+        const fs = $('v6FSheet'), half = G.tab() === 'itinerary';
+        if (half) fs.setAttribute('data-s2g-snap', 'half'); else fs.removeAttribute('data-s2g-snap');
+        fs.classList.toggle('is-half', half);
         requestAnimationFrame(() => $('v6FSheet').classList.add('is-open'));
     }
     function close() {

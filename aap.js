@@ -667,7 +667,7 @@ async function s2gFlushPendingProfile() {
             if (q.attempted || q.status === 'sending') {
                 // our earlier send (made while the connection was failing) reached the sheet after all
                 _s2gSetPendingProfile(null);
-                if (typeof v6Toast === 'function') v6Toast('Profile synced', 3000, 'ok');
+                if (typeof window.v6Notify === 'function') v6Notify('confirm', 'Profile synced'); else if (typeof v6Toast === 'function') v6Toast('Profile synced', 3000, 'ok');   // UX-0-15 (batch 49): via v6Notify
                 if (typeof window.v6FlushItinSync === 'function') window.v6FlushItinSync();
                 return;
             }
@@ -689,7 +689,7 @@ async function s2gFlushPendingProfile() {
         try { localStorage.setItem('compass_registered_users', JSON.stringify(registeredUsersList)); } catch (_) {}
         _s2gSetPendingProfile(null);
         if (typeof _fillUserDropdowns === 'function') _fillUserDropdowns(registeredUsersList);
-        if (typeof v6Toast === 'function') v6Toast('Profile synced', 3000, 'ok');
+        if (typeof window.v6Notify === 'function') v6Notify('confirm', 'Profile synced'); else if (typeof v6Toast === 'function') v6Toast('Profile synced', 3000, 'ok');   // UX-0-15 (batch 49): via v6Notify
         if (typeof window.v6FlushItinSync === 'function') window.v6FlushItinSync();
     } finally { _s2gProfileFlushBusy = false; }
 }
@@ -822,6 +822,9 @@ async function _s2gHandleInitialLoginSubmit() {
         // without a "fetching..." loading phase.
         const _newUserSyncKey = `compass_itin_sync_${selectedUser.trim().toLowerCase().replace(/\s+/g, '_')}`;
         localStorage.setItem(_newUserSyncKey, JSON.stringify({ status: 'done', ts: Date.now() }));
+        // UX-A-32 (batch 48, 24 Dec 2026): a brand-new profile gets the first-run card even though the shared library
+        // already has spots (before: the card showed only when there were 0 spots, so a new profile never saw it).
+        if (typeof window.s2gFirstRunMarkNew === 'function') { try { window.s2gFirstRunMarkNew(selectedUser); } catch (_) {} }
 
     } else if (dropdownVal !== '') {
         // ── EXISTING USER PATH ─────────────────────────────────────────────
@@ -1053,8 +1056,14 @@ async function updateCloudAction(rowId, action, value) {
         } else {
             renderList();
         }
-        if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap();
-        if (typeof renderItineraryMasterDashboardWorkspace === 'function') renderItineraryMasterDashboardWorkspace();
+        // UX-E-37 (batch 51, 24 Dec 2026): a tap on a Saved spots row patches that row (spots_v6.js) and the map pins and
+        // trip view repaint after the 180 ms pop, so the tap is acknowledged in the same frame. Before: both ran here,
+        // in the tap handler, together with a full list rebuild (~115–125 ms of script before the first paint).
+        const _later = function () {
+            if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap();
+            if (typeof renderItineraryMasterDashboardWorkspace === 'function') renderItineraryMasterDashboardWorkspace();
+        };
+        if (window.__v6RowPatch != null) setTimeout(_later, 600); else _later();
     }
     if (typeof silentPassiveHardwareLocationPingRefresh === 'function') silentPassiveHardwareLocationPingRefresh();
     // UX-E-01 (batch 33, 23 Dec 2026): honest star / visited writes.
@@ -1082,6 +1091,7 @@ function _s2gSpotQueuePut(e) {
     const prev = (q[k] && 'prev' in q[k]) ? q[k].prev : e.prev;
     q[k] = Object.assign({}, e, { prev, ts: Date.now(), state: navigator.onLine === false ? 'offline' : 'sending' });
     _s2gSpotQueueSave(q);
+    if (typeof window.s2gUndoNoteSync === 'function') window.s2gUndoNoteSync();   // UX-0-07 (batch 52): offline undo wording
 }
 // Decision B (batch 34, 23 Dec 2026; relates to UX-E-01): "Undo change" next to Retry.
 // Before: a failed star / visited change could only be retried (it stays, marked "Not saved", and retries on
@@ -1091,9 +1101,9 @@ window.s2gUndoSpotWrite = function (rowId, action) {
     const q = _s2gSpotQueue(); const keys = Object.keys(q).filter(k => k.split('|')[0] === String(rowId) && (!action || q[k].action === action) && q[k].state !== 'sending');
     if (!keys.length) return false;
     const s = (typeof travelSpots !== 'undefined' ? travelSpots : []).find(x => String(x.rowid) === String(rowId));
-    let name = '';
+    let name = ''; const removed = {};
     keys.forEach(k => {
-        const e = q[k]; name = name || e.spot || '';
+        const e = q[k]; name = name || e.spot || ''; removed[k] = Object.assign({}, e);
         if (s && e.prev !== undefined && e.prev !== null) {
             if (e.action === 'update_status') s.status = e.prev;
             if (e.action === 'toggle_priority') s.priority = e.prev;
@@ -1106,21 +1116,38 @@ window.s2gUndoSpotWrite = function (rowId, action) {
     try { if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap(); } catch (_) {}
     try { if (typeof renderItineraryMasterDashboardWorkspace === 'function') renderItineraryMasterDashboardWorkspace(); } catch (_) {}
     _s2gSpotNotify({ rowId, action: action || null, state: 'undone' });
-    if (typeof window.v6Toast === 'function') window.v6Toast(name ? `Change undone · ${name}` : 'Change undone', 3000, 'ok');
+    // UX-0-07 (batch 52, 24 Dec 2026): "Undo change" now goes through the shared s2gUndo service. Before: a 3 s
+    // "Change undone" toast that could not be taken back and never appeared in Recent changes. Now: the snackbar
+    // "Change undone · Louvre" has Undo (puts the unsaved change back and sends it again) and is listed in Recent changes.
+    const redo = _s2gRedoSpotWrites(keys.map(k => removed[k]));
+    _s2gUndoneSnack(name ? `Change undone · ${name}` : 'Change undone', redo, [rowId]);
     return true;
 };
+function _s2gRedoSpotWrites(entries) {
+    return () => {
+        const prevRun = window.__v6UndoRun; window.__v6UndoRun = true;   // no second "Starred X · Undo" snackbar
+        try { entries.forEach(e => { if (e && typeof updateCloudAction === 'function') updateCloudAction(e.rowId, e.action, e.value); }); }
+        finally { window.__v6UndoRun = prevRun; }
+    };
+}
+function _s2gUndoneSnack(label, redo, rowIds) {
+    const flash = () => rowIds.map(r => document.querySelector(`.v6-sl-row[data-id="${String(r).replace(/["\\]/g, '')}"]`));
+    if (window.s2gUndo) { window.s2gUndo.push({ label, undo: redo, ttl: 8000 }); if (window.s2gUndoFlash) window.s2gUndoFlash(flash); }
+    else if (typeof window.v6Toast === 'function') window.v6Toast(label, 3000, 'ok');
+}
 // Undo every failed change (from the warning toast)
 window.s2gUndoFailedSpotWrites = function () {
     const q = _s2gSpotQueue(); const rows = [...new Set(Object.keys(q).filter(k => q[k].state === 'failed').map(k => q[k].rowId))];
+    const removed = [];   // UX-0-07 (batch 52): kept so the shared Undo can put them back
     rows.forEach(r => { const qq = _s2gSpotQueue(); Object.keys(qq).filter(k => String(qq[k].rowId) === String(r) && qq[k].state === 'failed').forEach(k => {
-        const e = qq[k]; const s = travelSpots.find(x => String(x.rowid) === String(r));
+        const e = qq[k]; removed.push(Object.assign({}, e)); const s = travelSpots.find(x => String(x.rowid) === String(r));
         if (s && e.prev != null) { if (e.action === 'update_status') s.status = e.prev; if (e.action === 'toggle_priority') s.priority = e.prev; }
         delete qq[k]; }); _s2gSpotQueueSave(qq); });
     if (!rows.length) return 0;
     try { localStorage.setItem('compass_cache', JSON.stringify(travelSpots)); } catch (_) {}
     try { if (typeof renderList === 'function') renderList(); if (typeof plotDynamicMarkersOnCanvasMap === 'function') plotDynamicMarkersOnCanvasMap(); } catch (_) {}
     _s2gSpotNotify({ state: 'undone' });
-    if (typeof window.v6Toast === 'function') window.v6Toast(rows.length === 1 ? 'Change undone' : `${rows.length} changes undone`, 3000, 'ok');
+    _s2gUndoneSnack(rows.length === 1 ? 'Change undone' : `${rows.length} changes undone`, _s2gRedoSpotWrites(removed), rows);   // UX-0-07 (batch 52)
     return rows.length;
 };
 function _s2gSpotNotify(detail) { try { window.dispatchEvent(new CustomEvent('s2g-spot-write', { detail })); } catch (_) {} }
@@ -1189,6 +1216,9 @@ function _s2gAfterSpotSaved(v) {
     const hidden = typeof window.v6SpotsIsShown === 'function' && !window.v6SpotsIsShown(target);
     if (hidden) target.force = true;
     if (typeof window.v6Snack === 'function') window.v6Snack(hidden ? `Saved ${v.name}. Hidden by your filters` : `Saved ${v.name}`, hidden ? 'Show anyway' : 'Show', show, 8000);
+    // UX-A-32 / UX-A-12 (batch 48, 24 Dec 2026): a save is the first win: record it, show "First spot saved · Plan a trip"
+    // once for a new profile, and (iPhone Safari only) the one-time Add to Home Screen tip after it. ui_v6.js s2gOnSpotSaved.
+    if (typeof window.s2gOnSpotSaved === 'function') { try { window.s2gOnSpotSaved({ name: v.name, city: v.city }); } catch (_) {} }
     // on the Saved spots tab the new row is right there: tint it once (no tab switch from the Map)
     try { if (activeTabID === 'list' && !hidden) { const el = document.querySelector('.v6-sl-row[data-id="' + pend.rowid + '"]'); if (el) { el.classList.add('is-flash'); setTimeout(() => el.classList.remove('is-flash'), 1400); } } } catch (_) {}
 }
@@ -1311,6 +1341,7 @@ function _s2gQueueAddFromForm(entry, state) {
     if (typeof window.v6Snack === 'function') window.v6Snack(state === 'offline'
         ? `Saved ${e.name} on this phone. It will be added when you're online${n > 1 ? ` (${n} waiting)` : ''}`
         : `Kept ${e.name} on this phone. It will be sent again when the server answers`, 'Show', () => { if (typeof window.v6SpotsReveal === 'function') window.v6SpotsReveal({ rowid: 'queued-' + e.cid }); }, 8000);
+    if (typeof window.s2gOnSpotSaved === 'function') { try { window.s2gOnSpotSaved({ name: e.name, city: e.city, queued: true }); } catch (_) {} }   // UX-A-32 (batch 48)
     return true;
 }
 // Queue entries as list rows (replace any earlier ones, so a sync or a reload never doubles them)
@@ -1470,6 +1501,12 @@ function triggerCuteSpeechBubbleHUD(message, anchorElement, event) {
     // location yet", "No spots on the map for this day/city", "Pick a city first", "Added to Day N", …) are
     // tier-3 messages, so they use the one toast (role=status, toasts wait behind dialogs). Before: a separate
     // 2.6 s bubble with its own timer and no live region. The old bubble code stays below as the fallback.
+    // UX-0-15 (batch 49, 24 Dec 2026): through v6Notify (same 3 s toast) so the kind, not the caller, sets the surface.
+    if (typeof window.v6Notify === 'function') {
+        const m = String(message || '');
+        window.v6Notify(/^Added|^Saved/.test(m) ? 'confirm' : 'info', m);
+        return;
+    }
     if (typeof window.v6Toast === 'function') {
         const m = String(message || '');
         window.v6Toast(m, 3000, /^Added|^Saved/.test(m) ? 'ok' : 'info');
@@ -1653,6 +1690,170 @@ function closeAIAssistNotepad() {
     _aiAssistRetryFn    = null;
     _aiAssistParsedData = null;   // the AI answer is not kept after closing (UX-E-26 copy says only the text is saved)
     _aiAssistFoundCount = 0;
+    _aiAssistReview = null; _aiAssistReviewStats = null;   // UX-E-03 (batch 51): closing at review writes nothing
+}
+
+/* ── UX-E-39 (batch 51, 24 Dec 2026): one Add sheet, two modes ─────────────────────────────────────────────
+   Before: the + menu had "Add a spot" and "Ask AI to add spots", two sibling sheets with nothing linking them.
+   Now: one + row "Add a spot"; #quickAddModal ("Type it in") and #aiAssistNotepadModal ("Let AI fill it in") are
+   the two modes of one sheet, switched in place by the radio group at the top of both (or "Let AI fill this in"
+   under the paste box). Text carries over: the paste box / typed fields go into the AI box when it is empty
+   (appended to a kept draft otherwise), and links in the AI box fill empty link fields on the way back.
+   Both ids stay, so back_v6.js layers, scrim taps and the share target keep working. */
+let _s2gLastPaste = '';
+window.s2gSetLastPaste = function (t) { _s2gLastPaste = String(t || ''); };
+function s2gAddMode(mode, opts) {
+    opts = opts || {};
+    const qa = document.getElementById('quickAddModal'), ai = document.getElementById('aiAssistNotepadModal');
+    if (!qa || !ai) return;
+    const plus = document.getElementById('globalFloatingActionPlusButton');
+    const gv = id => { const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+    if (mode === 'ai') {
+        let carry = opts.text || gv('new-paste') || _s2gLastPaste;
+        // typed fields carry over only when there is a name or a link (a city filled from the filter alone is not "your text")
+        if (!carry && (gv('new-keyword') || gv('new-maps-url') || gv('new-url'))) carry = [[gv('new-keyword'), gv('new-city')].filter(Boolean).join(', '), gv('new-notes'), gv('new-maps-url'), gv('new-url')].filter(Boolean).join('\n');
+        qa.classList.add('hidden');
+        openAIAssistNotepad();
+        if (typeof window.s2gNoteOpener === 'function' && plus) window.s2gNoteOpener(ai, plus);
+        const input = document.getElementById('aiAssistNotepadInput');
+        if (input && carry && input.value.indexOf(carry) < 0) {
+            input.value = input.value.trim() ? input.value.replace(/\s+$/, '') + '\n' + carry : carry;
+            _aiAssistOnInput();
+        }
+        _s2gLastPaste = '';
+        const pi = document.getElementById('new-paste'); if (pi) pi.value = '';
+        if (navigator.onLine === false) _aiAssistShowStatus('error', '⚠', "You're offline, and AI needs the internet. Choose \u201cType it in\u201d to save the spot now.");
+    } else {
+        if (_aiAssistIsProcessing) return;
+        const aiText = gv('aiAssistNotepadInput');
+        closeAIAssistNotepad();
+        toggleQuickAddModal(true);
+        if (typeof window.s2gNoteOpener === 'function' && plus) window.s2gNoteOpener(qa, plus);
+        if (aiText && /https?:\/\//.test(aiText) && !gv('new-url') && !gv('new-maps-url') && typeof window.s2gAddSpotRouteLinks === 'function') window.s2gAddSpotRouteLinks(aiText, true);
+    }
+    if (opts.focusSwitch !== false) {
+        const host = mode === 'ai' ? ai : qa;
+        const r = host.querySelector('.v6-add-modes [aria-checked="true"]');
+        if (r && mode !== 'ai') setTimeout(() => { try { r.focus({ preventScroll: true }); } catch (_) {} }, 30);
+    }
+}
+document.addEventListener('click', function (e) {
+    const b = e.target.closest && e.target.closest('.v6-add-modes [data-add-mode]');
+    if (!b || b.getAttribute('aria-checked') === 'true') return;
+    s2gAddMode(b.dataset.addMode);
+});
+document.addEventListener('keydown', function (e) {   // radio group: ← → move and select
+    const b = e.target.closest && e.target.closest('.v6-add-modes [data-add-mode]');
+    if (!b || !/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown)$/.test(e.key)) return;
+    e.preventDefault();
+    const next = b.dataset.addMode === 'form' ? 'ai' : 'form';
+    s2gAddMode(next, { focusSwitch: false });
+    setTimeout(() => { const host = document.getElementById(next === 'ai' ? 'aiAssistNotepadModal' : 'quickAddModal'); const r = host && host.querySelector('.v6-add-modes [aria-checked="true"]'); if (r) try { r.focus(); } catch (_) {} }, 140);
+});
+
+/* ── UX-E-03 (batch 51, 24 Dec 2026): review step before the AI answer is written ──────────────────────────
+   Each found spot: switch "Add this spot" (role=switch, batch 28), editable Name and City, category, link host,
+   "Location found" / "No location found", and the batch 21 duplicate check (v6FindSavedTwin) plus same-name twins
+   inside the batch; duplicates start switched off with the reason. Sticky "Add N spots"; "Back to text" keeps the
+   draft; closing (✕, Escape, Back, scrim) writes nothing. Resolves the parked UX-E-30 piece (AI saves were not
+   duplicate-checked). */
+let _aiAssistReview = null;        // [{ d: spotObject, on: bool, edited: bool, dupe: string }]
+let _aiAssistReviewStats = null;   // { found, added, excluded, edited } sent with the write (Measure line)
+function _aiRvEsc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function _aiRvFold(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+function _aiRvHost(u) { try { const x = new URL(String(u)); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '')).slice(0, 36); } catch (_) { return ''; } }
+function _aiRvHasLoc(d) {
+    const ok = v => v !== '' && v != null && isFinite(+v) && +v !== 0;
+    if (ok(d.latitude) && ok(d.longitude)) return true;
+    let v = String(d.mapsUrl || ''); try { v = decodeURIComponent(v); } catch (_) {}
+    return /@-?\d+\.\d+,-?\d+\.\d+/.test(v) || /[?&]q=-?\d+\.\d+,-?\d+\.\d+/.test(v);
+}
+function _aiRvDupe(i) {
+    const it = _aiAssistReview[i], d = it.d;
+    const k = _aiRvFold(d.spotName) + '|' + _aiRvFold(d.city || 'Global');
+    for (let j = 0; j < i; j++) { const o = _aiAssistReview[j].d; if (_aiRvFold(o.spotName) + '|' + _aiRvFold(o.city || 'Global') === k) return 'Same as spot ' + (j + 1) + ' above.'; }
+    if (typeof window.v6FindSavedTwin === 'function') {
+        const hit = window.v6FindSavedTwin({ name: d.spotName, city: d.city || 'Global', ref: d.instagramUrl || '', maps: d.mapsUrl || '' });
+        if (hit) { const ct = hit.s.city && !/^global$/i.test(hit.s.city) ? ' in ' + hit.s.city : ''; return (hit.why === 'link' ? 'This link is already saved as ' : 'You already saved ') + (hit.s.spot_name || 'this spot') + ct + '.'; }
+    }
+    return '';
+}
+function _aiAssistShowReview(text) {
+    _aiAssistReview = _aiAssistParsedData.map(d => ({ d: Object.assign({}, d), on: true, edited: false, dupe: '' }));
+    _aiAssistReview.forEach((it, i) => { it.dupe = _aiRvDupe(i); if (it.dupe) it.on = false; });
+    const n = _aiAssistReview.length;
+    const t = document.getElementById('aiAssistReviewTitle');
+    if (t) t.textContent = n === 1 ? 'Found 1 spot. Check it before saving.' : 'Found ' + n + ' spots. Check them before saving.';
+    const list = document.getElementById('aiAssistReviewList');
+    if (list) {
+        list.innerHTML = _aiAssistReview.map((it, i) => {
+            const d = it.d, loc = _aiRvHasLoc(d), link = _aiRvHost(d.instagramUrl) || _aiRvHost(d.mapsUrl);
+            return '<li class="v6-ai-rv-item' + (it.on ? '' : ' is-off') + '" data-i="' + i + '" style="animation-delay:' + Math.min(i * 40, 240) + 'ms">' +
+                '<div class="v6-ai-rv-top" data-rv-toggle><span class="v6-ai-rv-num">Spot ' + (i + 1) + ' of ' + n + '</span><span class="v6-ai-rv-state" aria-hidden="true">' + (it.on ? 'Will be added' : 'Not added') + '</span>' +
+                '<button type="button" class="v6-switch" role="switch" aria-checked="' + it.on + '" aria-label="Add ' + _aiRvEsc(d.spotName || 'this spot') + '"><span></span></button></div>' +
+                '<div class="v6-ai-rv-fields"><label>Name<input class="v6-qa-input" data-f="spotName" type="text" autocomplete="off" autocapitalize="words" value="' + _aiRvEsc(d.spotName) + '"></label>' +
+                '<label>City<input class="v6-qa-input" data-f="city" type="text" autocomplete="off" autocapitalize="words" value="' + _aiRvEsc(d.city) + '" placeholder="No city"></label></div>' +
+                '<p class="v6-ai-rv-meta"><span>Category: ' + _aiRvEsc(d.category || 'General') + '</span>' + (link ? '<span>Link: ' + _aiRvEsc(link) + '</span>' : '<span>No link</span>') +
+                (loc ? '<span class="is-ok"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Location found</span>' : '<span class="is-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> No location found · it will show in the list, not on the map</span>') + '</p>' +
+                '<p class="v6-ai-rv-dupe" role="status"' + (it.dupe ? '' : ' hidden') + '>' + (it.dupe ? '<i class="fa-solid fa-clone" aria-hidden="true"></i>' + _aiRvEsc(it.dupe) + ' Switched off so it isn\u2019t added twice.' : '') + '</p></li>';
+        }).join('');
+        if (!list.__rv) {
+            list.__rv = true;
+            list.addEventListener('click', e => {
+                const top = e.target.closest('[data-rv-toggle]'); if (!top) return;
+                const li = top.closest('.v6-ai-rv-item'), it = _aiAssistReview && _aiAssistReview[+li.dataset.i]; if (!it) return;
+                it.on = !it.on; _aiRvPaintItem(li, it); _aiRvPaintFoot(true);
+            });
+            list.addEventListener('input', e => {
+                const inp = e.target.closest('input[data-f]'); if (!inp) return;
+                const li = inp.closest('.v6-ai-rv-item'), i = +li.dataset.i, it = _aiAssistReview && _aiAssistReview[i]; if (!it) return;
+                it.d[inp.dataset.f] = inp.value; it.edited = true;
+                if (inp.dataset.f === 'spotName') { const sw = li.querySelector('.v6-switch'); if (sw) sw.setAttribute('aria-label', 'Add ' + (inp.value.trim() || 'this spot')); }
+            });
+            list.addEventListener('change', e => {   // re-check duplicates when a name or city is changed
+                const inp = e.target.closest('input[data-f]'); if (!inp || !_aiAssistReview) return;
+                if (inp.dataset.f === 'city' && typeof window.s2gMatchExisting === 'function') { const m = window.s2gMatchExisting('city', inp.value); if (m && m !== inp.value) { inp.value = m; _aiAssistReview[+inp.closest('.v6-ai-rv-item').dataset.i].d.city = m; } }
+                list.querySelectorAll('.v6-ai-rv-item').forEach(li => { const it = _aiAssistReview[+li.dataset.i]; it.dupe = _aiRvDupe(+li.dataset.i); const p = li.querySelector('.v6-ai-rv-dupe'); if (p) { p.hidden = !it.dupe; p.innerHTML = it.dupe ? '<i class="fa-solid fa-clone" aria-hidden="true"></i>' + _aiRvEsc(it.dupe) + (it.on ? ' Switch it off if you don\u2019t want it twice.' : ' Switched off so it isn\u2019t added twice.') : ''; } });
+            });
+        }
+    }
+    { const h = document.getElementById('aiAssistReviewHint'); if (h) { h.hidden = true; h.textContent = ''; } }
+    _aiRvPaintFoot(false);
+    _aiAssistShowPanel('review');
+    if (t) setTimeout(() => { try { t.focus({ preventScroll: true }); } catch (_) {} }, 50);
+}
+function _aiRvPaintItem(li, it) {
+    li.classList.toggle('is-off', !it.on);
+    const sw = li.querySelector('.v6-switch'); if (sw) sw.setAttribute('aria-checked', String(it.on));
+    const st = li.querySelector('.v6-ai-rv-state'); if (st) st.textContent = it.on ? 'Will be added' : 'Not added';
+}
+function _aiRvPaintFoot(announce) {
+    const n = (_aiAssistReview || []).filter(x => x.on).length;
+    const b = document.getElementById('aiAssistReviewSave'); if (!b) return;
+    b.textContent = n === 0 ? 'Add spots' : n === 1 ? 'Add 1 spot' : 'Add ' + n + ' spots';
+    b.setAttribute('aria-disabled', String(n === 0));
+    const h = document.getElementById('aiAssistReviewHint');
+    if (h && announce) { h.hidden = false; h.textContent = n === 0 ? 'No spots chosen. Switch on at least one, or go back to the text.' : n + ' of ' + _aiAssistReview.length + ' will be added.'; }
+}
+function _aiAssistReviewSave() {
+    if (!_aiAssistReview) return;
+    const keep = _aiAssistReview.filter(x => x.on);
+    const h = document.getElementById('aiAssistReviewHint');
+    if (!keep.length) { if (h) { h.hidden = false; h.textContent = ''; setTimeout(() => { h.textContent = 'No spots chosen. Switch on at least one, or go back to the text.'; }, 30); } return; }
+    const unnamed = keep.find(x => !String(x.d.spotName || '').trim());
+    if (unnamed) { if (h) { h.hidden = false; h.textContent = 'Add a name to spot ' + (_aiAssistReview.indexOf(unnamed) + 1) + ' first.'; } const li = document.querySelector('.v6-ai-rv-item[data-i="' + _aiAssistReview.indexOf(unnamed) + '"] input[data-f="spotName"]'); if (li) li.focus(); return; }
+    _aiAssistParsedData = keep.map(x => Object.assign({}, x.d, { spotName: String(x.d.spotName).trim().slice(0, 100), city: String(x.d.city || '').trim() }));
+    _aiAssistReviewStats = { found: _aiAssistReview.length, added: keep.length, excluded: _aiAssistReview.length - keep.length, edited: _aiAssistReview.filter(x => x.edited).length };
+    try { const k = 's2g_ai_review_stats'; const o = JSON.parse(localStorage.getItem(k) || '{}'); o.batches = (o.batches || 0) + 1; if (_aiAssistReviewStats.excluded || _aiAssistReviewStats.edited) o.changed = (o.changed || 0) + 1; localStorage.setItem(k, JSON.stringify(o)); } catch (_) {}   // Measure: share of batches with an edit or exclusion
+    const text = (document.getElementById('aiAssistNotepadInput') || {}).value || '';
+    _aiAssistShowPanel('progress');
+    _aiAssistStep3(text);
+}
+function _aiAssistReviewBack() {
+    _aiAssistReview = null; _aiAssistParsedData = null; _aiAssistReviewStats = null;
+    _aiAssistShowPanel('form');
+    _aiAssistShowStatus('success', '✓', 'Nothing was saved. Edit your text and try again.');
+    const input = document.getElementById('aiAssistNotepadInput'); if (input) setTimeout(() => { try { input.focus(); } catch (_) {} }, 50);
 }
 
 function submitAIAssistNotepad() {
@@ -1773,9 +1974,19 @@ async function _aiAssistStep1(text) {
             return;
         }
 
-        _aiAssistParsedData = json.data; // array of spot objects
-        _aiAssistFoundCount = json.count || (Array.isArray(json.data) ? json.data.length : 1);
-        _aiAssistStep3(text);   // UX-E-21 (batch 41): no 900 ms "verifying data structure…" pause
+        _aiAssistParsedData = Array.isArray(json.data) ? json.data : (json.data ? [json.data] : []); // array of spot objects
+        _aiAssistFoundCount = _aiAssistParsedData.length;
+        // UX-E-03 (batch 51, 24 Dec 2026): review before writing. Before: _aiAssistStep3(text) ran here, so the AI
+        // answer went straight into the shared sheet. Now: the list is shown; only "Add N spots" calls step 3 with
+        // the spots the user kept (and their edits). The backend already has the two actions (ai_assist_process,
+        // ai_assist_write), so no Apps Script change is needed.
+        if (!_aiAssistFoundCount) {
+            _aiAssistRetryFn = function() { _aiAssistStep1(text); };
+            _aiAssistShowPanel('error');
+            _aiAssistShowError('No spots found in that', 'Nothing was saved. Try adding the place name and city, or paste a single link.', true);
+            return;
+        }
+        _aiAssistShowReview(text);
 
     } catch (err) {
         if (_aiAssistWasStopped(err, ctrl) || ctrl !== _aiAssistAbort) return;
@@ -1793,7 +2004,8 @@ async function _aiAssistStep1(text) {
 async function _aiAssistStep3(text) {
     _aiAssistSetProgressStep(3);
     { const subEl = document.getElementById('aiAssistProgressSub');   // UX-E-21 (batch 41): say what was found
-      if (subEl && _aiAssistFoundCount) subEl.textContent = _aiAssistFoundCount > 1 ? 'Found ' + _aiAssistFoundCount + ' spots. Adding them to your saved spots.' : 'Found 1 spot. Adding it to your saved spots.'; }
+      const n = Array.isArray(_aiAssistParsedData) ? _aiAssistParsedData.length : _aiAssistFoundCount;   // UX-E-03 (batch 51): the spots you kept
+      if (subEl && n) subEl.textContent = n > 1 ? 'Adding ' + n + ' spots to your saved spots.' : 'Adding 1 spot to your saved spots.'; }
     const signal = _aiAssistArm(function() {
         // The write may still land on the server, so don't invite a blind retry that could add duplicates.
         _aiAssistRetryFn = function() { _aiAssistStep3(text); };
@@ -1806,7 +2018,7 @@ async function _aiAssistStep3(text) {
         const resp = await fetch(API_URL, {
             method : 'POST',
             mode   : 'cors',
-            body   : JSON.stringify({ action: 'ai_assist_write', data: _aiAssistParsedData }),
+            body   : JSON.stringify({ action: 'ai_assist_write', data: _aiAssistParsedData, review: _aiAssistReviewStats || undefined }),   // UX-E-03 (batch 51): review counts ride along (Measure line; the script ignores them today)
             signal : signal,
         });
         const json = await resp.json();
@@ -1828,6 +2040,7 @@ async function _aiAssistStep3(text) {
         _aiAssistParsedData = null;
         _aiAssistFoundCount = 0;
         _aiAssistRetryFn    = null;
+        _aiAssistReview = null; _aiAssistReviewStats = null;   // UX-E-03 (batch 51)
         // UX-E-05 (batch 21): refresh the list now, so "View in Saved spots" lands on the new rows.
         window.__s2gAddSync = (typeof window.s2gRunSync === 'function') ? Promise.resolve(window.s2gRunSync({ source: 'add' })) : syncData(true);
 
@@ -1857,9 +2070,11 @@ function _aiAssistShowPanel(panel) {
     const formEl     = document.getElementById('aiAssistFormPanel');
     const progressEl = document.getElementById('aiAssistProgressPanel');
     const errorEl    = document.getElementById('aiAssistErrorPanel');
+    const reviewEl   = document.getElementById('aiAssistReviewPanel');   // UX-E-03 (batch 51)
     const closeBtn   = document.getElementById('aiAssistCloseBtn');
 
     if (formEl)     formEl.style.display     = 'none';
+    if (reviewEl)   reviewEl.style.display   = 'none';
     if (progressEl) progressEl.style.display = 'none';
     if (errorEl)    errorEl.style.display    = 'none';
 
@@ -1877,7 +2092,13 @@ function _aiAssistShowPanel(panel) {
         if (errorEl)  errorEl.style.display  = 'flex';
         if (closeBtn) closeBtn.style.display = '';         // allow close on failure
         _aiAssistIsProcessing = false;
+    } else if (panel === 'review') {   // UX-E-03 (batch 51): closing here writes nothing
+        if (reviewEl) reviewEl.style.display = 'flex';
+        if (closeBtn) closeBtn.style.display = '';
+        _aiAssistIsProcessing = false;
     }
+    // UX-E-39 (batch 51): the mode switch only shows on the text step (not while reading, reviewing or saving)
+    { const m = document.querySelector('#aiAssistNotepadModal .v6-add-modes'); if (m) m.hidden = panel !== 'form'; }
 }
 
 /* ── Progress step UI ───────────────────────────────────────────────────── */
@@ -1898,14 +2119,15 @@ function _aiAssistSetProgressStep(step) {
 
     // UX-E-21 (batch 41): dot states follow the title. Reading (step 1) → [active, pending, pending];
     // Saving (step 3) → [done, active, pending]; success (_aiAssistShowSuccess) → all done, title "N spots added".
+    // UX-E-03 (batch 51, 24 Dec 2026): dots are Reading → Review → Added. Saving (step 3) = [done, done, active].
     _aiAssistUpdateStepDot(1, step === 1 ? 'active' : 'done');
-    _aiAssistUpdateStepDot(2, step < 3 ? 'pending' : 'active');
-    _aiAssistUpdateStepDot(3, 'pending');
+    _aiAssistUpdateStepDot(2, step < 3 ? 'pending' : 'done');
+    _aiAssistUpdateStepDot(3, step < 3 ? 'pending' : 'active');
 
     const c1 = document.getElementById('aiAssistConnector1');
     const c2 = document.getElementById('aiAssistConnector2');
     if (c1) c1.style.width = step >= 3 ? '100%' : '0';
-    if (c2) c2.style.width = '0';
+    if (c2) c2.style.width = step >= 3 ? '100%' : '0';
 
     // Restore wand icon/animation (in case a previous success changed it)
     const icon = document.getElementById('aiAssistProgressCenterIcon');
@@ -1934,6 +2156,7 @@ function _aiAssistShowSuccess(count, newIds) {
         titleEl.style.color = '#86efac';
     }
     if (subEl) subEl.textContent = isMulti ? 'They\u2019re in your saved spots.' : 'Saved to your spots.';
+    if (typeof window.s2gOnSpotSaved === 'function') { try { window.s2gOnSpotSaved({ ai: true, quiet: true }); } catch (_) {} }   // UX-A-32 (batch 48): AI Assist saves count too (card shows after the sheet closes)
     const viewBtn = document.getElementById('aiAssistViewBtn');
     if (viewBtn) {
         viewBtn.style.display = '';
@@ -1985,7 +2208,7 @@ function _aiAssistUpdateStepDot(n, state) {
     const label = document.getElementById('aiAssistStepLabel' + n);
     if (!dot) return;
 
-    const ICONS = { 1: 'fa-wand-magic-sparkles', 2: 'fa-cloud-arrow-up', 3: 'fa-check' };   // UX-E-21 (batch 41): no database icon
+    const ICONS = { 1: 'fa-wand-magic-sparkles', 2: 'fa-list-check', 3: 'fa-check' };   // UX-E-03 (batch 51): dot 2 = Review   // UX-E-21 (batch 41): no database icon
 
     if (state === 'active') {
         dot.style.cssText   = 'background:rgba(124,58,237,0.18);border:2px solid rgba(124,58,237,0.55);animation:aiAssistStepDotPulse 1.2s ease-in-out infinite;width:2rem;height:2rem;border-radius:9999px;display:flex;align-items:center;justify-content:center;margin-bottom:6px;transition:all 0.3s;';
@@ -2103,7 +2326,7 @@ function _s2gSyncFabA11y() {
     const btn = document.getElementById('globalFloatingActionPlusButton');
     if (btn) {
         btn.setAttribute('aria-expanded', String(!!_fabMenuOpen));
-        btn.setAttribute('aria-label', _fabMenuOpen ? 'Close add menu' : 'Add a spot, ask AI or plan a route');   // UX-B-04 (batch 39): names all three actions
+        btn.setAttribute('aria-label', _fabMenuOpen ? 'Close add menu' : 'Add a spot or plan a route');   // UX-B-04 (batch 39); UX-E-39 (batch 51): two actions now
     }
     document.querySelectorAll('.fab-satellite').forEach(el => {
         if (_fabMenuOpen) { el.removeAttribute('inert'); el.removeAttribute('aria-hidden'); }
@@ -6966,6 +7189,12 @@ async function _resolveCityCountry(cityName) {
     return null;
 }
 
+// UX-D-15 (batch 54, 24 Dec 2026): request sequence numbers for the currency sheet.
+// Before: a slow place lookup (or a slow rate) from an earlier render could land after a newer one, e.g. open the sheet
+// for Paris, then show Tokyo → the late Paris lookup rewrote the header to "France — Euro" over a JPY converter.
+// Now: every render takes a number; async results that come back after a newer render are ignored.
+let _cdPopSeq = 0;
+
 function openCurrencyDrawer() {
     const overlay = document.getElementById('currencyDrawerOverlay');
     const sheet   = document.getElementById('currencyDrawerSheet');
@@ -7000,8 +7229,10 @@ function openCurrencyDrawer() {
     if (!_pt || _pt.source === 'gps') {
         const cc = _currencyCurrentCountryCode;
         _populateCurrencyDrawerContent(cc || null, _currencyCurrentCityLabel || 'Near you');
+        const _gpsSeq = _cdPopSeq;   // UX-D-15 (batch 54)
         if (!cc && _pt) {
             fetchWeatherForCoords(_pt.lat, _pt.lon).then(w => {
+                if (_gpsSeq !== _cdPopSeq) return;   // a newer render happened: this answer is stale
                 if (w && w.country) { _currencyCurrentCountryCode = w.country; _populateCurrencyDrawerContent(w.country, w.city || 'Near you'); }
             });
         }
@@ -7012,7 +7243,9 @@ function openCurrencyDrawer() {
 
     // Show loading skeleton immediately, then fill in once the country resolves
     _populateCurrencyDrawerContent(null, cityName);
+    const _citySeq = _cdPopSeq;   // UX-D-15 (batch 54)
     _resolveCityCountry(cityName).then(countryCode => {
+        if (_citySeq !== _cdPopSeq) return;   // a newer render (another place) happened: ignore this late lookup
         _currencyCurrentCountryCode = countryCode || null;
         // Only re-render if the drawer is still open (user may have closed it during lookup)
         const o = document.getElementById('currencyDrawerOverlay');
@@ -7056,6 +7289,7 @@ function closeCurrencyDrawer() {
 // ── Currency Drawer content ────────────────────────────────────────────────────
 
 async function _populateCurrencyDrawerContent(countryCode, cityLabel) {
+    const _seq = ++_cdPopSeq;   // UX-D-15 (batch 54): newest render wins
     const locationEl = document.getElementById('cdLocation');
     const labelEl    = document.getElementById('cdLocalCurrencyLabel');
     // Show country name (+ local currency) once resolved; city name during async load
@@ -7117,6 +7351,7 @@ async function _populateCurrencyDrawerContent(countryCode, cityLabel) {
 
     // ── Fetch rate and initialise converter ──────────────────────────────────
     const rate = await _fetchFXRate(fromCur, toCur);
+    if (_seq !== _cdPopSeq) return;   // UX-D-15 (batch 54): a newer render owns the sheet now
     if (loadingEl) loadingEl.classList.add('hidden');
 
     if (rate == null) {
@@ -7450,6 +7685,7 @@ function _cdDefaultAmount(rate) {
 // decimals (JPY 0, KWD 3), the ISO code is shown next to the amount, and the parser accepts
 // "12,50", "1.234,50", "1,234.50", "€ 20" and says what is wrong otherwise.
 const _CD_MAX_AMOUNT = 1e12;
+const _CD_AMBIG = { USD: 'US$', CAD: 'CA$', AUD: 'A$', NZD: 'NZ$', SGD: 'S$', HKD: 'HK$', MXN: 'MX$', TWD: 'NT$', JPY: 'JP¥', CNY: 'CN¥' };   // UX-0-20 (batch 52)
 function _cdFmtMoney(v, code, opts) {
     opts = opts || {};
     if (!isFinite(v)) return '';
@@ -7462,6 +7698,12 @@ function _cdFmtMoney(v, code, opts) {
         if (!opts.whole && v > 0 && v < Math.pow(10, -dp) * 10) {
             nf = new Intl.NumberFormat(undefined, Object.assign({}, base, { maximumSignificantDigits: 3 }));
         }
+        // UX-0-20 (batch 52, 24 Dec 2026): a symbol shared by several currencies gets a country prefix when the code
+        // isn't shown next to it. Before: USD, CAD and AUD all printed "$12" (JPY and CNY both "¥"). Now: "US$12",
+        // "CA$12", "A$12", "JP¥1,200", "CN¥80". opts.codeShown (the converter's "¥16,340 JPY") keeps the plain symbol.
+        if (!opts.codeShown && _CD_AMBIG[code]) {
+            return nf.formatToParts(v).map(p => p.type === 'currency' && (p.value === '$' || p.value === '¥' || p.value === '￥') ? _CD_AMBIG[code] : p.value).join('');
+        }
         return nf.format(v);
     } catch (_) {
         // Currency Intl does not know: plain number + code
@@ -7470,7 +7712,7 @@ function _cdFmtMoney(v, code, opts) {
 }
 /** "¥16,340" + muted "JPY" (code skipped when the formatted text already shows it). */
 function _cdMoneyHTML(v, code) {
-    const txt = _cdFmtMoney(v, code);
+    const txt = _cdFmtMoney(v, code, { codeShown: true });   // UX-0-20 (batch 52): the code follows, so no prefix
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     return txt.indexOf(code) >= 0 ? esc(txt) : `${esc(txt)} <span class="v6-cd-code">${esc(code)}</span>`;
 }
@@ -8093,7 +8335,7 @@ const S2G_CREDITS = {
     sky:     'Weather by {openMeteo}, astronomy forecast by {sevenTimer}. Sky darkness here is estimated from the size of the place; the map overlay uses the {lorenz}.',
     planner: 'Weather and place search by {openMeteo}. Place names for coordinates by {osm}. Moon times are calculated on this phone.',
     overlay: 'Weather by {openMeteo}, astronomy forecast by {sevenTimer}, light pollution from the {lorenz}.',
-    holiday: 'Holiday dates from {nager}.',
+    holiday: 'Holiday dates from {nager}, for the cities the app knows (about 300); other places show no holiday reminder.',   // UX-D-35 (batch 50): coverage said where the source is credited
     all:     'Weather, air quality and place search: {openMeteo}. Astronomy forecast: {sevenTimer}. Light pollution: {lorenz}. Place names and map data: {osm}. Public holidays: {nager}. Currency rates: {currency}. Map images: Stadia Maps, CARTO, Esri (credited on the map).',
 };
 function s2gCreditHtml(key) {
@@ -9603,7 +9845,7 @@ function _exitConfirmModalLoadingState() {
 function openSettingsPurgeModal() {
     const inp = document.getElementById('purgePasswordInput');
     const err = document.getElementById('purgePasswordError');
-    if (inp) inp.value = '';
+    if (inp) { inp.value = ''; inp.removeAttribute('aria-invalid'); }   // UX-A-13 (batch 54)
     if (err) err.classList.add('hidden');
     document.getElementById('settingsPurgeModal').classList.remove('hidden');
     if (inp) setTimeout(() => inp.focus(), 120);
@@ -9612,13 +9854,23 @@ function closeSettingsPurgeModal() {
     // Programmatic close (after action) — no settings reopen needed
     document.getElementById('settingsPurgeModal').classList.add('hidden');
     const inp = document.getElementById('purgePasswordInput');
-    if (inp) inp.value = '';
+    if (inp) { inp.value = ''; inp.removeAttribute('aria-invalid'); }   // UX-A-13 (batch 54)
     document.getElementById('purgePasswordError').classList.add('hidden');
 }
 function cancelSettingsPurgeModal() {
     // X button dismiss — navigate back to settings drawer
     closeSettingsPurgeModal();
     toggleSettingsMenu(true);
+}
+
+// UX-A-13 (batch 54, 24 Dec 2026): show an error inside the admin password dialog without closing it.
+function _s2gPurgeInlineError(msg) {
+    const inp = document.getElementById('purgePasswordInput');
+    const err = document.getElementById('purgePasswordError');
+    const errTxt = document.getElementById('purgePasswordErrorText');
+    if (errTxt) errTxt.textContent = msg;
+    if (err) err.classList.remove('hidden');
+    if (inp) { inp.setAttribute('aria-invalid', 'true'); inp.focus(); try { inp.select(); } catch (_) {} }
 }
 
 /** Execute the purge request once user submits password */
@@ -9630,8 +9882,7 @@ async function executePurgeWithPassword() {
 
     const password = inp ? inp.value.trim() : '';
     if (!password) {
-        errTxt.textContent = 'Password cannot be blank.';
-        err.classList.remove('hidden');
+        _s2gPurgeInlineError('Enter the admin password.');   // UX-A-13 (batch 54): was "Password cannot be blank."
         return;
     }
 
@@ -9653,21 +9904,28 @@ async function executePurgeWithPassword() {
         });
         const outcome = await response.json();
 
+        // UX-A-13 (batch 54, 24 Dec 2026): a wrong password keeps the dialog (and Settings behind it) open.
+        // Before: the dialog AND Settings closed, then a separate "Wrong password" modal appeared, so a typo meant
+        // re-opening Settings, re-revealing the hidden admin row and retyping. Now: inline error under the field
+        // (role="alert"), the field is marked invalid and selected for retyping, focus stays in the dialog.
+        if (outcome.result === 'auth_failed') {
+            _s2gPurgeInlineError('That password isn\u2019t right. Nothing was deleted. Check it and try again.');
+            return;
+        }
+
         closeSettingsPurgeModal();
         toggleSettingsMenu(false);
 
         if (outcome.result === 'success') {
             syncData(true);
             openSettingsResultModal('success', 'Online history deleted', 'Server records and logs have been cleared.');
-        } else if (outcome.result === 'auth_failed') {
-            openSettingsResultModal('error', 'Wrong password', 'That admin password isn\u2019t right. Nothing was deleted.');
         } else {
             openSettingsResultModal('error', 'Couldn\u2019t delete', outcome.error || 'The server gave an unexpected answer. Nothing was confirmed as deleted.');
         }
     } catch (err) {
         console.error('Purge failure:', err);
-        closeSettingsPurgeModal();
-        openSettingsResultModal('error', 'Couldn\u2019t connect', 'Check your connection and try again.');
+        // UX-A-13 (batch 54): no connection is also fixable in place — keep the dialog open (was: closed + modal).
+        _s2gPurgeInlineError('Couldn\u2019t reach the server. Nothing was deleted. Check your connection and try again.');
     } finally {
         btn.innerHTML = origHTML;
         btn.disabled = false;
@@ -9800,7 +10058,9 @@ function _s2gSwitchProfileNow(user, restore) {
     const msg = restore ? `Back to ${user}`
         : `Switched to ${user}` + (waiting ? `. ${prev.user}\u2019s ${waiting === 1 ? '1 change waits' : waiting + ' changes wait'} on this phone` : '');
     if (typeof window.v6Snack === 'function') {
-        window.v6Snack(msg, restore ? null : 'Undo', restore ? null : () => _s2gSwitchProfileNow(prev.user, prev), restore ? 3000 : 8000);
+        // UX-A-23 (batch 52, 24 Dec 2026): the snackbar shows the new profile's initials (two letters when names share a first letter)
+        const ava = typeof window.s2gInitials === 'function' ? window.s2gInitials(user) : '';
+        window.v6Snack(msg, restore ? null : 'Undo', restore ? null : () => _s2gSwitchProfileNow(prev.user, prev), restore ? 3000 : 8000, { ava });
     }
     if (typeof loadUserItineraries === 'function') loadUserItineraries();   // background, itineraries only
 }
@@ -10591,23 +10851,85 @@ const _CITY_COUNTRY_MAP = {
  * Returns an array of date strings "YYYY-MM-DD", or [] on error.
  */
 async function _fetchPublicHolidays(countryCode, year) {
-    const cacheKey = `${countryCode}-${year}`;
-    if (_holidayCache[cacheKey] !== undefined) return _holidayCache[cacheKey];
+    // UX-D-35 (batch 50, 24 Dec 2026): one fetch and one cache. Before: this kept its own copy of the same request,
+    // and a failure was cached as "no holidays" for the whole session. Now: dates come from the rich list below.
+    const rich = await _fetchPublicHolidaysRich(countryCode, year);
+    const dates = rich.map(h => h.date);
+    _holidayCache[`${countryCode}-${year}`] = dates;
+    return dates;
+}
 
-    try {
-        const res = await fetch(
-            `https://date.nager.at/api/v3/PublicHolidays/${year}/${countryCode}`,
-            { signal: AbortSignal.timeout(6000) }
-        );
-        if (!res.ok) { _holidayCache[cacheKey] = []; return []; }
-        const data = await res.json();
-        const dates = Array.isArray(data) ? data.map(h => h.date) : [];
-        _holidayCache[cacheKey] = dates;
-        return dates;
-    } catch (e) {
-        _holidayCache[cacheKey] = [];
-        return [];
-    }
+// ── UX-D-35 (batch 50, 24 Dec 2026): where a holiday applies ────────────────────────────────────────────────
+// Nager.Date marks each holiday `global` (whole country) or lists `counties` (ISO 3166-2 regions, e.g. "DE-BY").
+// Before: both fields were dropped, so Bavaria-only Epiphany showed as a holiday in Berlin. Now: the region of
+// each covered city (where the country has regional holidays) decides — national → "National holiday in Germany";
+// listed region → "Regional holiday (Bavaria)"; other region → not shown; region unknown → "may not apply here".
+const _CITY_REGION_MAP = {
+    'munich': 'DE-BY', 'berlin': 'DE-BE', 'hamburg': 'DE-HH', 'frankfurt': 'DE-HE', 'cologne': 'DE-NW', 'düsseldorf': 'DE-NW', 'dusseldorf': 'DE-NW', 'stuttgart': 'DE-BW',
+    'madrid': 'ES-MD', 'barcelona': 'ES-CT', 'seville': 'ES-AN', 'valencia': 'ES-VC', 'bilbao': 'ES-PV', 'malaga': 'ES-AN',
+    'london': 'GB-ENG', 'manchester': 'GB-ENG', 'birmingham': 'GB-ENG', 'bristol': 'GB-ENG', 'liverpool': 'GB-ENG', 'edinburgh': 'GB-SCT', 'glasgow': 'GB-SCT',
+    'zurich': 'CH-ZH', 'geneva': 'CH-GE', 'bern': 'CH-BE', 'lausanne': 'CH-VD', 'basel': 'CH-BS',
+    'vienna': 'AT-9', 'salzburg': 'AT-5', 'innsbruck': 'AT-7',
+    'new york': 'US-NY', 'los angeles': 'US-CA', 'san francisco': 'US-CA', 'san diego': 'US-CA', 'chicago': 'US-IL', 'houston': 'US-TX', 'austin': 'US-TX',
+    'miami': 'US-FL', 'seattle': 'US-WA', 'boston': 'US-MA', 'washington dc': 'US-DC', 'washington d.c.': 'US-DC', 'las vegas': 'US-NV',
+    'new orleans': 'US-LA', 'nashville': 'US-TN', 'denver': 'US-CO', 'portland': 'US-OR', 'phoenix': 'US-AZ', 'atlanta': 'US-GA', 'minneapolis': 'US-MN',
+    'toronto': 'CA-ON', 'ottawa': 'CA-ON', 'vancouver': 'CA-BC', 'montreal': 'CA-QC', 'quebec': 'CA-QC', 'calgary': 'CA-AB',
+    'sydney': 'AU-NSW', 'melbourne': 'AU-VIC', 'brisbane': 'AU-QLD', 'gold coast': 'AU-QLD', 'cairns': 'AU-QLD', 'perth': 'AU-WA', 'adelaide': 'AU-SA', 'darwin': 'AU-NT', 'canberra': 'AU-ACT',
+};
+const _REGION_NAMES = {
+    'DE-BW': 'Baden-Württemberg', 'DE-BY': 'Bavaria', 'DE-BE': 'Berlin', 'DE-BB': 'Brandenburg', 'DE-HB': 'Bremen', 'DE-HH': 'Hamburg', 'DE-HE': 'Hesse',
+    'DE-MV': 'Mecklenburg-Vorpommern', 'DE-NI': 'Lower Saxony', 'DE-NW': 'North Rhine-Westphalia', 'DE-RP': 'Rhineland-Palatinate', 'DE-SL': 'Saarland',
+    'DE-SN': 'Saxony', 'DE-ST': 'Saxony-Anhalt', 'DE-SH': 'Schleswig-Holstein', 'DE-TH': 'Thuringia',
+    'ES-AN': 'Andalusia', 'ES-AR': 'Aragon', 'ES-AS': 'Asturias', 'ES-CN': 'Canary Islands', 'ES-CB': 'Cantabria', 'ES-CL': 'Castile and León', 'ES-CM': 'Castilla-La Mancha',
+    'ES-CT': 'Catalonia', 'ES-EX': 'Extremadura', 'ES-GA': 'Galicia', 'ES-IB': 'Balearic Islands', 'ES-RI': 'La Rioja', 'ES-MD': 'Madrid', 'ES-MC': 'Murcia',
+    'ES-NC': 'Navarre', 'ES-PV': 'Basque Country', 'ES-VC': 'Valencia', 'ES-CE': 'Ceuta', 'ES-ML': 'Melilla',
+    'GB-ENG': 'England', 'GB-NIR': 'Northern Ireland', 'GB-SCT': 'Scotland', 'GB-WLS': 'Wales',
+    'CH-ZH': 'Zurich', 'CH-GE': 'Geneva', 'CH-BE': 'Bern', 'CH-VD': 'Vaud', 'CH-BS': 'Basel-Stadt', 'CH-LU': 'Lucerne', 'CH-TI': 'Ticino',
+    'AT-1': 'Burgenland', 'AT-2': 'Carinthia', 'AT-3': 'Lower Austria', 'AT-4': 'Upper Austria', 'AT-5': 'Salzburg', 'AT-6': 'Styria', 'AT-7': 'Tyrol', 'AT-8': 'Vorarlberg', 'AT-9': 'Vienna',
+    'US-NY': 'New York', 'US-CA': 'California', 'US-IL': 'Illinois', 'US-TX': 'Texas', 'US-FL': 'Florida', 'US-WA': 'Washington', 'US-MA': 'Massachusetts', 'US-DC': 'District of Columbia',
+    'US-NV': 'Nevada', 'US-LA': 'Louisiana', 'US-TN': 'Tennessee', 'US-CO': 'Colorado', 'US-OR': 'Oregon', 'US-AZ': 'Arizona', 'US-GA': 'Georgia', 'US-MN': 'Minnesota',
+    'CA-ON': 'Ontario', 'CA-BC': 'British Columbia', 'CA-QC': 'Quebec', 'CA-AB': 'Alberta',
+    'AU-NSW': 'New South Wales', 'AU-VIC': 'Victoria', 'AU-QLD': 'Queensland', 'AU-WA': 'Western Australia', 'AU-SA': 'South Australia', 'AU-NT': 'Northern Territory', 'AU-ACT': 'Australian Capital Territory', 'AU-TAS': 'Tasmania',
+};
+function _holidayCountryName(cc) {
+    try { return new Intl.DisplayNames([typeof s2gUiLocale === 'function' ? s2gUiLocale() : 'en'], { type: 'region' }).of(cc) || cc; } catch (_) { return cc; }
+}
+function _holidayRegionName(code) { return _REGION_NAMES[code] || String(code || '').replace(/^[A-Z]{2}-/, ''); }
+function _holidayList(names, max) {
+    const n = names.slice(0, max);
+    return names.length > max ? `${n.join(', ')} and ${names.length - max} more` : n.join(', ');
+}
+/**
+ * Where a Nager holiday applies for a city.
+ * → { applies: true | false | 'maybe', kind: 'national' | 'regional' | 'regional-unknown' | 'regional-elsewhere', text }
+ */
+function s2gHolidayScope(h, cityName) {
+    const key = String(cityName || '').toLowerCase().trim();
+    const cc = _CITY_COUNTRY_MAP[key] || '';
+    const country = cc ? _holidayCountryName(cc) : 'this country';
+    const counties = Array.isArray(h && h.counties) ? h.counties.filter(Boolean) : [];
+    if ((h && h.global !== false) || !counties.length) return { applies: true, kind: 'national', text: `National holiday in ${country}` };
+    const names = counties.map(_holidayRegionName);
+    const region = _CITY_REGION_MAP[key];
+    if (region && counties.includes(region)) return { applies: true, kind: 'regional', text: `Regional holiday in ${_holidayRegionName(region)}, not nationwide` };
+    if (region) return { applies: false, kind: 'regional-elsewhere', text: `Regional holiday (${_holidayList(names, 3)}), not in ${cityName}` };
+    return { applies: 'maybe', kind: 'regional-unknown', text: `Regional holiday (${_holidayList(names, 3)}) · may not apply in ${cityName}` };
+}
+window.s2gHolidayScope = s2gHolidayScope;
+/** Trips with a day on this date in a city where the holiday applies: ["Test_1 (Paris)", …]. */
+function _holidayTripCities(h, countryCode) {
+    let trips = [];
+    try { trips = Array.isArray(savedItineraries) ? savedItineraries : []; } catch (_) {}
+    const out = [];
+    trips.forEach(t => {
+        const city = String((t && t.city) || '').trim();
+        if (!city || _CITY_COUNTRY_MAP[city.toLowerCase()] !== countryCode) return;
+        if (!(t.days || []).some(d => d && d.date === h.date)) return;
+        if (s2gHolidayScope(h, city).applies === false) return;
+        const label = `${t.title || 'Trip'} (${city})`;
+        if (!out.includes(label)) out.push(label);
+    });
+    return out;
 }
 
 /**
@@ -10615,23 +10937,28 @@ async function _fetchPublicHolidays(countryCode, year) {
  * Shares the same API endpoint as _fetchPublicHolidays but stores rich objects.
  * Returns an array of { date: "YYYY-MM-DD", name: string, localName: string }.
  */
+const _holidayFailAt = {};   // UX-D-35 (batch 50): "CC-YYYY" → time of the last failed fetch (retried after 5 min)
 async function _fetchPublicHolidaysRich(countryCode, year) {
     const cacheKey = `${countryCode}-${year}`;
     if (_holidayRichCache[cacheKey] !== undefined) return _holidayRichCache[cacheKey];
+    // UX-D-35 (batch 50, 24 Dec 2026): a failure is remembered for 5 min only (was: "no holidays" for the session)
+    if (_holidayFailAt[cacheKey] && Date.now() - _holidayFailAt[cacheKey] < 5 * 60000) return [];
     try {
         const res = await fetch(
             `https://date.nager.at/api/v3/PublicHolidays/${year}/${countryCode}`,
             { signal: AbortSignal.timeout(6000) }
         );
-        if (!res.ok) { _holidayRichCache[cacheKey] = []; return []; }
+        if (!res.ok) { _holidayFailAt[cacheKey] = Date.now(); return []; }
         const data = await res.json();
+        // UX-D-35 (batch 50): keep `global` and `counties` (were dropped, so regional days looked national)
         const rich = Array.isArray(data)
-            ? data.map(h => ({ date: h.date, name: h.name, localName: h.localName }))
+            ? data.map(h => ({ date: h.date, name: h.name, localName: h.localName, global: h.global !== false, counties: Array.isArray(h.counties) ? h.counties : null }))
             : [];
         _holidayRichCache[cacheKey] = rich;
+        delete _holidayFailAt[cacheKey];
         return rich;
     } catch (e) {
-        _holidayRichCache[cacheKey] = [];
+        _holidayFailAt[cacheKey] = Date.now();
         return [];
     }
 }
@@ -10647,7 +10974,10 @@ async function getPublicHolidayForDate(cityName, dateYMD) {
     if (!countryCode) return null;
     const year = parseInt(dateYMD.slice(0, 4), 10);
     const holidays = await _fetchPublicHolidaysRich(countryCode, year);
-    return holidays.find(h => h.date === dateYMD) || null;
+    // UX-D-35 (batch 50): skip regional days of other regions; national first; the result carries its scope
+    const list = holidays.filter(h => h.date === dateYMD).map(h => Object.assign({}, h, { scope: s2gHolidayScope(h, cityName) })).filter(h => h.scope.applies !== false);
+    list.sort((a, b) => (a.scope.applies === true ? 0 : 1) - (b.scope.applies === true ? 0 : 1));
+    return list[0] || null;
 }
 
 /**
@@ -10663,8 +10993,7 @@ async function _isTodayPublicHoliday(cityName) {
     const year  = today.getFullYear();
     const todayStr = `${year}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-    const holidays = await _fetchPublicHolidays(countryCode, year);
-    return holidays.includes(todayStr);
+    return !!(await getPublicHolidayForDate(cityName, todayStr));   // UX-D-35 (batch 50): regional days of other regions don't count
 }
 
 /**
@@ -10697,7 +11026,7 @@ async function updateHolidayNotifierVisibility() {
         _holidayNow = info;
         const btn = document.getElementById('holidayNotifierBtn');
         if (btn) {
-            btn.setAttribute('aria-label', `Public holiday today in ${info.city}: ${info.name}${info.more ? ` and ${info.more} more` : ''}`);
+            btn.setAttribute('aria-label', `Public holiday today in ${info.city}: ${info.name}${info.more ? ` and ${info.more} more` : ''}. ${info.scope ? info.scope.text : ''}`);   // UX-D-35 (batch 50): scope in the name
             const seenKey = `${info.city}|${info.date}`;
             let seen = [];
             try { seen = JSON.parse(localStorage.getItem('s2g_holiday_seen') || '[]'); } catch (_) {}
@@ -10724,11 +11053,18 @@ async function _todayHolidayInfo(cityName) {
     if (!countryCode) return null;
     const t = new Date();
     const ymd = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-    const list = (await _fetchPublicHolidaysRich(countryCode, t.getFullYear())).filter(h => h.date === ymd);
+    // UX-D-35 (batch 50, 24 Dec 2026): only holidays that apply in this city (or may: region unknown), national first,
+    // with their scope and the user's trips that have a day on this date in a covered city of the same country.
+    const list = (await _fetchPublicHolidaysRich(countryCode, t.getFullYear()))
+        .filter(h => h.date === ymd)
+        .map(h => Object.assign({}, h, { scope: s2gHolidayScope(h, cityName) }))
+        .filter(h => h.scope.applies !== false)
+        .sort((a, b) => (a.scope.applies === true ? 0 : 1) - (b.scope.applies === true ? 0 : 1));
     if (!list.length) return null;
     // de-duplicate (some countries list the same day once per region)
     const names = [...new Set(list.map(h => h.name || h.localName).filter(Boolean))];
-    return { city: cityName, name: names[0] || 'a public holiday', date: ymd, more: Math.max(0, names.length - 1) };
+    return { city: cityName, name: names[0] || 'a public holiday', date: ymd, more: Math.max(0, names.length - 1),
+             scope: list[0].scope, trips: _holidayTripCities(list[0], countryCode) };
 }
 
 /**
@@ -10751,8 +11087,14 @@ function handleHolidayNotifierTap(event) {
     // Check the calendar of the selected city." (no name, 2.6 s). Now: "Today is Christmas Day in
     // London." for 6 s; textContent because the name comes from an API.
     const h = _holidayNow;
+    // UX-D-35 (batch 50, 24 Dec 2026): + where it applies and which of your trips it touches.
+    // Before: "Today is Epiphany in Munich." for every holiday, regional or not. Now: "Today is Epiphany in Munich.
+    // Regional holiday in Bavaria, not nationwide. Your trips that day: Alps (Munich). Source: Nager.Date."
     textNode.textContent = h
-        ? `Today is ${h.name} in ${h.city}${h.more ? ` (and ${h.more} more holiday${h.more > 1 ? 's' : ''})` : ''}. Source: Nager.Date.`   // UX-D-26 (batch 19)
+        ? `Today is ${h.name} in ${h.city}${h.more ? ` (and ${h.more} more holiday${h.more > 1 ? 's' : ''})` : ''}. `
+          + (h.scope ? `${h.scope.text}. ` : '')
+          + (h.trips && h.trips.length ? `Your trips that day: ${_holidayList(h.trips, 3)}. ` : '')
+          + 'Source: Nager.Date.'   // UX-D-26 (batch 19)
         : 'Today is a public holiday here.';
     const _hb = document.getElementById('holidayNotifierBtn');
     if (_hb) _hb.classList.remove('holiday-notifier-shake');   // tapped: stop any remaining pulse
@@ -10786,9 +11128,11 @@ function handleHolidayNotifierTap(event) {
     hud.classList.add('bubble-popup-anim');
 
     // Auto-dismiss after 6 s (UX-D-22: was 2.6 s, shorter than reading time) or on any tap
+    // UX-D-35 (batch 50): longer text (scope + trips) gets more time: 6 s + 50 ms per character over 80, max 12 s
+    const _hLen = (textNode.textContent || '').length;
     speechBubbleHideTimer = setTimeout(() => {
         if (typeof killLiveSpeechBubbleHUDState === 'function') killLiveSpeechBubbleHUDState();
-    }, 6000);
+    }, Math.min(12000, 6000 + Math.max(0, _hLen - 80) * 50));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -11842,7 +12186,7 @@ function sgCloseHeatmapControls() {
     drawer.setAttribute('aria-hidden', 'true');
     backdrop?.classList.add('hidden');
     if (wasOpen && drawer.contains(document.activeElement)) {
-        const back = drawer._ret && document.body.contains(drawer._ret) && drawer._ret.offsetParent !== null ? drawer._ret : document.getElementById('sgHeatLegendPill');
+        const back = drawer._ret && document.body.contains(drawer._ret) && drawer._ret.offsetParent !== null ? drawer._ret : (document.querySelector('#sgHeatLegendPill .v6-skybar-open') || document.getElementById('sgHeatLegendPill'));   // UX-B-17 (batch 50): the pill is a group now; focus its settings button
         try { back?.focus({ preventScroll: true }); } catch (_) {}
     }
 }

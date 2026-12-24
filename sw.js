@@ -10,7 +10,7 @@
 //  • Static assets from CDNs       → Cache-first (Leaflet, FA, Tailwind)
 // ================================================================
 
-const CACHE_VERSION  = 'save2go-v5-r84';
+const CACHE_VERSION  = 'save2go-v5-r94';
 const SHELL_CACHE    = CACHE_VERSION + '-shell';
 const CDN_CACHE      = CACHE_VERSION + '-cdn';
 
@@ -27,7 +27,7 @@ const SHELL_ASSETS = [
     './itinerary.js',
     './smart_search.js',
     './notification.js',
-    './ai_assist.js',
+    // UX-E-26 (batch 54, 24 Dec 2026): './ai_assist.js' removed — index.html never loads it (the file stays in the repo).
     './ui_v6.js',
     './filter_v6.js',
     './itin_map_v6.js',
@@ -38,9 +38,12 @@ const SHELL_ASSETS = [
     './back_v6.js',
     './manifest.json',
     './style.css',
+    './tailwind.build.css',                  // UX-0-21 (batch 54): precompiled Tailwind, replaces the cdn.tailwindcss.com runtime
     './favicon.png',
     './save2go_app_icon_192x192.png',
     './save2go_app_icon_512x512.png',
+    './save2go_app_icon_180x180.png',        // UX-A-31 (batch 48): iPhone home-screen icon
+    './save2go_app_icon_maskable_512.png',   // UX-A-31 (batch 48): Android adaptive icon, mark inside the safe zone
 ];
 
 // Hostname patterns that must ALWAYS go to the network (never cached)
@@ -80,8 +83,20 @@ self.addEventListener('install', event => {
                 // Non-fatal: shell pre-cache failure should not block SW install.
                 // Assets will be cached on first use instead.
             })
-            .then(() => self.skipWaiting())  // activate immediately, don't wait for old tab to close
+            // UX-A-12 (batch 48, 24 Dec 2026): the update moment is announced, not silent.
+            // Before: every new worker called skipWaiting() at once, so the page reloaded the moment it took over
+            // (index.html controllerchange), discarding anything typed. Now: the very first install still activates
+            // at once (nothing to replace); an update waits until the page shows "Update ready · Reload" and the
+            // user taps Reload (or the app is closed / hidden with nothing open, see index.html s2gWireUpdates),
+            // which posts { type: 'SKIP_WAITING' } below. Offline keeps working: the old worker and caches stay in
+            // charge until the new one activates.
+            .then(() => { if (!self.registration.active) return self.skipWaiting(); })
     );
+});
+
+// UX-A-12 (batch 48): the page asks the waiting worker to take over (user tapped Reload, or it was safe to apply).
+self.addEventListener('message', event => {
+    if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 

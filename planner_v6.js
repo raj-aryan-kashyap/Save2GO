@@ -894,14 +894,14 @@
         const pos = it => { const m = new Map(); (it.days || []).forEach((d, i) => (d.timeline || []).forEach(x => { if (!x.isSkipped && !m.has(String(x.rowid))) m.set(String(x.rowid), { i, d, t: x.sch_start, name: x.spot_name }); })); return m; };
         const b = pos(before), a = pos(after);
         const lbl = (it, i) => { const d = it.days[i]; return d && d.isSuggested ? 'an extra day' : `Day ${i + 1}`; };
-        const moves = [], retimed = [], gone = [], changedDates = new Set();
+        const moves = [], retimed = [], gone = [], changedDates = new Set(), movedTo = {};
         b.forEach((v, k) => {
             const n = a.get(k);
             if (!n) { gone.push(v.name); return; }
-            if (n.d.date !== v.d.date) { moves.push(`${v.name} → ${lbl(after, n.i)}`); changedDates.add(v.d.date); changedDates.add(n.d.date); }
+            if (n.d.date !== v.d.date) { moves.push(`${v.name} → ${lbl(after, n.i)}`); changedDates.add(v.d.date); changedDates.add(n.d.date); if (n.d.date) movedTo[n.d.date] = (movedTo[n.d.date] || 0) + 1; }
             else if (Math.abs(n.t - v.t) >= 15) { retimed.push(v.name); changedDates.add(n.d.date); }
         });
-        return { moves, retimed, gone, changedDates: [...changedDates].filter(Boolean) };
+        return { moves, retimed, gone, movedTo, changedDates: [...changedDates].filter(Boolean) };
     }
     function recalcBody(diff, res) {
         const L = [];
@@ -944,6 +944,9 @@
         const snap = {}; RECALC_KEYS.forEach(k => { snap[k] = real[k] === undefined ? undefined : JSON.parse(JSON.stringify(real[k])); });
         RECALC_KEYS.forEach(k => { real[k] = work[k]; });
         real._recalcChangedDates = diff.changedDates;
+        // UX-F-02 (batch 47, 24 Dec 2026): "2 moved" badges on the day chips that received stops. Kept in memory only
+        // (not synced): a day's badge clears when that day is viewed, all clear on Undo (snackbar, day, ⋯ menu).
+        window.__s2gMovedBadges = { itinId: real.id, counts: Object.assign({}, diff.movedTo) };
         _saveItineraries();
         syncItineraryToCloud(real, 'save');
         renderDetailViewTimeline();
@@ -951,6 +954,7 @@
         const label = recalcSummary(diff, res);
         const undo = () => {
             RECALC_KEYS.forEach(k => { if (snap[k] === undefined) delete real[k]; else real[k] = snap[k]; });
+            window.__s2gMovedBadges = null;                               // UX-F-02 (batch 47): badges go with Undo
             if (typeof activeItineraryDayTracker === 'number' && activeItineraryDayTracker >= real.days.length) activeItineraryDayTracker = Math.max(0, real.days.length - 1);
             _saveItineraries();
             syncItineraryToCloud(real, 'save');                           // I-02: Undo syncs too
@@ -999,6 +1003,11 @@
             body: `${plan.timeline.length} stop${plan.timeline.length !== 1 ? 's' : ''} on ${new Date(date + 'T12:00:00').toLocaleDateString(s2gUiLocale(), { weekday: 'short', day: 'numeric', month: 'short' })} · ${trip.km} km from your base · back around ${hhmm(plan.timeline[plan.timeline.length - 1].sch_end + back.min)}`,
             action: 'Add day' }) : true;
         if (!ok) return;
+        // UX-F-17 (batch 46, 24 Dec 2026): "Add as day" is undoable. Before: one tap added a day, its stops, a plan note
+        // and a config date, then toasted "Day trip added · Sat 21" with no way back except "Remove this day" (which
+        // left the note and did not bring the suggestion back). Now: the snackbar has Undo (9 s, shared s2gUndo service,
+        // also in Recent changes) that restores the days, config.dates and the plan notes, so the suggestion returns.
+        const undoSnap = JSON.stringify({ days: itin.days, dates: itin.config ? itin.config.dates : null, notes: itin._planNotes || null }), dayWas = activeItineraryDayTracker;
         itin.days.push({ date, timeline: plan.timeline, isDayTrip: true });
         itin.days.sort((a, b) => (a.date < b.date ? -1 : 1));
         if (itin.config && itin.config.dates && !itin.config.dates.includes(date)) itin.config.dates.push(date);
@@ -1008,7 +1017,16 @@
         syncItineraryToCloud(itin, 'save');
         activeItineraryDayTracker = itin.days.findIndex(d => d.date === date);
         renderDetailViewTimeline();
-        if (has('v6Toast')) v6Toast(`Day trip added · ${dayName(date)}`);
+        const undo = () => {
+            const u = JSON.parse(undoSnap);
+            itin.days = u.days; if (itin.config && u.dates) itin.config.dates = u.dates; if (u.notes) itin._planNotes = u.notes;
+            syncItineraryToCloud(itin, 'save');
+            activeItineraryDayTracker = Math.min(dayWas, itin.days.length - 1);
+            if (getActiveItinerary() && getActiveItinerary().id === itin.id) renderDetailViewTimeline();
+            if (has('v6Toast')) v6Toast('Undone');
+        };
+        if (has('v6Snack')) v6Snack(`Day trip to ${trip.label} added · ${dayName(date)}`, 'Undo', undo, 9000);
+        else if (has('v6Toast')) v6Toast(`Day trip added · ${dayName(date)}`);
     }
 
     // ════════════════════════════════════════════════════════════════════

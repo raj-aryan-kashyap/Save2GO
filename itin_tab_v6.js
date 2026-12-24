@@ -78,13 +78,48 @@
     function saveAndSync(it) { if (has('syncItineraryToCloud')) syncItineraryToCloud(it, 'save'); else if (has('_saveItineraries')) _saveItineraries(); }
     const snap = it => JSON.stringify(it.days);
     function restore(it, json, msg) { it.days = JSON.parse(json); saveAndSync(it); render(); if (msg) toast(msg); }
+    // UX-F-23 (batch 46, 24 Dec 2026): focus survives re-renders and sheet closes. Before: render() rebuilt the strip and
+    // the agenda, so the focused day tab / stop button was destroyed and focus fell to <body>; closing a sheet after an
+    // edit returned focus to a node that no longer existed. Now: the focused element is described (stop rowid + action,
+    // day key, action name or id) and the same control is focused again in the new DOM (the stop's main button if the
+    // exact control is gone, e.g. a Fix that no longer applies).
+    function focusLoc(el) {
+        if (!el || el === document.body || !el.isConnected || !el.closest) return null;
+        const li = el.closest('.v6-stop'), act = (el.dataset && el.dataset.act) || '';
+        if (li) return { rowid: li.dataset.rowid, i: +li.dataset.i, act: act || (el.classList.contains('v6-stop-main') ? 'open' : '') };
+        if (el.closest('#v6DayStrip')) { const b = el.closest('[data-day]'); return b ? { day: b.dataset.day } : null; }
+        if (act) return { act };
+        if (el.id) return { id: el.id };
+        return null;
+    }
+    function focusFromLoc(loc) {
+        if (!loc) return false;
+        const box = $('itineraryTimelineScrollContainer'); let el = null;
+        const q = (root, s) => { try { return root && root.querySelector(s); } catch (_) { return null; } };
+        if (loc.rowid != null) {
+            // the stop itself, else (moved to another day / removed) the stop now in its place, else the last one (RUI-80)
+            let li = q(box, `.v6-stop[data-rowid="${CSS.escape(String(loc.rowid))}"]`); const same = !!li;
+            if (!li && box) { const all = box.querySelectorAll('.v6-stop'); li = all[Math.min(loc.i || 0, all.length - 1)] || null; }
+            el = li && ((same && loc.act && q(li, `[data-act="${loc.act}"]`)) || q(li, '.v6-stop-main'));
+            if (!el) el = q(box, '[data-act="add"]');
+        }
+        else if (loc.day != null) { const s = $('v6DayStrip'); el = q(s, `[data-day="${loc.day}"]`) || q(s, '[aria-selected="true"]'); }
+        else if (loc.act) el = q(box, `[data-act="${loc.act}"]`);
+        else if (loc.id) el = $(loc.id);
+        if (!el || el.disabled) return false;
+        try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+        return document.activeElement === el;
+    }
 
     // ── trip status ──────────────────────────────────────────────────────────
     function tripInfo(it) {
         const rd = realDays(it).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
         const first = rd[0] && rd[0].date, last = rd.length ? rd[rd.length - 1].date : null;
         const t = today();
-        const all = rd.flatMap(d => d.timeline || []);
+        // UX-F-31 (batch 47, 24 Dec 2026): skipped stops leave the "x of y done" count. Before: a 12-stop trip with
+        // 2 skipped and 10 visited read "10 of 12 done" and never reached 100 %. Now: "10 of 10 done · 2 skipped".
+        const every = rd.flatMap(d => d.timeline || []);
+        const all = every.filter(s => !s.isSkipped), skipped = every.length - all.length;
         const done = all.filter(s => s.isDone).length;
         let status = !first ? 'upcoming' : t < first ? 'upcoming' : t > last ? 'past' : 'now';
         let next = null, nextDay = null;
@@ -99,7 +134,7 @@
         // UX-F-31 (batch 22): today falls between two trip days (a gap). Before: the badge borrowed the next day's
         // number ("Day 3 of 5"). Now: the card says "Between days · next is Day 3".
         const gap = status === 'now' && !rd.some(d => d.date === t);
-        return { rd, first, last, status, total: all.length, done, next, nextDay, dayNo, gap, days: rd.length };
+        return { rd, first, last, status, total: all.length, done, skipped, next, nextDay, dayNo, gap, days: rd.length };
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -181,6 +216,7 @@
         let backend = null; try { backend = (typeof BACKEND_URL !== 'undefined') ? BACKEND_URL : (typeof API_URL !== 'undefined' ? API_URL : null); } catch (_) {}
         if (!backend) return;
         const p = pending(); p[itin.id] = del ? 'delete' : 'save'; setPending(p);
+        if (typeof window.s2gUndoNoteSync === 'function') window.s2gUndoNoteSync();   // UX-0-07 (batch 52): "Undone · will sync when online"
         if (!navigator.onLine) { setSync(itin.id, 'offline'); return; }
         // UX-A-21 (batch 23, 22 Dec 2026): a profile made offline isn't on the sheet yet (or its name was taken
         // meanwhile): its trip changes wait in the queue and are sent after "Profile synced" (aap.js).
@@ -254,7 +290,29 @@
             if (p.cur) by[p.cur] = (by[p.cur] || 0) + p.amt;
         });
         const cur = Object.keys(by).sort((a, b) => by[b] - by[a])[0];
-        return { cur, amt: cur ? by[cur] : 0, unknown, counted };
+        return { cur, amt: cur ? by[cur] : 0, unknown, counted, by };   // UX-F-32 (batch 47): every currency, not just the main one
+    }
+    // UX-F-32 (batch 47, 24 Dec 2026): the trip total names every currency or says it is partial.
+    // Before: renderOverview summed per currency and showed only Object.keys(costs)[0], so a trip with €90 and £40 of
+    // entry fees read "≈ €90 entry fees" with no note; meals were left out silently. Now: 1–2 currencies are listed
+    // ("≈ €90 + £40"); with more, every amount is converted (shared _fetchFXRate cache, 24 h, offline = last rate) to
+    // one display currency: the home currency set in the Currency sheet, else the trip's biggest currency, and
+    // labelled "converted". A currency with no rate stays listed and the line says "partial: CHF 30 not converted".
+    // A caption says what is excluded: meals, stops without a price.
+    const fmtMoney = (a, cur) => (typeof window._cdFmtMoney === 'function' ? window._cdFmtMoney(a, cur, { whole: true }) : money(a, cur));
+    function displayCurrency(by) {
+        let home = null; try { home = localStorage.getItem('compass_home_currency') ? _homeCurrency : null; } catch (_) {}
+        return home || Object.keys(by).sort((a, b) => by[b] - by[a])[0] || null;
+    }
+    async function convertTotal(by, to) {
+        const out = { total: 0, missing: [], stale: false };
+        for (const c of Object.keys(by)) {
+            if (c === to) { out.total += by[c]; continue; }
+            let r = null; try { r = has('_fetchFXRate') ? await _fetchFXRate(c, to) : null; } catch (_) {}
+            if (r == null || !isFinite(r)) out.missing.push(c); else out.total += by[c] * r;
+            try { if (_fxStaleKeys[`${c}→${to}`]) out.stale = true; } catch (_) {}
+        }
+        return out;
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -406,7 +464,9 @@
         // UX-F-14 (batch 22, 21 Dec 2026): a failed load with trips already on the phone shows them plus one inline row.
         // Before: nothing said the list might be out of date. Now: "Couldn't refresh your trips · Try again".
         let lst = ''; try { lst = has('_getItinSyncState') ? _getItinSyncState().status : ''; } catch (_) {}
-        if (lst === 'error') html = `<div class="v6-trips-note is-warn" role="status"><span>${navigator.onLine === false ? "You're offline · showing trips saved on this phone" : "Couldn't refresh your trips · showing the copy on this phone"}</span><button data-act="retryload">Try again</button></div>` + html;
+        // UX-F-14 (batch 47, 24 Dec 2026): the note says how old the phone's copy is ("· last updated 3 h ago").
+        let lok = ''; try { lok = has('_itinLastOkText') ? _itinLastOkText() : ''; } catch (_) {}
+        if (lst === 'error') html = `<div class="v6-trips-note is-warn" role="status"><span>${navigator.onLine === false ? "You're offline · showing trips saved on this phone" : "Couldn't refresh your trips · showing the copy on this phone"}${lok ? ' · ' + lok.replace(/^L/, 'l') : ''}</span><button data-act="retryload">Try again</button></div>` + html;
         const sec = (title, arr, cls) => arr.length ? `<div class="v6-trips-sec ${cls || ''}">${title}</div>` + arr.map(card).join('') : '';
         html += sec('Happening now', groups.now) + sec('Upcoming', groups.upcoming);
         if (groups.past.length) {
@@ -475,7 +535,7 @@
             ${mid}
             ${stop ? `<div class="v6-trip-hit" id="${k}-h"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Stop: ${esc(stop)}</div>` : ''}
             ${ti.total ? `<div class="v6-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ''}
-            <div class="v6-trip-foot"><span id="${k}-f">${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span>${ti.status === 'past' ? `<button type="button" class="v6-trip-again" data-act="again" data-id="${esc(it.id)}" aria-describedby="${k}-t">Copy to new dates</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
+            <div class="v6-trip-foot"><span id="${k}-f">${ti.total ? `${ti.done} of ${ti.total} done${ti.skipped ? ` · ${ti.skipped} skipped` : ''}` : ti.skipped ? `${ti.skipped} skipped` : 'No stops yet'}</span>${ti.status === 'past' ? `<button type="button" class="v6-trip-again" data-act="again" data-id="${esc(it.id)}" aria-describedby="${k}-t">Copy to new dates</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
           </div>`;
     }
     async function tripWeather(arr) {
@@ -523,17 +583,26 @@
         let di = dayIdx();
         if (di >= it.days.length) { di = Math.max(0, it.days.length - 1); activeItineraryDayTracker = di; }
         const day = it.days[di];
+        // UX-F-23 (batch 46): remember what had focus inside the agenda or the day strip, and put it back after the rebuild
+        const ae = document.activeElement, stripEl = $('v6DayStrip');
+        const fl = ae && (box.contains(ae) || (stripEl && stripEl.contains(ae))) ? focusLoc(ae) : null;
+        try { return render0(it, box, di, day); } finally { if (fl) focusFromLoc(fl); }
+    }
+    function render0(it, box, di, day) {
         $('detailItineraryTitle').textContent = it.title || 'Trip';
         $('v6ItdSub').innerHTML = subLine(it);
         if (has('_syncDetailViewStarBtn')) _syncDetailViewStarBtn(it);
         if (has('_updateBurgerMenuUndoBtn')) _updateBurgerMenuUndoBtn();
         renderStrip(it, di);
-        if (overviewFor === it.id) { renderOverview(it, box); return; }
+        // UX-F-23 (batch 46): the agenda is the tab panel of the selected day tab
+        box.setAttribute('role', 'tabpanel');
+        box.setAttribute('aria-labelledby', overviewFor === it.id ? 'v6DayTab-ov' : 'v6DayTab-' + di);
+        if (overviewFor === it.id) { if ($('v6NowPill')) $('v6NowPill').hidden = true; renderOverview(it, box); return; }
         const key = `${it.id}:${di}`;
         const keepScroll = key === lastRenderedKey ? box.scrollTop : null;
         lastRenderedKey = key;
         box.innerHTML = '';
-        if (!day) { box.innerHTML = '<div class="v6-empty-card"><div class="v6-row-title">This trip has no days</div></div>'; return; }
+        if (!day) { if ($('v6NowPill')) $('v6NowPill').hidden = true; box.innerHTML = '<div class="v6-empty-card"><div class="v6-row-title">This trip has no days</div></div>'; return; }
         const T = day.timeline || [];
         retimeWarnOnly(it, day);
 
@@ -557,15 +626,18 @@
         const sum = document.createElement('div');
         sum.className = 'v6-ag-sum';
         const done = T.filter(x => x.isDone).length;
+        // UX-F-21 (batch 45, 24 Dec 2026): facts look like text, controls look like controls. Before: stops, time span,
+        // walking, cost and weather were five identical 28 px pills, and only the cost pill did anything. Now: the facts
+        // are one plain line with dot separators; the cost pill is the only pill, with an info icon, a 44 px hit area,
+        // and it opens an explanation line under the header (aria-expanded) instead of a 5 s toast.
+        // The day note is a button with a chevron and a 2-line clamp (full text in Day options).
+        const nStops = T.filter(x => !x.isSkipped).length;
         sum.innerHTML = `<div class="v6-ag-chips">
-              <span class="v6-chip">${T.filter(x => !x.isSkipped).length} stop${T.filter(x => !x.isSkipped).length !== 1 ? 's' : ''}${done ? ` · ${done} done` : ''}</span>
-              ${(() => { const A = T.filter(x => !x.isSkipped); return A.length ? `<span class="v6-chip">${fmtT(A[0].sch_start)}–${fmtT(A[A.length - 1].sch_end)}</span>` : ''; })()}<!-- UX-F-31 (batch 22): the span ignores skipped stops; before it started at a skipped first stop -->
-
-              ${walkKm >= 0.3 ? `<span class="v6-chip"><i class="fa-solid fa-person-walking"></i> ${s2gFmtDistance(walkKm * 1000)}</span>` : ''}
-              ${cost.cur ? `<button class="v6-chip" id="v6CostChip" data-act="cost" data-unknown="${cost.unknown}" aria-label="Estimated cost for this day">≈ ${money(cost.amt, cost.cur)}${cost.unknown ? '+' : ''}</button>` : ''}
-              <span class="v6-chip" id="detailDayWeatherBadge"></span>
+              <span class="v6-ag-facts"><span class="v6-ag-fact">${nStops} stop${nStops !== 1 ? 's' : ''}${done ? ` · ${done} done` : ''}</span>${(() => { const A = T.filter(x => !x.isSkipped); return A.length ? `<span class="v6-ag-fact">${fmtT(A[0].sch_start)}–${fmtT(A[A.length - 1].sch_end)}</span>` : ''; })()}${walkKm >= 0.3 ? `<span class="v6-ag-fact"><i class="fa-solid fa-person-walking" aria-hidden="true"></i> ${s2gFmtDistance(walkKm * 1000)} on foot</span>` : ''}<span class="v6-ag-fact" id="detailDayWeatherBadge"></span></span>
+              ${cost.cur ? `<button class="v6-chip v6-chip-act" id="v6CostChip" data-act="cost" data-unknown="${cost.unknown}" aria-expanded="false" aria-controls="v6CostNote" aria-label="Estimated cost for this day: ≈ ${money(cost.amt, cost.cur)}${cost.unknown ? ' or more' : ''}. How it's estimated"><span class="v6-cost-amt">≈ ${money(cost.amt, cost.cur)}${cost.unknown ? '+' : ''}</span><i class="fa-solid fa-circle-info" aria-hidden="true"></i></button>` : ''}
             </div>
-            ${day.note ? `<button class="v6-day-note" data-act="daynote"><i class="fa-regular fa-note-sticky"></i><span>${esc(day.note)}</span></button>` : ''}
+            ${cost.cur ? `<p class="v6-cost-note" id="v6CostNote" hidden>Entry prices per person, from your notes${cost.unknown ? ` · ${cost.unknown} stop${cost.unknown !== 1 ? 's have' : ' has'} no price — add one in the stop's details` : ''}. Meals not included.</p>` : ''}
+            ${day.note ? `<button class="v6-day-note" data-act="daynote" aria-label="Day note: ${esc(day.note)}. Open day options"><i class="fa-regular fa-note-sticky" aria-hidden="true"></i><span>${esc(day.note)}</span><i class="fa-solid fa-chevron-right v6-day-note-go" aria-hidden="true"></i></button>` : ''}
             <div class="v6-ag-actions">
               <button class="v6-btn v6-btn-ghost" data-act="map"${T.some(x => coords(hydrate(x))) ? '' : ' disabled'}><i class="fa-solid fa-map-location-dot"></i> Map</button>
               <button class="v6-btn v6-btn-ghost" data-act="route"${T.some(x => !x.isDone && !x.isSkipped) ? '' : ' disabled'}><i class="fa-solid fa-route"></i> Route</button>
@@ -583,6 +655,14 @@
             em.innerHTML = `<i class="fa-regular fa-calendar"></i><div class="v6-row-title">${day.isSuggested ? 'Nothing fits this extra day' : 'No stops planned'}</div><div class="v6-row-sub">Add spots from Saved spots to make stops.</div><button class="v6-btn v6-btn-primary" data-act="add"><i class="fa-solid fa-plus"></i> Add a stop</button>`;
             box.appendChild(em);
         } else {
+            // UX-F-24 (batch 45): 3+ stops without a map position (e.g. a shared copy) → one banner, not a "Fix" on every leg
+            const noLoc = T.filter(x => !x.isSkipped && !coords(hydrate(x))).map(hydrate);
+            const manyNoLoc = noLoc.length >= 3;
+            if (manyNoLoc) {
+                const bn = document.createElement('div'); bn.className = 'v6-noloc-banner';
+                bn.innerHTML = `<i class="fa-solid fa-circle-question" aria-hidden="true"></i><span>${noLoc.length} stops have no location, so travel times to them are guesses (~)</span>${has('s2gOpenApproxSheet') ? '<button type="button" class="v6-btn v6-btn-ghost" data-act="fixloc" data-stop="all">Add locations</button>' : ''}`;
+                box.appendChild(bn);
+            }
             const list = document.createElement('ol'); list.className = 'v6-ag'; list.setAttribute('aria-label', 'Stops');
             let html = '';
             T.forEach((x, i) => {
@@ -592,6 +672,16 @@
                     let pi = i - 1; while (pi >= 0 && T[pi].isSkipped) pi--;
                     const gap = pi >= 0 ? x.sch_start - T[pi].sch_end - (x._travelMin || 0) : 0;
                     const short = pi >= 0 && x._travelMin != null && x.sch_start - T[pi].sch_end < x._travelMin;
+                    // UX-F-24 (batch 45, 24 Dec 2026): a leg to or from a stop without a map position is a guess, so it
+                    // reads like one. Before: "15 min by train or car" (the planner's fallback, shown as a real estimate).
+                    // Now: "~15 min · no location" in the warning colour with a dashed question icon (not colour alone)
+                    // and a "Fix" button that opens "Add location"; with 3+ such stops one banner replaces the per-leg Fix.
+                    const unk = mode === 'unknown' || !coords(h) || (pi >= 0 && !coords(hydrate(T[pi])));
+                    if (unk) {
+                        const miss = !coords(h) ? h : hydrate(T[pi]);
+                        html += `<li class="v6-leg is-guess" aria-hidden="${i === 0}"><i class="fa-solid fa-circle-question" aria-hidden="true"></i>
+                        <span>~${durTxt(x._travelMin != null ? x._travelMin : 15)}${manyNoLoc ? '' : ' · no location'}</span>${!manyNoLoc && has('s2gOpenApproxSheet') ? `<button type="button" class="v6-leg-fix" data-act="fixloc" data-stop="${!coords(h) ? i : pi}" aria-label="Add a location for ${esc(miss.spot_name || 'this stop')}">Fix</button>` : ''}</li>`;
+                    } else
                     html += `<li class="v6-leg${short ? ' is-warn' : ''}" aria-hidden="${i === 0}"><i class="fa-solid ${mode === 'walk' ? 'fa-person-walking' : mode === 'transit' ? 'fa-train-subway' : 'fa-car-side'}"></i>
                         ${x._travelMin != null ? durTxt(x._travelMin) + (mode === 'walk' ? ' walk' : mode === 'transit' ? ' by transit' : ' by train or car') : ''}${i === 0 ? ' from your base' : ''}${gap >= 25 ? ` · ${durTxt(gap)} free` : ''}${short ? ' · tight' : ''}</li>`;
                 }
@@ -607,7 +697,9 @@
                     p && !x._meal ? `<span class="v6-tag">${p.free ? 'Free' : '≈ ' + money(p.amt, p.cur)}</span>` : '',
                     isStar(h) ? '<span class="v6-tag is-star"><i class="fa-solid fa-star"></i></span>' : '',
                 ].join('');
-                html += `<li class="v6-stop is-${st || 'plain'}${x._meal ? ' is-meal' : ''}" data-i="${i}" id="itin-timeline-card-${di}-${i}">
+                // UX-F-25 (batch 46): a warning comes with its one-tap fix (computed and checked on a copy of the day)
+                const fx = x._warn ? fixFor(it, di, i) : null;
+                html += `<li class="v6-stop is-${st || 'plain'}${x._meal ? ' is-meal' : ''}${fx ? ' has-fix' : ''}" data-i="${i}" data-rowid="${esc(String(x.rowid))}" id="itin-timeline-card-${di}-${i}">
                     <div class="v6-stop-time"><span>${fmtT(x.sch_start)}</span><small>${durTxt(x.sch_end - x.sch_start)}</small></div>
                     <button class="v6-stop-check" data-act="done" aria-label="${x.isDone ? 'Mark not visited' : 'Mark visited'}: ${esc(h.spot_name)}" aria-pressed="${!!x.isDone}"><i class="fa-solid fa-check"></i></button>
                     <div class="v6-stop-main" data-act="open" role="button" tabindex="0">
@@ -616,6 +708,7 @@
                       ${why}
                       ${tags ? `<div class="v6-stop-tags">${tags}</div>` : ''}
                     </div>
+                    ${fx ? `<button type="button" class="v6-stop-fix" data-act="fix" aria-label="${esc(fx.aria)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>${esc(fx.label)}</button>` : ''}
                     ${x.isDone || T.length < 2 ? '' : `<button class="v6-stop-grip" data-act="grip" aria-label="Reorder ${esc(h.spot_name)}: drag, or use the Up and Down arrow keys"><i class="fa-solid fa-grip-vertical"></i></button>`}
                   </li>`;
             });
@@ -634,6 +727,7 @@
             const target = box.querySelector('.v6-stop.is-now') || box.querySelector('.v6-stop.is-next') || box.querySelector('.v6-stop.is-overdue') || (T.some(x => x.isDone) ? box.querySelector('.v6-stop:not(.is-done)') : null);
             box.scrollTop = target ? Math.max(0, target.offsetTop - 120) : 0;
         });
+        nowPill(box, day);   // UX-F-36 (batch 45)
     }
     // Old banners use Title Case — bring their copy in line with V6
     function sentenceCase(root) {
@@ -662,31 +756,179 @@
             }
         });
     }
+    // UX-F-25 (batch 46, 24 Dec 2026): every stop warning gets a one-tap fix where one exists. Before: "Closed on
+    // Mondays", "Open 10:00–18:00 — outside this time", "Not enough time to get here (6 min short)" and "Overlaps the
+    // stop before" were plain text in the row and the sheet; the fixes lived elsewhere in the sheet and the user had to
+    // work out which one helped. Now: each candidate fix is tried on a COPY of the day (retime + the same warning check
+    // the agenda uses) and the first one that really clears this stop's warning is offered as a 44 px button in the row
+    // and under the warning in the stop sheet: let the times flow ("Start at 2:10 pm", unfixed stops), a new start
+    // inside the opening hours / after the stop before (non-booked stops; pins like any start edit), "Swap with the stop
+    // before / next", "Move to Day 3 · Tue" (first other day where the spot is open and the warning is gone; reuses
+    // bestSlot), booked stops → "Edit booking time", ends after the day → "Skip this stop". All run through the existing
+    // mutate / moveToDay paths, so the snackbar has Undo (batch 37 s2gUndo). No candidate → the sheet says "No quick fix".
+    function fixFor(it, di, i) {
+        const day = it && it.days && it.days[di]; const x = day && day.timeline && day.timeline[i];
+        if (!x || !x._warn || x.isDone || x.isSkipped) return null;
+        const id = String(x.rowid), name = hydrate(x).spot_name || 'this stop', w = String(x._warn), booked = x._bookedTime != null;
+        const T = day.timeline, dur = x.sch_end - x.sch_start;
+        const cur = () => { const d = active().days[dayIdx()]; const k = d.timeline.findIndex(y => String(y.rowid) === id); return { d, k, x: d.timeline[k] }; };
+        const clone = () => ({ date: day.date, timeline: JSON.parse(JSON.stringify(T)) });
+        const find = c => c.timeline.find(z => String(z.rowid) === id);
+        const clears = c => { retimeWarnOnly(it, c); const y = find(c); return !!y && !y._warn; };
+        const start0 = firstStart(day, it);
+        const c5 = m => Math.ceil(m / 5) * 5;
+        // 1. an unfixed stop whose stored time is stale: re-time the day the way any edit would
+        if (!isFixed(x)) {
+            const c = clone(); retime(it, c, start0); const y = find(c);
+            if (y && y.sch_start !== x.sch_start && clears(c))
+                return { label: `Start at ${fmtT(y.sch_start)}`, aria: `Fix: start ${name} at ${fmtT(y.sch_start)}, later stops move too`,
+                    run: () => mutate(() => `${name} · ${fmtT((cur().x || {}).sch_start)} · times updated`, () => {}) };
+        }
+        // 2. a new start time (opening hours, after the stop before, meal window) — not for booked stops
+        if (!booked) {
+            const S = [];
+            const m = w.match(/\((\d+) min short\)/); if (m) S.push(c5(x.sch_start + +m[1]));
+            let pi = i - 1; while (pi >= 0 && T[pi].isSkipped) pi--;
+            if (/^Overlaps/.test(w) && pi >= 0) S.push(c5(T[pi].sch_end + (x._travelMin || 0)));
+            if (P()) { const h = hydrate(x); const hr = P().hoursFor(h, P().catInfo(h.category), day.date);
+                (hr.ranges || []).forEach(r => { if (r[1] - r[0] < dur) return; let s0 = Math.min(Math.max(x.sch_start, r[0]), r[1] - dur); s0 = c5(s0); if (s0 + dur > r[1]) s0 -= 5; S.push(s0); }); }
+            const MW = { breakfast: [420, 630], lunch: [690, 870], dinner: [1080, 1290] }[x._meal];
+            if (MW && /for (breakfast|lunch|dinner)/.test(w)) S.push(x.sch_start < MW[0] ? MW[0] : MW[1] - 30);
+            const cand = [...new Set(S)].filter(v => v !== x.sch_start && v >= 0 && v < 1560).sort((a, b) => Math.abs(a - x.sch_start) - Math.abs(b - x.sch_start));
+            for (const st of cand) {
+                const c = clone(); const k = c.timeline.findIndex(z => String(z.rowid) === id); const [y] = c.timeline.splice(k, 1);
+                y.sch_start = st; y.sch_end = st + dur; y._pinned = true; y.isAnchored = true;
+                let at = c.timeline.findIndex(z => z.sch_start > st); if (at < 0) at = c.timeline.length; c.timeline.splice(at, 0, y);
+                retime(it, c, start0);
+                if (clears(c)) return { label: `Start at ${fmtT(st)}`, aria: `Fix: start ${name} at ${fmtT(st)} and keep that time`, run: () => setTime(cur, st, null) };
+            }
+        }
+        // 3. swap with a neighbour
+        for (const [j, lbl] of [[i - 1, 'the stop before'], [i + 1, 'the next stop']]) {
+            if (j < 0 || j >= T.length || T[j].isDone || T[j].isSkipped) continue;
+            const c = clone(); const [y] = c.timeline.splice(i, 1); c.timeline.splice(j, 0, y); retime(it, c, start0);
+            if (clears(c)) return { label: `Swap with ${lbl}`, aria: `Fix: swap ${name} with ${hydrate(T[j]).spot_name || lbl}`, run: () => moveStop(i, j) };
+        }
+        // 4. another day where it is open and fits (not for booked stops)
+        if (!booked && !day.isSuggested) {
+            const t = day.date < today() ? '' : today();   // a future day never moves into the past (a past trip may)
+            const days = it.days.map((d, k) => ({ d, k })).filter(o => o.k !== di && !o.d.isSuggested && o.d.date && o.d.date >= t)
+                .sort((a, b) => Math.abs(a.k - di) - Math.abs(b.k - di) || a.k - b.k);
+            for (const o of days) {
+                const tc = { date: o.d.date, timeline: JSON.parse(JSON.stringify(o.d.timeline || [])) };
+                const y = JSON.parse(JSON.stringify(x)); y._pinned = false; y.isAnchored = false; delete y._warn;
+                const sB = firstStart(tc, it), pos = bestSlot(it, tc, y);
+                tc.timeline.splice(pos, 0, y); retime(it, tc, sB);
+                if (clears(tc)) { const wd = fmtD(o.d.date, { weekday: 'short' });
+                    return { label: `Move to Day ${o.k + 1} · ${wd}`, aria: `Fix: move ${name} to Day ${o.k + 1}, ${fmtD(o.d.date, { weekday: 'long', day: 'numeric', month: 'long' })}`, run: () => moveToDay(cur, o.k) }; }
+            }
+        }
+        // 5. booked: the time is the user's, so only offer to edit it
+        if (booked) return { label: 'Edit booking time', aria: `Fix: edit the booking time of ${name}`, run: () => {
+            const sh = $('v6ItSheet'); if (!(sh && sh.classList.contains('is-open'))) openStop(cur().k);
+            setTimeout(() => { const body = $('v6ItBody'); toggleSec(body, 'book', true); const f = body && body.querySelector('[data-f="booked"]'); if (f) f.focus(); }, 320); } };
+        // 6. ends after your day and nothing else helps: skip it (stays on the list, reversible)
+        if (/^Ends after/.test(w)) return { label: 'Skip this stop', aria: `Fix: skip ${name}`, run: () => { closeSheet(); mutate(`Skipped ${name}`, (it2, d) => { const k = d.timeline.findIndex(z => String(z.rowid) === id); if (k >= 0) d.timeline[k].isSkipped = true; }); } };
+        return null;
+    }
+    function warnBlock(x, di, k) {
+        const fx = x._warn ? fixFor(active(), di, k) : null, h = hydrate(x);
+        // "Advance booking recommended", "An advance online reservation is mandatory" → yes; "No booking required" → no
+        const br = String(h.booking_requirement || ''), brNeed = /(book|reserv)/i.test(br) && /(recommend|required|mandatory|must|essential|advis)/i.test(br) && !/^\s*no\b|not (required|needed)|\bno (entry|admission|booking)/i.test(br);
+        const needsBook = !x.isDone && !x.isSkipped && x._bookedTime == null && !x._ticketCode && brNeed;
+        const tu = String(x._ticketUrl || h.ticket_url || '');
+        return (x._warn ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>${esc(x._warn)}</span></div>`
+            + (fx ? `<button type="button" class="v6-btn v6-btn-ghost v6-st-fix" data-a="fix" aria-label="${esc(fx.aria)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ${esc(fx.label)}</button>`
+                : `<p class="v6-st-nofix">No quick fix for this one.${x._bookedTime == null ? ' Try “Swap for something similar” under Change.' : ''}</p>`) : '')
+            + (needsBook ? `<div class="v6-st-book"><span><i class="fa-solid fa-ticket" aria-hidden="true"></i> ${/recommend|advis/i.test(br) ? 'Booking recommended' : 'Needs booking'}</span>${/^https?:\/\//i.test(tu) ? `<a class="v6-btn v6-btn-ghost" href="${esc(tu)}" target="_blank" rel="noopener noreferrer">Book now <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>` : ''}<button type="button" class="v6-btn v6-btn-ghost" data-a="addbook">Add booking</button></div>` : '');
+    }
     async function convertCost(cost) {
         let home = null; try { home = _homeCurrency; } catch (_) {}
         if (!cost.cur || !home || home === cost.cur || !has('_fetchFXRate')) return;
         const r = await _fetchFXRate(cost.cur, home);
         const chip = $('v6CostChip');
-        if (r && chip) chip.textContent = `≈ ${money(cost.amt, cost.cur)} · ${money(cost.amt * r, home)}${cost.unknown ? '+' : ''}`;
+        const amt = chip && (chip.querySelector('.v6-cost-amt') || chip);   // UX-F-21 (batch 45): keep the info icon
+        if (r && amt) amt.textContent = `≈ ${money(cost.amt, cost.cur)} · ${money(cost.amt * r, home)}${cost.unknown ? '+' : ''}`;
     }
     function renderStrip(it, di) {
         const strip = $('v6DayStrip'); if (!strip) return;
         const t = today();
         const ov = overviewFor === it.id;
-        strip.innerHTML = `<button role="tab" aria-selected="${ov}" class="v6-dchip v6-dchip-ov${ov ? ' is-on' : ''}" data-day="ov"><span><i class="fa-solid fa-table-list"></i></span><small>All days</small></button>` + it.days.map((d, i) => {
+        // UX-F-23 (batch 46, 24 Dec 2026): a real tablist. Before: 11 tab stops on a 10-day trip (every chip tabindex 0),
+        // no arrow keys, no tab panel, "+ Day" inside the tablist as if it were a day, and a tap rebuilt the strip so
+        // focus fell to <body>. Now: the day tabs sit in an inner role="tablist" (display: contents, same layout), only
+        // the selected tab is in the Tab order (roving tabindex), Left/Right/Home/End move and select, the agenda is
+        // role="tabpanel" labelled by the selected tab, "+ Day" is a plain button after the list, and focus is restored
+        // onto the new selected tab after the re-render (render() → focusFromLoc).
+        strip.removeAttribute('role'); strip.removeAttribute('aria-label');
+        const tabAttr = (on, key) => `role="tab" id="v6DayTab-${key}" aria-selected="${on}" aria-controls="itineraryTimelineScrollContainer" tabindex="${on ? 0 : -1}"`;
+        // UX-F-02 (batch 47, 24 Dec 2026): "2 moved" on the chips of days that received stops from "Move unfinished
+        // stops". A day's badge clears once that day is viewed; Undo clears all.
+        const mb = window.__s2gMovedBadges && window.__s2gMovedBadges.itinId === it.id ? window.__s2gMovedBadges.counts : null;
+        if (mb && !ov && it.days[di]) delete mb[it.days[di].date];
+        strip.innerHTML = `<div class="v6-dtabs" role="tablist" aria-label="Days"><button ${tabAttr(ov, 'ov')} class="v6-dchip v6-dchip-ov${ov ? ' is-on' : ''}" data-day="ov"><span><i class="fa-solid fa-table-list"></i></span><small>All days</small></button>` + it.days.map((d, i) => {
             const isT = d.date === t;
             const lbl = d.isSuggested ? 'Extra' : `Day ${i + 1}`;
             const done = (d.timeline || []).length && d.timeline.every(x => x.isDone || x.isSkipped);
-            return `<button role="tab" aria-selected="${!ov && i === di}" class="v6-dchip${!ov && i === di ? ' is-on' : ''}${isT ? ' is-today' : ''}${d.isSuggested ? ' is-extra' : ''}${d.isDayTrip ? ' is-trip' : ''}" data-day="${i}" title="${esc(d.name || '')}">
-                <span>${lbl}${done ? ' <i class="fa-solid fa-check"></i>' : ''}</span><small>${d.name ? esc(String(d.name).slice(0, 14)) : isT ? 'Today' : fmtD(d.date, { weekday: 'short', day: 'numeric' })}</small></button>`;
-        }).join('') + `<button class="v6-dchip v6-dchip-add" data-day="add" aria-label="Add a day"><span><i class="fa-solid fa-plus"></i></span><small>Day</small></button>`;
+            return `<button ${tabAttr(!ov && i === di, i)} class="v6-dchip${!ov && i === di ? ' is-on' : ''}${isT ? ' is-today' : ''}${d.isSuggested ? ' is-extra' : ''}${d.isDayTrip ? ' is-trip' : ''}" data-day="${i}" title="${esc(d.name || '')}" aria-label="${lbl}, ${d.name ? esc(d.name) + ', ' : ''}${fmtD(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}${isT ? ', today' : ''}${done ? ', all done' : ''}${mb && mb[d.date] ? `, ${mb[d.date]} stop${mb[d.date] !== 1 ? 's' : ''} moved here` : ''}">
+                <span>${lbl}${done ? ' <i class="fa-solid fa-check"></i>' : ''}</span><small>${d.name ? esc(String(d.name).slice(0, 14)) : isT ? 'Today' : fmtD(d.date, { weekday: 'short', day: 'numeric' })}</small>${mb && mb[d.date] ? `<b class="v6-dchip-moved" aria-hidden="true"><i class="fa-solid fa-arrow-turn-down"></i> ${mb[d.date]} moved</b>` : ''}</button>`;
+        }).join('') + `</div><button type="button" class="v6-dchip v6-dchip-add" data-day="add" aria-label="Add a day"><span><i class="fa-solid fa-plus"></i></span><small>Day</small></button>`;
         strip.onclick = e => {
             const b = e.target.closest('[data-day]'); if (!b) return;
             if (b.dataset.day === 'ov') { overviewFor = it.id; return render(); }
             if (b.dataset.day === 'add') return addDaySheet();
             overviewFor = null; activeItineraryDayTracker = +b.dataset.day; render();
         };
+        strip.onkeydown = e => {   // UX-F-23 (batch 46): arrows / Home / End move between days and select (automatic activation)
+            const b = e.target.closest && e.target.closest('[role="tab"]'); if (!b) return;
+            const tabs = [...strip.querySelectorAll('[role="tab"]')], i = tabs.indexOf(b);
+            const n = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key]; if (n == null) return;
+            e.preventDefault();
+            const t = tabs[(n + tabs.length) % tabs.length];
+            try { t.focus({ preventScroll: true }); } catch (_) { t.focus(); }
+            t.click();
+        };
         const on = strip.querySelector('.is-on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+        // UX-F-36 (batch 45, 24 Dec 2026): a 16 px fade on whichever side has more days. Before: no scrollbar and no edge
+        // cue, so on a 360 px phone Day 4+ of a 7-day trip were off-screen with nothing saying so. The full day name is
+        // now in each chip's aria-label (the visible sub-label is still cut to 14 characters).
+        const fade = () => { const m = strip.scrollWidth - strip.clientWidth; strip.classList.toggle('is-fade-l', strip.scrollLeft > 4); strip.classList.toggle('is-fade-r', m > 4 && strip.scrollLeft < m - 4); };
+        strip.onscroll = fade; fade(); requestAnimationFrame(fade);
+        if (!strip.__fadeRO && window.ResizeObserver) { strip.__fadeRO = new ResizeObserver(() => fade()); strip.__fadeRO.observe(strip); }
+    }
+    // UX-F-36 (batch 45, 24 Dec 2026): "Jump to now" pill. Before: the agenda scrolled to the now / next stop only on open;
+    // after scrolling away there was no way back but scrolling. Now: on today's day, when the Now / Up next / first
+    // Overdue stop is out of view, a 44 px pill "Up next · Louvre 14:30 ↓" sits at the bottom of the agenda; one tap
+    // scrolls to that stop (instant with Reduce Motion) and flashes it for 600 ms. Hidden while a snackbar shows.
+    function nowPill(box, day) {
+        const wrap = box.parentElement; if (!wrap) return;
+        let pill = $('v6NowPill');
+        if (!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.id = 'v6NowPill'; pill.className = 'v6-now-pill'; pill.hidden = true; wrap.appendChild(pill); }
+        const target = day && day.date === today() ? (box.querySelector('.v6-stop.is-now') || box.querySelector('.v6-stop.is-overdue') || box.querySelector('.v6-stop.is-next')) : null;
+        const upd = () => {
+            if (!target || !target.isConnected) { pill.hidden = true; return; }
+            const b = box.getBoundingClientRect(), r = target.getBoundingClientRect();
+            const above = r.bottom < b.top + 8, below = r.top > b.bottom - 60;
+            pill.hidden = !(above || below);
+            if (pill.hidden) return;
+            const kind = target.classList.contains('is-now') ? 'Now' : target.classList.contains('is-overdue') ? 'Overdue' : 'Up next';
+            const name = (target.querySelector('.v6-stop-name') || {}).textContent || '';
+            const time = (target.querySelector('.v6-stop-time span') || {}).textContent || '';
+            const arrow = above ? 'up' : 'down';
+            pill.innerHTML = `<span>${esc(kind)} · <b>${esc(name.trim())}</b> ${esc(time)}</span><i class="fa-solid fa-arrow-${arrow}" aria-hidden="true"></i>`;
+            pill.setAttribute('aria-label', `Jump to ${kind.toLowerCase()}: ${name.trim()}, ${time}`);
+        };
+        pill.onclick = () => {
+            if (!target || !target.isConnected) return;
+            const rm = typeof window.s2gReduceMotion === 'function' ? window.s2gReduceMotion() : matchMedia('(prefers-reduced-motion: reduce)').matches;
+            box.scrollTo({ top: Math.max(0, target.offsetTop - 120), behavior: rm ? 'auto' : 'smooth' });
+            target.classList.remove('is-flash'); void target.offsetWidth; target.classList.add('is-flash');
+            setTimeout(() => target.classList.remove('is-flash'), 600);
+            const f = target.querySelector('.v6-stop-main'); if (f) try { f.focus({ preventScroll: true }); } catch (_) {}
+            setTimeout(upd, rm ? 0 : 400);
+        };
+        box.onscroll = upd;
+        requestAnimationFrame(() => requestAnimationFrame(upd));
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -704,8 +946,14 @@
         const rd = it.days.map((d, i) => ({ d, i })).filter(o => !o.d.isSuggested);
         const st = rd.map(o => Object.assign({ o }, dayStats(it, o.d)));
         const tot = st.reduce((a, x) => ({ n: a.n + x.n, done: a.done + x.done, walk: a.walk + x.walk }), { n: 0, done: 0, walk: 0 });
-        const costs = {}; st.forEach(x => { if (x.cost.cur) costs[x.cost.cur] = (costs[x.cost.cur] || 0) + x.cost.amt; });
-        const cur = Object.keys(costs)[0];
+        // UX-F-32 (batch 47): every currency of every day (was: each day's main currency, then only the first)
+        const costs = {}; let unpriced = 0, priced = 0;
+        st.forEach(x => { unpriced += x.cost.unknown; priced += x.cost.counted; Object.keys(x.cost.by || {}).forEach(c => { costs[c] = (costs[c] || 0) + x.cost.by[c]; }); });
+        const curs = Object.keys(costs).filter(c => costs[c] > 0).sort((a, b) => costs[b] - costs[a]);
+        const dispCur = curs.length ? displayCurrency(costs) : null;
+        const listTxt = curs.map(c => fmtMoney(costs[c], c)).join(' + ');
+        const capParts = ['Entry fees only, meals not included'];
+        if (unpriced) capParts.push(`${unpriced} stop${unpriced !== 1 ? 's' : ''} without a price`);
         const t = today();
         const wrap = document.createElement('div'); wrap.className = 'v6-ov';
         wrap.innerHTML = `
@@ -714,8 +962,9 @@
             <div><b>${tot.n}</b><span>stops</span></div>
             <div><b>${tot.done}</b><span>done</span></div>
             <div><b>${(() => { const f = s2gFmtDistance(tot.walk * 1000).split('\u00a0'); return f[0] + '</b><span>' + (f[1] || 'km') + ' on foot'; })()}</span></div>
-            ${cur ? `<div><b>≈ ${money(costs[cur], cur)}</b><span>entry fees</span></div>` : ''}
+            ${curs.length ? `<div class="v6-ov-cost"><b id="v6OvCost">≈ ${esc(listTxt)}</b><span id="v6OvCostLbl">entry fees</span></div>` : ''}
           </div>
+          ${curs.length ? `<p class="v6-ov-cap" id="v6OvCap" role="status">${esc(capParts.join(' · '))}</p>` : ''}
           ${it.config && it.config.base && it.config.base.source !== 'centre' ? `<div class="v6-row-sub" style="margin:2px 4px 0">Staying at ${esc(it.config.base.label)}</div>` : ''}
           <div class="v6-grp v6-ov-days">${st.map(x => `
             <button class="v6-row" data-act="ovday" data-day="${x.o.i}">
@@ -726,6 +975,22 @@
               <i class="fa-solid fa-chevron-right v6-row-ico"></i></button>`).join('')}
           </div>`;
         box.appendChild(wrap);
+        if (curs.length > 1 && dispCur) {   // UX-F-32 (batch 47): convert after paint; the unconverted list stays if FX fails
+            convertTotal(costs, dispCur).then(r => {
+                const b = $('v6OvCost'), l = $('v6OvCostLbl'), cap = $('v6OvCap'); if (!b || !b.isConnected) return;
+                const ok = curs.filter(c => !r.missing.includes(c));
+                const conv = fmtMoney(r.total, dispCur);
+                if (curs.length > 2) {
+                    if (!r.missing.length) { b.textContent = `≈ ${conv}`; l.textContent = 'entry fees, converted'; }
+                    else if (ok.length) { b.textContent = `≈ ${conv} + ${r.missing.map(c => fmtMoney(costs[c], c)).join(' + ')}`; l.textContent = 'entry fees, partly converted'; }
+                    else { b.textContent = `≈ ${listTxt}`; }
+                }
+                const extra = [];
+                if (!r.missing.length) extra.push(`≈ ${conv} in total, converted to ${dispCur}${r.stale ? ' at an older offline rate' : " at today's rate"}`);
+                else extra.push(`Partial: ${r.missing.map(c => fmtMoney(costs[c], c)).join(', ')} not converted (no rate${navigator.onLine === false ? ' offline' : ''})`);
+                if (cap) cap.textContent = extra.concat(capParts).join(' · ');
+            });
+        }
         const trip = (it._planNotes && it._planNotes.trip) || [];
         if (trip.length || (it._planNotes && (it._planNotes.dayTrips || []).length)) {
             const n = has('v6PlanNotesEl') ? v6PlanNotesEl(it, { date: '__none__' }) : null;
@@ -778,17 +1043,23 @@
     function openDayOptions(focusNote) {
         const it = active(); const di = dayIdx(); const day = it && it.days[di]; if (!day) return;
         const n = (day.timeline || []).length, done = (day.timeline || []).filter(x => x.isDone).length;
+        const was = { name: day.name || '', note: day.note || '', date: day.date };   // UX-F-17 (batch 46)
         openSheet(`Day ${di + 1} · ${fmtD(day.date)}`, `
           <div class="v6-grp">
             <label class="v6-row v6-row-stack"><span class="v6-row-title">Name</span><input class="v6-input" id="v6DayName" maxlength="40" value="${esc(day.name || '')}" placeholder="Versailles day"></label>
             <label class="v6-row v6-row-stack"><span class="v6-row-title">Note</span><textarea class="v6-input" id="v6DayNote" rows="2" maxlength="300" placeholder="Pick up museum pass at 9">${esc(day.note || '')}</textarea></label>
+            <p class="v6-st-saved" id="v6DaySaved" role="status" aria-live="polite"></p>
           </div>
           <div class="v6-grp">
             <button class="v6-row" data-d="plan"><i class="fa-solid fa-wand-magic-sparkles v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Plan this day again</span><span class="v6-row-sub">Keeps visited, booked and pinned stops</span></span></button>
             <button class="v6-row" data-d="share"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share or add to calendar</span></span></button>
             <button class="v6-row v6-danger" data-d="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove this day</span><span class="v6-row-sub">${n ? `${n} stop${n !== 1 ? 's' : ''}${done ? `, ${done} done` : ''} will be removed` : 'It has no stops'}</span></span></button>
           </div>`, body => {
-            const save = () => { const nm = $('v6DayName').value.trim(), nt = $('v6DayNote').value.trim(); if ((day.name || '') === nm && (day.note || '') === nt) return; if (nm) day.name = nm; else delete day.name; if (nt) day.note = nt; else delete day.note; saveAndSync(it); toast('Saved on this phone'); };   // UX-F-15 (batch 12): was "Saved"
+            // UX-F-17 (batch 46, 24 Dec 2026): one Undo per edit session. Before: every blur toasted "Saved on this phone"
+            // with no Undo. Now: the sheet's own status line says "Saved on this phone" (polite live region, no toast) and
+            // when the sheet closes with a changed name or note, one snackbar "Day 2 name changed" offers Undo, which
+            // puts back both values (found by date, so it still works after another Undo replaced the day objects).
+            const save = () => { const nm = $('v6DayName').value.trim(), nt = $('v6DayNote').value.trim(); if ((day.name || '') === nm && (day.note || '') === nt) return; if (nm) day.name = nm; else delete day.name; if (nt) day.note = nt; else delete day.note; saveAndSync(it); const s = $('v6DaySaved'); if (s) s.textContent = 'Saved on this phone'; };
             $('v6DayName').onchange = () => { save(); render(); };
             $('v6DayNote').onchange = () => { save(); render(); };
             if (focusNote) setTimeout(() => $('v6DayNote').focus(), 320);
@@ -799,6 +1070,15 @@
                 if (a === 'plan') { closeSheet(); if (has('v6PlanDayAgain')) v6PlanDayAgain(it.id, di); return; }
                 if (a === 'remove') return removeDay(di);
             });
+        }, () => {
+            const nm = day.name || '', nt = day.note || '';
+            if (nm === was.name && nt === was.note) return;
+            const what = nm !== was.name && nt !== was.note ? 'name and note' : nm !== was.name ? 'name' : 'note';
+            snack(`Day ${di + 1} ${what} changed`, 'Undo', () => {
+                const d = it.days.find(x => x.date === was.date && !x.isSuggested) || day;
+                if (was.name) d.name = was.name; else delete d.name; if (was.note) d.note = was.note; else delete d.note;
+                saveAndSync(it); render(); toast('Undone');
+            }, 9000);
         });
     }
     function removeDay(di) {
@@ -819,13 +1099,21 @@
         const a = b.dataset.act;
         if (a === 'done') return toggleDone(i);
         if (a === 'open') return openStop(i);
+        if (a === 'fix') { const fx = fixFor(active(), dayIdx(), i); if (fx) fx.run(); return; }   // UX-F-25 (batch 46)
         if (a === 'route') return routeInMaps();
         if (a === 'add') return openAddStop();
         if (a === 'share') return openShare();
         if (a === 'map') return viewDayOnMap();
         if (a === 'dayopts' || a === 'daynote') return openDayOptions(a === 'daynote');
         if (a === 'ovday') { overviewFor = null; activeItineraryDayTracker = +b.dataset.day; return render(); }
-        if (a === 'cost') { const u = +b.dataset.unknown; return toast(`Entry prices per person, from your notes${u ? ` · ${u} stop${u !== 1 ? 's have' : ' has'} no price — add one in the stop's details` : ''}. Meals not included.`, 5000); }
+        // UX-F-21 (batch 45): the cost pill opens / closes an explanation line (was a 5 s toast)
+        if (a === 'cost') { const n = $('v6CostNote'); if (n) { n.hidden = !n.hidden; b.setAttribute('aria-expanded', String(!n.hidden)); } return; }
+        if (a === 'fixloc') {   // UX-F-24 (batch 45): open "Add location" for the stop(s) without a map position
+            const it = active(), T = (it && it.days[dayIdx()] || {}).timeline || [];
+            const sp = (b.dataset.stop === 'all' ? T.filter(x => !x.isSkipped) : [T[+b.dataset.stop]]).filter(Boolean).map(hydrate).filter(h => !coords(h));
+            if (sp.length && has('s2gOpenApproxSheet')) return s2gOpenApproxSheet(it.city, sp);
+            return;
+        }
     }
 
     // ── 5. undoable mutations ────────────────────────────────────────────────
@@ -868,6 +1156,34 @@
                 moveStop(i, j, { focusGrip: true });
             };
         });
+        // UX-F-06 (batch 47, 24 Dec 2026): long-press anywhere on a movable stop starts the drag on touch.
+        // Before: only the 32–44 px grip could start a drag, so a finger on the stop's name just scrolled.
+        // Now: hold 450 ms without moving (> 8 px cancels: that is a scroll) → a haptic tick and the row lifts; drag
+        // as with the grip (same scroll-aware engine, cancel snaps back). The tap that ends a long-press does not open
+        // the stop sheet. Move up / Move down / Move to day in the stop sheet and the grip stay as alternatives.
+        box.querySelectorAll('.v6-stop').forEach(li => {
+            if (!li.querySelector('[data-act="grip"]')) return;   // same rule as the grip: not visited, day has 2+ stops
+            li.addEventListener('pointerdown', ev => {
+                if (ev.pointerType !== 'touch' || ev.target.closest('[data-act="grip"]') || ev.target.closest('a, input, textarea')) return;
+                const x0 = ev.clientX, y0 = ev.clientY, pid = ev.pointerId; let lastY = y0, timer = 0;
+                const off = () => { clearTimeout(timer); li.removeEventListener('pointermove', mv); li.removeEventListener('pointerup', off); li.removeEventListener('pointercancel', off); };
+                const mv = e => { lastY = e.clientY; if (Math.abs(e.clientX - x0) > 8 || Math.abs(e.clientY - y0) > 8) off(); };
+                li.addEventListener('pointermove', mv); li.addEventListener('pointerup', off); li.addEventListener('pointercancel', off);
+                timer = setTimeout(() => {
+                    off();
+                    if (!li.isConnected) return;
+                    if (has('s2gHaptic')) s2gHaptic('medium');
+                    box.__lpDrag = true;
+                    // the release must not count as a tap on the row
+                    const eat = e => { e.stopPropagation(); e.preventDefault(); };
+                    document.addEventListener('click', eat, { capture: true, once: true });
+                    startDrag({ clientY: lastY, pointerId: pid, button: 0, preventDefault() {}, onEnd: () => { box.__lpDrag = false; setTimeout(() => document.removeEventListener('click', eat, { capture: true }), 350); } }, li, box);
+                }, 450);
+            });
+            li.addEventListener('contextmenu', e => { if (box.__lpDrag) e.preventDefault(); });
+        });
+        // while a long-press drag runs, the finger must not scroll the list (the engine scrolls at the edges)
+        if (!box.__lpTouch) { box.__lpTouch = true; box.addEventListener('touchmove', e => { if (box.__lpDrag) e.preventDefault(); }, { passive: false }); }
     }
     function startDrag(ev, li, box) {
         if (ev.button != null && ev.button > 0) return;
@@ -905,6 +1221,7 @@
             ended = true; cancelAnimationFrame(raf);
             document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', finish); document.removeEventListener('pointercancel', finish);
             items.forEach(el => { el.style.transform = ''; }); li.classList.remove('is-drag');
+            if (ev.onEnd) ev.onEnd();                              // UX-F-06 (batch 47): long-press drag ended
             if (e.type === 'pointercancel') return;                // DET-60: interrupted → snap back, nothing moves
             if (to !== from) moveStop(from, to);
         };
@@ -938,8 +1255,10 @@
     // ════════════════════════════════════════════════════════════════════
     //  Generic V6 sheet
     // ════════════════════════════════════════════════════════════════════
-    let sheetOnClose = null;
+    let sheetOnClose = null, sheetOpener = null;
     function openSheet(title, html, onBind, onClose) {
+        // UX-F-23 (batch 46): remember the opener by what it is, not by node (the agenda may re-render while the sheet is open)
+        if (!$('v6ItSheet').classList.contains('is-open')) sheetOpener = focusLoc(document.activeElement);
         $('v6ItTitle').textContent = title;
         $('v6ItBody').innerHTML = html;
         $('v6ItOverlay').classList.remove('hidden');
@@ -955,6 +1274,10 @@
         const inItin = (function () { try { return activeTabID === 'itinerary'; } catch (_) { return true; } })();
         if (has('_setFabsVisible') && !inItin) setTimeout(() => _setFabsVisible(true), 200);
         if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
+        // UX-F-23 (batch 46): back_v6.js returns focus to the opener node; if that node was replaced by a re-render
+        // (Done, Move, a time edit…), focus the same control in the new agenda instead of leaving it on <body>.
+        const loc = sheetOpener; sheetOpener = null;
+        if (loc) setTimeout(() => { const a = document.activeElement; if ($('v6ItSheet').classList.contains('is-open')) return; if (!a || a === document.body || !a.isConnected || $('v6ItSheet').contains(a)) focusFromLoc(loc); }, 140);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -982,7 +1305,7 @@
             <button type="button" class="v6-row v6-st-disc" aria-expanded="${openSec(k)}" aria-controls="v6StSec-${k}"><i class="fa-solid ${ico} v6-row-ico" aria-hidden="true"></i><span class="v6-row-main"><span class="v6-row-title">${title}</span><span class="v6-row-sub" data-sum="${k}">${sum}</span></span><i class="fa-solid fa-chevron-down v6-row-ico v6-st-chev" aria-hidden="true"></i></button>
             <div class="v6-st-panel" id="v6StSec-${k}"${openSec(k) ? '' : ' hidden'}>${body}</div></div>`;
         const html = `
-          <div data-warn>${x._warn ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(x._warn)}</div>` : ''}</div>
+          <div data-warn>${warnBlock(x, di, i)}</div>
           <div class="v6-st-head"><div class="v6-row-sub" data-headsub>${esc(String(h.category || '').split(',')[0])} · Day ${di + 1} · ${fmtT(x.sch_start)}–${fmtT(x.sch_end)}</div>
             ${stripReason(x._reason) ? `<div class="v6-stop-why">${esc(stripReason(x._reason))}</div>` : ''}</div>
           <div class="v6-st-quick">
@@ -1019,7 +1342,9 @@
         const id = String(x.rowid);
         const cur = () => { const d = active().days[dayIdx()]; const k = d.timeline.findIndex(y => String(y.rowid) === id); return { d, k, x: d.timeline[k] }; };
         openSheet(h.spot_name, html, body => {
-            body.querySelectorAll('[data-a]').forEach(b => b.onclick = () => stopAction(b.dataset.a, cur));
+            body.querySelectorAll('[data-a]').forEach(b => { if (!b.closest('[data-warn]')) b.onclick = () => stopAction(b.dataset.a, cur); });
+            // UX-F-25 (batch 46): the warning block is re-drawn in place, so its Fix / Add booking buttons are delegated
+            body.querySelector('[data-warn]').onclick = e => { const b = e.target.closest('button[data-a]'); if (b) stopAction(b.dataset.a, cur); };
             body.querySelectorAll('.v6-st-disc').forEach(b => b.onclick = () => { const k = b.closest('[data-sec]').dataset.sec; toggleSec(body, k); });
             body.querySelectorAll('[data-move]').forEach(b => b.onclick = () => moveToDay(cur, +b.dataset.move));
             const f = n => body.querySelector(`[data-f="${n}"]`);
@@ -1052,6 +1377,8 @@
         if (a === 'done') { closeSheet(); return toggleDone(c.k); }
         if (a === 'star') { closeSheet(); if (has('toggleItinerarySpotStar')) toggleItinerarySpotStar(dayIdx(), c.k); toast(isStar(h) ? 'Unstarred' : 'Starred'); return; }
         if (a === 'swap') return showSwaps(cur);
+        if (a === 'fix') { const fx = fixFor(active(), dayIdx(), c.k); if (fx) fx.run(); return; }   // UX-F-25 (batch 46)
+        if (a === 'addbook') { const body = $('v6ItBody'); toggleSec(body, 'book', true); const f = body.querySelector('[data-f="booked"]'); if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); } return; }
         // UX-F-06 (batch 43): non-drag reorder from the sheet; the sheet stays open and updates in place
         if (a === 'up' || a === 'down') { if (moveStop(c.k, c.k + (a === 'up' ? -1 : 1))) updateStopSheet(cur, a); return; }
         if (a === 'today') { const body = $('v6ItBody'); toggleSec(body, 'change', true); const chip = body.querySelector('[data-move]'); if (chip) { chip.scrollIntoView({ block: 'nearest' }); chip.focus(); } return; }
@@ -1073,13 +1400,20 @@
     }
     function setPin(cur, on) {
         const c = cur(); if (!c.x) return;
+        // UX-F-17 (batch 46, 24 Dec 2026): pin goes through the shared undo service. Before: a plain toast "Time kept
+        // at 10:30" with no way back but finding the switch again. Now: the in-sheet "Time is kept" status (role=status)
+        // still changes at once, and the snackbar "Louvre: time kept at 10:30" has Undo (9 s, also in Recent changes).
+        const it = active(), before = snap(it), name = hydrate(c.x).spot_name, at = fmtT(c.x.sch_start);
         c.x._pinned = on; c.x.isAnchored = on || c.x._bookedTime != null;
-        saveAndSync(active()); render(); updateStopSheet(cur);
-        toast(on ? `Time kept at ${fmtT(c.x.sch_start)}` : 'Time can move again');
+        saveAndSync(it); render(); updateStopSheet(cur);
+        snack(on ? `${name}: time kept at ${at}` : `${name}: time can move again`, 'Undo', () => { restore(it, before, 'Undone'); updateStopSheet(cur); }, 9000);
     }
     function setBooked(cur, t) {
         const c = cur(); if (!c.x) return;
-        if (t == null) { delete c.x._bookedTime; c.x._pinned = false; c.x.isAnchored = false; saveAndSync(active()); render(); toast('Booking time cleared'); refreshSheet(cur); return; }
+        // UX-F-17 (batch 46): clearing a booked time also drops the pin and the anchor; Undo brings back all three.
+        // Before: toast "Booking time cleared", no Undo.
+        if (t == null) { const it = active(), before = snap(it), name = hydrate(c.x).spot_name; delete c.x._bookedTime; c.x._pinned = false; c.x.isAnchored = false; saveAndSync(it); render(); refreshSheet(cur);
+            snack(`Booking time cleared · ${name}`, 'Undo', () => { restore(it, before, 'Undone'); updateStopSheet(cur); }, 9000); return; }
         c.x._bookedTime = t;
         setTime(cur, t, null);
     }
@@ -1109,7 +1443,9 @@
         const pin = q('[data-f="pin"]'); if (pin) { pin.setAttribute('aria-pressed', String(isFixed(x))); pin.disabled = x._bookedTime != null; }
         const st = q('[data-f="start"]'); if (st && document.activeElement !== st) st.value = toHHMM(x.sch_start);
         const bk = q('[data-f="booked"]'); if (bk && document.activeElement !== bk) bk.value = toHHMM(x._bookedTime);
-        const w = q('[data-warn]'); if (w) w.innerHTML = x._warn ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(x._warn)}</div>` : '';
+        const w = q('[data-warn]');
+        if (w) { const hadF = w.contains(document.activeElement); w.innerHTML = warnBlock(x, dayIdx(), c.k);   // UX-F-25 (batch 46)
+            if (hadF) { const nf = w.querySelector('button, a') || hs; if (nf) { if (nf === hs) hs.setAttribute('tabindex', '-1'); try { nf.focus({ preventScroll: true }); } catch (_) {} } } }
         const ps = q('[data-pos]'); if (ps) ps.textContent = `Stop ${c.k + 1} of ${n}`;
         const up = q('[data-a="up"]'), dn = q('[data-a="down"]');
         const wasFocus = document.activeElement;
@@ -1440,7 +1776,18 @@
             catch (e) { if (e && e.name === 'AbortError') return; }   // cancelled → nothing to report
         }
         await copy(url);
-        toast(url.length > 6000 ? 'Link copied · it\'s long, so some apps may shorten it' : 'Read-only link copied · times and places only, not your notes or booking codes', 4000);
+        if (url.length > 6000) return longLinkSnack(it);   // UX-F-24 (batch 45)
+        toast('Read-only link copied · times and places only, not your notes or booking codes', 4000);
+    }
+    // UX-F-24 (batch 45, 24 Dec 2026): a very long link gets a way out, not just a warning. Before: "Link copied — it's
+    // long, so some apps may shorten it" (toast, no alternative). Now: an 8 s snackbar with "Send as text" (the same
+    // times-and-places summary, no booking codes), so nothing depends on the chat app keeping a 6000+ character link.
+    function longLinkSnack(it) {
+        snack('Link copied. It\'s long, so some apps may cut it off.', 'Send as text', async () => {
+            const t = textSummary(it, { codes: false });
+            if (navigator.share) { try { await navigator.share({ title: it.title, text: t }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+            await copy(t); toast('Trip copied as text · paste it anywhere');
+        }, 8000);
     }
     function openShare() {
         const it = active(); if (!it) return;
@@ -1494,7 +1841,7 @@
             if (k === 'link') {
                 const url = await shareLink(it); closeSheet();
                 if (navigator.share) { try { await navigator.share({ title: it.title, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }   // UX-F-12: cancel is silent
-                await copy(url); toast(url.length > 6000 ? 'Link copied — it\'s long, so some apps may shorten it' : 'Read-only link copied');
+                await copy(url); if (url.length > 6000) longLinkSnack(it); else toast('Read-only link copied');   // UX-F-24 (batch 45)
             }
             if (k === 'print') { closeSheet(); printTrip(it); }
             if (k === 'cal-trip') { closeSheet(); addToCalendar('trip'); }
@@ -1576,7 +1923,14 @@
         window.renderItineraryMasterDashboardWorkspace = renderMaster;
         window.renderDetailViewTimeline = render;
         window.syncItineraryToCloud = syncV6;
-        window.toggleActivityDoneState = function (d, i) { if (d === dayIdx()) toggleDone(i); else { const it = active(); it.days[d].timeline[i].isDone = !it.days[d].timeline[i].isDone; saveAndSync(it); render(); } };
+        // UX-0-07 (batch 52, 24 Dec 2026): the done-card toggle on another day also gets the shared Undo (was a silent flip).
+        window.toggleActivityDoneState = function (d, i) {
+            if (d === dayIdx()) return toggleDone(i);
+            const it = active(); const x = it && it.days[d] && it.days[d].timeline[i]; if (!x) return;
+            const before = snap(it), name = hydrate(x).spot_name;
+            x.isDone = !x.isDone; saveAndSync(it); render();
+            snack(x.isDone ? `${name} done` : `${name} marked not done`, 'Undo', () => restore(it, before, 'Undone'));
+        };
         window.removeActivityWithAnimation = window.removeActivityFromTimeline = function (d, i) { const it = active(); if (!it) return; mutate('Removed', (it2, day) => { it2.days[d].timeline.splice(i, 1); }); };
         window.openInlineUnscheduledSpotDrawer = () => openAddStop();
         window.swapActivityInTimeline = (d, i) => { activeItineraryDayTracker = d; openStop(i); setTimeout(() => stopAction('swap', () => { const day = active().days[d]; return { d: day, k: i, x: day.timeline[i] }; }), 350); };

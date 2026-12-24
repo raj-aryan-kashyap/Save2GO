@@ -6,6 +6,584 @@ How to add an entry: copy the structure below. Capture the "before" evidence **b
 
 ---
 
+## 2026-12-24 · Batch 54: load budget (Tailwind runtime out) and four cleanups
+
+**Release:** `save2go-v5-r93` → `save2go-v5-r94` · files: index.html, tailwind.build.css (new), sw.js, aap.js, map.js, smart_search.js, style.css · screenshots: `ux-changes/batch-54/` · no backend change
+
+**Why these five:** UX-0-21 is the last open item: the Tailwind Play CDN was the biggest render-blocking third-party script on every cold start and update. The four parked pieces were small, safe remainders (admin dialog, currency header race, last Title Case label, a stale SW cache entry).
+
+### 1 · Load budget: precompiled Tailwind instead of the runtime (UX-0-21, part done)
+
+| | Before | After |
+|---|---|---|
+| Tailwind | `<script src="https://cdn.tailwindcss.com">` (v3.4.17): **407 KB** script, **127 KB** transferred, render-blocking, builds CSS in the page at run time | `tailwind.build.css` (same v3.4.17, built once from index.html + every .js, minified): **51 KB**, **9 KB** gzip, linked last in `<head>` (where the runtime injected its `<style>`, so cascade order is unchanged), precached in sw.js |
+| Requests on boot (harness) | 33 resources, 14 scripts | 32 resources, 13 scripts; **0** requests to cdn.tailwindcss.com |
+| Third-party bytes before first paint | Tailwind 127 KB + Leaflet 148 KB JS / 15 KB CSS + Font Awesome 102 KB CSS (+ 150 / 110 / 24 KB fonts) | Tailwind gone (−127 KB transferred, −407 KB parsed JS); the rest unchanged |
+| Harness timing (local, warm, unthrottled; 3 runs) | window `load` 478–521 ms; launch loader gone 1,530–1,593 ms | `load` 156–215 ms; loader gone 1,125–1,142 ms |
+| Computed styles, 9 screens (Map, Saved spots, Trips, Settings, Filters, Weather, Currency, Profile, New trip), 27 properties each | — | **3,126 elements compared, 81 differ, all 81 are Leaflet tile/pane `transform` (map position)**; the same 81-ish appear CDN-vs-CDN (baseline noise 9–18 per screen). Snackbar + toast checked separately: identical |
+| Screenshots, 8 screens before/after | — | pixel diff: **0 pixels** differ by more than 16/255 on 7 screens (header JPEG noise only); map differs only by tiles |
+| Dynamic classes | — | grep found no class names composed at run time (`bg-${…}`, `'text-' + x`), so no safelist was needed. **Adding a new Tailwind class now needs a rebuild** (steps in the index.html `<head>` comment) |
+| `defer` on scripts | 12 sync scripts | **not changed, on purpose**: 12 modules use `if (document.readyState === 'loading') addEventListener('DOMContentLoaded', init) else init()`. With `defer`, readyState is already "interactive", so `init()` would run before later scripts exist (map.js init before ui_v6.js), and two guards have no `else` (aap.js `s2gFillCredits`, ui_v6.js `init`) and would never run. Leaflet left as is |
+| Font Awesome | full 6.4.2 kit | **listed, not subset**: 191 icon names in code, and 10 places build names at run time (`fa-${…}` in aap.js, filter_v6.js, itin_tab_v6.js, itinerary.js, spots_v6.js), so a subset would need a hand-made safelist and a check of every icon. Saving if done: ~102 KB CSS + ~280 KB fonts → ~15–25 KB |
+
+Left for later (why part done): Font Awesome subset, `defer` (needs the readyState guards rewritten first), JS minify step, Lighthouse / real-phone "Fast 3G" timing, tile preconnect.
+
+![before](ux-changes/batch-54/before-cdn-saved-spots.png) ![after](ux-changes/batch-54/after-build-saved-spots.png) ![after](ux-changes/batch-54/after-build-filters.png) ![after](ux-changes/batch-54/after-build-trip-form.png)
+
+### 2 · Wrong admin password keeps the dialog open (UX-A-13, parked piece)
+
+| | Before | After |
+|---|---|---|
+| Wrong password | dialog **and** Settings closed, then a separate "Wrong password" modal | dialog and Settings stay open; inline error "That password isn't right. Nothing was deleted. Check it and try again." (`role="alert"`), field `aria-invalid`, focused and selected for retyping |
+| No connection | dialog closed + "Couldn't connect" modal | same inline pattern: "Couldn't reach the server. Nothing was deleted. …" |
+| Blank | "Password cannot be blank." | "Enter the admin password." |
+| Error text | 10 px, 80 % red | 12 px token, full red, red field border |
+| Enter key | did nothing | submits (`enterkeyhint="go"`) |
+
+Tested with an obviously fake value and a mocked `auth_failed` reply: only the intercepted attempts were captured (1 per submit, never sent); no purge ran. ![after](ux-changes/batch-54/after-wrong-admin-password-inline.png)
+
+### 3 · Currency header can't be overwritten by a late lookup (UX-D-15, bug check)
+
+| | Before | After |
+|---|---|---|
+| Repro: open currency (Paris trip, place lookup slowed to 1.5 s), then `_populateCurrencyDrawerContent('JP','Tokyo')` | header "Japan — Japanese Yen", then **"France — Euro"** when the Paris lookup landed (converter still "To Japanese Yen") | stays "Japan — Japanese Yen" |
+| Mechanism | none | `_cdPopSeq`: every render takes a number; the city / GPS lookup and the FX rate are ignored if a newer render happened |
+
+### 4 · Last Title Case label (UX-0-12, parked piece)
+
+| | Before | After |
+|---|---|---|
+| Last Title Case label in the DOM | "Select City" (legacy filter sheet) | "City" (matches the V6 filter sheet) |
+| Same pass, hidden legacy strings | "Clear Custom Filters" / "Clear All Filters", "Custom Filters", "Expanded View", "Feels Like:", "Style: Dark" | "Clear saved AI filters?" / "Clear filters", "Custom filters", "Expanded view", "Feels like:", "Style: dark" |
+
+### 5 · `ai_assist.js` out of the SW cache list (UX-E-26, parked piece)
+
+| | Before | After |
+|---|---|---|
+| sw.js SHELL_ASSETS | included `./ai_assist.js` (never loaded by index.html) | removed; the file stays in the repo. `./tailwind.build.css` added |
+
+**Tests:** `node` parse check on aap.js, map.js, smart_search.js, sw.js; Tailwind rebuild after the copy edits is byte-identical; harness boots with no new error-log entries, 369 pins, loader hides; computed-style and screenshot diffs as above; admin dialog: auth failed / no connection / blank / Enter / Cancel back to Settings; currency race repro before and after; localStorage restored (36 keys), tab closed.
+
+---
+
+## 2026-12-24 · Batch 53: text follows the system size, plus parked map and filter pieces
+
+**Release:** `save2go-v5-r92` → `save2go-v5-r93` · files: style.css, map.js, ui_v6.js, filter_v6.js, back_v6.js, sw.js, ux-skills/DESIGN_SYSTEM.md · screenshots: `ux-changes/batch-53/` · no backend change
+
+**Why these five:** UX-0-04 is the last High accessibility item: batch 49 put type on tokens, so converting the tokens converts the app. The four parked pieces were small, safe remainders on the map and filter sheet (batches 8, 27, 30, 36) that touch the same surfaces.
+
+### 1 · Text follows the system text size (UX-0-04, part done)
+
+| | Before | After |
+|---|---|---|
+| Type tokens | `--fs-base: 14px` etc. (fixed px) | `--fs-base: calc(14 * var(--fs-u))`, `--fs-u: 0.0625rem` (1/16 rem = 1 px at the default root) |
+| Default rendering (root 100 % = 16 px) | — | computed font-size on **3,673 elements** (map, chips, closed sheets, tabs) before vs after: **max drift 0 px**; heights of 1,247 buttons/chips: **0 changed** |
+| Elements that grow at root 200 % | **84 / 3,673** | **3,652 / 3,673** (21 fixed: icon glyphs in fixed badges, see exceptions) |
+| Legacy Tailwind `text-[Npx]` (≈ 450 uses in index.html, aap.js, itinerary.js) | fixed px | `html .text-\[9px\] { font-size: calc(9 * var(--fs-u)) }` for all 21 sizes: same px at default, scales with the root |
+| 20 one-off px text sizes in style.css (17 px sheet titles, 22/28/30 px display numbers, legacy filter chips) | px | `calc(N * var(--fs-u))` |
+| iPhone Dynamic Type | ignored (`-webkit-text-size-adjust: 100%` only) | `@supports (font: -apple-system-body) and (-webkit-touch-callout: none)`: `html { font: -apple-system-body }`, `--fs-u: calc(1rem / 17)` → same sizes at the default 17 px, larger with a larger Text Size; iOS inputs `max(16px, var(--fs-lg))` so a smaller Text Size never triggers focus zoom. macOS Safari excluded (its system body is 13 px) |
+| Map + tab-bar chrome | — | capped at 130 %: search field, chips, info pill, spots pill, avatar, tab labels/icons `min(token, 1.3 × default)`; content sheets follow 200 % |
+| Fixed heights at large text | `.v6-btn` 40, `.v6-fchip` 34, `.v6-quick` 32, `.v6-sl-sortsel` 34, `.v6-seg-btn` 38 … (20 rules) `height:` | `min-height:` (same box at default, grows at 200 %); Saved spots "Updated …" line `line-height: 16px` → `calc(16 * var(--fs-u))` (was clipped at 200 %); "2 trips hidden … · Show trips in all cities" wraps its button (ran 30 px past the card at 200 %) |
+| 130 % / 200 % scan (clipped text, off-screen controls, sheet scroll) | — | Map 0 / 0 clipped; Saved spots 0 / 0 (after the line-height fix); Trips 0 / 0; Filter sheet scrolls (`v6FBody` 1,667/551 px at 200 %), Weather, Currency, Spots list, Privacy, Help, About all reach the bottom and scroll; only horizontal scrollers run off-screen (chip row, hourly strip, quick amounts) by design; no page horizontal scroll (scrollWidth 390) |
+
+Remaining fixed-px text (exceptions): Leaflet map canvas — pin icons (16 px), cluster numbers (12 px), itinerary map badges (7–8 px), approx-pin "~", sky heatmap canvas labels and attribution; icon glyphs inside fixed circles (avatar-large initials 17 px, snack avatar 12 px, warning/visited badges 8–10 px, chip ✕ 10 px, compass arrow 17 px, "≈" badge 12 px); inline `style="font-size:…px"` in map.js, itinerary.js, aap.js, ai_assist.js (≈ 40, legacy screens). Not done (stays parked): the legacy 7–10 px sizes are now scalable but still under the 11 px floor at the default size (`text-[9px]` ×97, `text-[8px]` ×47, `text-[7px]` ×9 on stargazing cards, legacy itinerary banners, route sheet); raising them is a visual change per screen. On iPhone, Tailwind's own rem utilities (spacing, `text-sm`) in legacy markup render 17/16 larger at the default size. Device check on a real iPhone/Android text-size setting still open.
+
+![after](ux-changes/batch-53/map-200pct-pill-count.png) ![after](ux-changes/batch-53/spots-list-200pct.png) ![after](ux-changes/batch-53/trips-200pct-before-note-wrap.png)
+
+### 2 · Pin focus survives a pan; spots list with the sky overlay (UX-B-10, parked piece)
+
+| | Before | After |
+|---|---|---|
+| Keyboard focus on a pin, then the map pans (drag, arrow keys, Leaflet autoPanOnFocus) | markers rebuilt on `moveend`, focus fell to `<body>` | the focused pin's row id is remembered and the new element of the same pin is focused (`preventScroll`). Test: focus "Bibliothèque nationale de France (Site Richelieu), Landmark", `panBy(60,40)` → activeElement is a new `.v6-pin` with the same label |
+| Spots pill while the sky overlay is on | `display: none !important` | visible, stacked by the batch 50 overlay lane above the sky legend (pill 529–569 px, legend 577–688 px, no overlap) |
+
+![after](ux-changes/batch-53/sky-overlay-spots-pill.png)
+
+### 3 · "Approximate location" compass state (UX-B-09, parked piece)
+
+| | Before | After |
+|---|---|---|
+| 1.2 km Wi-Fi/IP fix | same filled "following" arrow as a 5 m GPS fix; accuracy circle a faint fill with no edge | accuracy > 500 m: dotted ring + "≈" badge on the compass (shape, not colour), `aria-label` / tooltip "Approximate location (± 1.2 km). Following" (or ". Center on my location"); circle gets a dashed 1.5 px edge (`dashArray 5 5`, fill 0.16) |
+| Recenter press with a rough fix | "Centered on you" | "Approximate location (± 1.2 km)" — snackbar and live region; distance in the user's units (`s2gFmtDistance`) |
+
+Test: geolocation mocked at accuracy 1200 m → classes `is-following is-approx`; after a pan `is-free is-approx`; press → snack + live text as above; circle options `stroke true, dashArray "5 5", radius 1200`.
+
+![after](ux-changes/batch-53/compass-approximate.png)
+
+### 4 · "12 of 40" on the Spots pill (UX-C-36, parked piece)
+
+| | Before | After |
+|---|---|---|
+| Spots pill with filters (e.g. from last time) hiding spots | "45 spots here" | "45 spots here · 390 of 683"; spoken "List 45 spots in view. Filters show 390 of 683 spots"; plain "45 spots here" when no filter hides anything. Width 261 px at 200 % text (pill is capped at 130 %), no clipping |
+
+### 5 · Half-height filter sheet on the Trips tab (UX-C-08, parked piece)
+
+| | Before | After |
+|---|---|---|
+| Filter sheet on the Trips tab (City + Starred only) | always 90 dvh (702 px of 780) | opens at 55 dvh (429 px) with the trips visible above; snap points full/half in the batch 36 drag helper (`data-s2g-snap="half"`, `.is-half`): grabber up > 40 px → full (702 px, "Sheet expanded"); from full, down 15–60 % → half ("Sheet at half height"), past 60 % or a hard flick → close; down from half → close as before. Map tab unchanged (full). Reduce Motion: no height animation |
+
+![after](ux-changes/batch-53/trips-filter-half-height.png)
+
+**Tests:** `node` syntax check on map.js, ui_v6.js, filter_v6.js, back_v6.js; harness at 390×780 with root font-size 100 / 130 / 200 % on Map, Saved spots, Trips, Filter sheet, Weather, Currency, Spots list, Privacy, Help, About (scripted clip/overflow scan + screenshots); font-size and button-height diff at 100 % (0 drift); synthetic pointer drags on the grabber for the snap points; mocked 1.2 km geolocation; sky overlay on with the pill. No POSTs sent (0 captured). localStorage restored (36 keys, identical).
+
+---
+
+## 2026-12-24 · Batch 52: parked cross-cutting work — one Undo, batched stars, locale, keyboard, initials
+
+**Release:** `save2go-v5-r91` → `save2go-v5-r92` · files: filter_v6.js, spots_v6.js, aap.js, itinerary.js, itin_tab_v6.js, smart_search.js, ui_v6.js, back_v6.js, index.html, style.css, sw.js · screenshots: `ux-changes/batch-52/` · no backend change
+
+**Why these five:** all five were ◐ with "Half done" parked notes from batches 25–37. Each had a small, safe remainder; finishing them removes the last private Undo paths, the last 12-hour-only control, a fixed `en-US`, ambiguous "$" amounts, a Save button hidden under the iPhone keyboard and look-alike avatars. Decisions (°F default, wind units, portrait lock) and device checks stay parked.
+
+### 1 · One Undo model, finished (UX-0-07)
+
+| | Before | After |
+|---|---|---|
+| "Undo moved stops" (suggested-days banner + move notice) | own path: always a confirm, then a plain "Plan restored" toast; not in Recent changes; restore could not be taken back | if the move's snackbar Undo is still the newest change it runs that (no confirm, same as the day-header Undo); otherwise the confirmed restore is kept and then shows "Plan restored · Undo" (9 s, `s2gUndo`, in Recent changes). Test: restore → marker gone, Undo → days identical to before (`JSON` equal), banner state back, `sync_itinerary` POST captured |
+| Done-card toggle on another day (`toggleActivityDoneState(d≠current)`) | silent flip, no Undo | "Avenue des Champs-Élysées done · Undo" through `s2gUndo` (same day already had it) |
+| Saved spots "Undo change" (failed write, row line, header "Undo changes") | 3 s "Change undone" toast; could not be undone; not in Recent changes | `s2gUndo` snackbar "Change undone · Parc Rives de Seine · Undo" (8 s, Recent changes); Undo puts the unsaved change back in the queue and sends it again. Test: queue value Normal → undone (Starred) → Undo → queue value Normal, state offline |
+| Undo while offline | "Undone" (same as online) | "Undone · will sync when online" / "3 changes undone · will sync when online" when the undo queued a trip sync or a star/visited write with no connection (`s2gUndoNoteSync` from `syncV6` and the spot queue) |
+
+![after](ux-changes/batch-52/e15-after-undo-all-offline.png)
+
+### 2 · Batched star Undo + row flash (UX-E-15)
+
+| | Before | After |
+|---|---|---|
+| 3 stars within 1 s | 3 entries, "Starred C · 3 changes · Undo last" (one at a time) | 1 entry "3 starred · Undo all"; Undo reverts all 3 (Normal, Normal, Normal) newest first; one Recent changes row |
+| Window | n/a | rolling 3 s after the last tap, same action and direction only (star+star joins; star then unstar, or 3.3 s apart, stay separate: tested "2 changes · Undo last") ; also "N marked visited" |
+| Restored rows | re-rendered in place, nothing marks them | the 3 rows get `s2g-undo-flash` (300 ms accent tint, fades by 700 ms); Reduce Motion: `s2g-undo-flash-static` (static tint + 3 px edge for 1.2 s, no animation) — both tested |
+
+![after](ux-changes/batch-52/e15-3-starred-undo-all.png)
+
+### 3 · Locale: 24 h picker, device language, clear currency codes (UX-0-20)
+
+| | Before | After |
+|---|---|---|
+| Trip form time drum (itinerary.js) | Hour 12…11 + AM/PM on every phone; buttons "09:30 PM" | 24 h phone (de-DE): hour drum 00…23 (24 values), Period column + label hidden, button "21:30"; 12 h phone (en-US) unchanged (12 values, "09:30 PM"); stored value "21:30" in both |
+| Spelling check request (smart_search.js) | `language=en-US` always | the phone's language (`de-DE`, `en-GB` tested); fields sent still only text + language + disabledRules |
+| Money where the code isn't shown (trip cost pill, quick amounts, announcements) | USD / CAD / AUD all "$12.00", JPY/CNY "¥" | "US$12.00", "CA$12.00", "A$12.00", "JP¥12" (NZ$, S$, HK$, MX$, NT$, CN¥ too); € / £ unchanged; the converter's "$12.00 USD" keeps the plain symbol |
+
+![after](ux-changes/batch-52/020-drum-picker-24h.png)
+
+### 4 · Save stays above the on-screen keyboard (UX-0-23)
+
+| | Before | After |
+|---|---|---|
+| Add a spot, field focused, visualViewport 430 px (simulated keyboard 350 px) | sheet stays at the window bottom; Save spot at y 1281–1329 (end of the scroll, under the keyboard) | scrim padded by 350 px, sheet capped to 8–430, Save spot sticky at y 354–402 and hit-testable; field at 172–220 |
+| V6 sheet (Day options, note focused) | sheet top 252, bottom 780 (under the keyboard) | lifted to 8–430, body scrolls, note field 224–291 visible |
+| Keyboard closes / blur | n/a | classes and padding removed (`s2gKbLift()` → 0). Android (window resizes) gets no lift |
+
+![after](ux-changes/batch-52/023-save-above-keyboard.png)
+
+### 5 · Two-letter initials for look-alike profiles (UX-A-23)
+
+| | Before | After |
+|---|---|---|
+| Profiles Aryan, Raj, Rahhh, Alankrita | A, R, R, A (avatar, hub, trip header, profile list, landing list) | Ar, Rj, Rh, Al — first letter + the first letter that differs from the others; unique names keep one letter, two-word names keep "RA" unless that collides |
+| Switch snackbar | text only | 28 px avatar with the same initials ("Rh · Switched to Rahhh"), aria-hidden |
+
+![after](ux-changes/batch-52/a23-profile-list-two-letter-initials.png) ![after](ux-changes/batch-52/a23-switch-snackbar-initials.png)
+
+**Tests:** `node` parse check on all 8 JS files touched; harness (390×780 iframe, POSTs intercepted, `navigator.onLine` stubbed for offline, `navigator.language` stubbed for locale, `visualViewport` stubbed for the keyboard): every row above measured; the profile switch itself was not run (snackbar rendered directly). localStorage restored (`[true, 36]`), tab closed.
+
+---
+
+## 2026-12-24 · Batch 51: adding spots — AI review step, one Add entry, row-level star
+
+**Release:** `save2go-v5-r90` → `save2go-v5-r91` · files: aap.js, ui_v6.js, spots_v6.js, index.html, style.css, sw.js · screenshots: `ux-changes/batch-51/` · no backend change (the Apps Script already has separate `ai_assist_process` and `ai_assist_write` actions, so no redeploy is needed)
+
+**Why these:** AI Assist wrote whatever the AI returned straight into the shared sheet, which has no delete action; the + menu made people choose between two add sheets before knowing either; and a star tap still rebuilt the whole list. Parked pieces resolved: UX-E-30 (AI saves duplicate-checked), UX-E-33 ("Let AI fill this in" inside the form), UX-E-37 (row-level update). AI calls were stubbed in the harness with canned answers (3 spots incl. a saved duplicate and an in-batch twin; 1 spot; 0 spots); every POST was intercepted, no real `ai_assist_write` / `append_new_spot` left the browser.
+
+### 1 · Review before AI spots are saved (UX-E-03, resolves parked UX-E-30)
+
+| | Before | After |
+|---|---|---|
+| After Submit | `ai_assist_process` then `ai_assist_write` at once (harness: both POSTs within 1.5 s, title "2 spots added") | only `ai_assist_process`; a review list "Found 3 spots. Check them before saving." with "AI can get details wrong. Nothing is saved until you tap Add." |
+| Per spot | nothing shown | "Spot 1 of 3", switch "Will be added / Not added" (role=switch, batch 28 ✓ knob, whole top row toggles), editable Name and City (16 px, city matched to your spelling), Category, Link host, "Location found" or "No location found · it will show in the list, not on the map" (icon + text) |
+| Duplicates | AI saves not checked | batch 21 `v6FindSavedTwin` + same name/city inside the batch: "You already saved Bibliothèque nationale de France in Paris." / "Same as spot 1 above." — those start switched off ("Switched off so it isn't added twice"); re-checked after a name/city edit |
+| Save | n/a | sticky "Add N spots" (count live: 1 → 2 after switching one on, "2 of 3 will be added." announced); 0 chosen → dim button + "No spots chosen. Switch on at least one, or go back to the text."; a nameless kept spot is caught |
+| Write | the whole AI answer | only kept spots with edits (test: 3 found → `ai_assist_write` with 2: "Café Kitsuné Palais Royal" (edited), "Cafe Kitsune"); `review: {found 3, added 2, excluded 1, edited 1}` rides along for the Measure line (+ local `s2g_ai_review_stats`) |
+| Cancel at review | n/a | ✕ / Escape / phone Back / scrim close and write nothing (test: POSTs stayed `["ai_assist_process"]`); "Back to text" keeps the draft and says "Nothing was saved." |
+| 0 spots | went to the write step | "No spots found in that" with Try again, nothing written |
+| Steps | Reading → Saving → Added | Reading → Review → Added (dot 2 = list icon); title "Saving…" while dot 3 is active |
+
+![after](ux-changes/batch-51/after-ai-review-top.png) ![after](ux-changes/batch-51/after-ai-review-duplicate.png)
+
+### 2 · One "Add a spot" entry (UX-E-39, resolves parked UX-E-33 "AI fill in form")
+
+| | Before | After |
+|---|---|---|
+| + menu | 3 rows: Add a spot · Ask AI to add spots · Route on map; "+" named "Add a spot, ask AI or plan a route" | 2 rows: Add a spot · Route on map; "+" named "Add a spot or plan a route" |
+| Sheets | two sibling sheets ("Add a spot", "AI Assist") with no link between them | one sheet "Add a spot" with a 44 px radio group "Type it in" / "Let AI fill it in" at the top of both modes (← → switch); `#quickAddModal` and `#aiAssistNotepadModal` stay as the two modes, so Back/Escape layers, scrim taps and the share target still work |
+| AI inside the form | none | under the paste box: "Paste a description or several links?" + "Let AI fill this in"; pasting text that isn't a link → "That isn't a link. Let AI fill this in from your text"; several place links → "Let AI add each place" (before: a second Instagram link silently replaced the first) |
+| Text carry-over | n/a | pasted text, or typed name/links, go into the AI box (appended to a kept draft); links in the AI box fill empty link fields when switching back (test: 2 links → Link field filled, focus on "Type it in") |
+| Kept | — | AI privacy note (batch 30/41), "Draft restored · Clear" (41), offline note in AI mode points to "Type it in" |
+
+![before](ux-changes/batch-51/before-plus-menu-two-add-rows.png) ![after](ux-changes/batch-51/after-plus-menu-one-add.png) ![after](ux-changes/batch-51/after-add-sheet-type-it-in.png) ![after](ux-changes/batch-51/after-add-sheet-ai-mode.png)
+
+### 3 · Star / visited update the row, not the list (UX-E-37, parked piece)
+
+| | Before | After |
+|---|---|---|
+| Script in the tap handler (310 rows) | 114–123 ms (full `render()` + map pins + trip view) | 17–21 ms (row patched in place; pins / trip view 600 ms later) |
+| Tap → first frame with the pop (2 rAF) | 131–199 ms (4 taps) | 33–111 ms (9 taps; 7 of 9 ≤ 42 ms) |
+| Tapped button | replaced by a new element | the same element (`nb === btn` true), state + aria-pressed + label changed, `is-ack` pop running |
+| Rest of the row | rebuilt at once | sub-line ("Visited", "Syncing") and order repaint after the 520 ms pop from the write queue (test: " Visited · Culture" 1 s later) |
+
+**Tests:** `node` syntax check on aap.js, ui_v6.js, spots_v6.js; harness at 390×780 with canned AI answers: review list (3 spots, duplicate + twin off), edit + switch + Add (write body checked), Escape at review (no write), Back to text, 0-spot answer, 1 spot switched off (dim Add + hint), mode switch both ways with text/link carry-over, + menu rows and focus (first row focused), star/visited timing before/after; 0 errors in the error log; localStorage restored (36 keys, identical).
+
+## 2026-12-24 · Batch 50: sky screens, holidays, map overlay layout
+
+**Release:** `save2go-v5-r89` → `save2go-v5-r90` · files: ui_v6.js, filter_v6.js, aap.js, itinerary.js, index.html, style.css, sw.js · screenshots: `ux-changes/batch-50/`
+
+**Why these five:** they all touch what floats over the map or the sky screens. The overlays had no shared layout (turning on two layers stacked them on top of each other), the sky legend still nested a button in a button, the weather pill looked live when it was hours old, holidays didn't say where they apply, and the sky tools had no night-vision mode. Weather, sky and holiday fetches were stubbed in the harness (no Open-Meteo / Nager calls).
+
+### 1 · One overlay layout for the map (UX-B-39, part done)
+
+| Before | After |
+|---|---|
+| Each overlay had its own fixed `bottom` (day bar 92 px, legend 92 / 160 px, sky spot HUD 76 px, snackbar 96 px). | Three slots: **top-left info** (info pill, route HUD 8 px under it), **top-right rail**, **bottom lane**. `layoutOverlays()` (ui_v6.js) stacks the lane from the tab bar up in priority order — sky spot HUD (full width, on the tab bar) → day bar → sky legend → spots pill / first-run card — 8 px apart; re-runs on class / content / resize changes. |
+| Snackbar fixed at tab bar + 20 px, over the day bar, legend, HUD and the + button. | Snackbar sits 8 px above the lane and the left column (`s2gOverlayLaneTop()` read by `placeSnack`). |
+| Opening the sky spot HUD covered the day bar and the + button. | The HUD pushes the lane up; `--s2g-lane-base` lifts the + button, its satellites and the holiday button above it. |
+| Legend kept all rows when another bottom overlay was on. | Legend collapses to its title row + bar (`is-compact`) while the day bar or HUD shows. |
+| Landscape 780×390: route HUD at the portrait 168 px (over the legend), day bar under the rail. | Route HUD at 112 px (under the info pill); day bar and legend share one row (left / right half); lane items stop 64 px from the right edge (rail). |
+| **Overlap script**, 14 combinations (spots, day, route, sky, sky spot HUD, snackbar): **portrait 390×780: 7 / 14 combinations overlapped, 178,064 px²** (worst: day + route + sky + HUD + snack, 5 pairs, 50,004 px²). **Landscape 780×390: 8 / 14, 260,492 px²** (worst 74,592 px²). | **0 / 14 in both orientations, 0 px².** (Header deck × info pill / rail in landscape is the transparent header box, excluded both times.) |
+
+Not done (parked): the "active layers" chip row ("Day 2 · Sky · Route", each tappable to turn off) from the proposal. Each layer still has its own off control.
+
+![after](ux-changes/batch-50/b39-after-portrait-day-route-sky-hud-snack.png)
+![after](ux-changes/batch-50/b39-after-landscape-day-route-sky-hud-snack.png)
+
+### 2 · Sky legend: no button inside a button (UX-B-17, parked piece resolved)
+
+| Before | After |
+|---|---|
+| The whole pill was `role="button"` `tabindex=0` ("Sky overlay settings") with the ✕ button nested inside; 26 px ✕. | The pill is `role="group"` "Sky overlay" with two sibling buttons: "Sky overlay settings" (title + sliders icon, 115×32, 44 px hit area) and "Turn off sky overlay" (32×32, 44 px hit area). Nested buttons on the page: **1 → 0**. Tapping the bar still opens settings (pointer only); focus returns to the settings button when the sheet closes. |
+
+![after](ux-changes/batch-50/b17-after-legend-group-two-buttons-focus.png)
+
+### 3 · Weather pill shows its age; map styles say "Needs internet" offline (UX-B-16, parked pieces resolved)
+
+| Before | After |
+|---|---|
+| "11°" whether the reading was 10 min or 3 h old; the age was only in the tooltip / label. | "11° · 3 h ago" once the reading is ≥ 1 h old or offline (shared `s2gAgo`, batch 32); fresh readings stay "11°". Label: "… Updated 3 h ago" / "… Offline · updated 10 min ago". Re-checked every 60 s. |
+| Offline, Terrain / Satellite / Light could be picked and left a blank map. | Offline, every style except the current one shows "Needs internet" and is disabled-with-reason (`aria-disabled`, still focusable); a tap keeps the style and shows a warn toast: "Terrain needs internet. The map stays on Dark until you're back online." Back online → cleared. |
+
+![after](ux-changes/batch-50/b16-after-offline-styles-needs-internet.png)
+
+### 4 · Holidays say where they apply and which trips they touch (UX-D-35)
+
+| Before | After |
+|---|---|
+| Only `{date, name, localName}` kept; a Bavaria-only day counted in Berlin. | `global` and `counties` kept. A region table for ~90 cities (DE, ES, GB, CH, AT, US, CA, AU) decides: national → "National holiday in France"; listed region → "Regional holiday in Bavaria, not nationwide"; other region → not shown (Berlin: null); region unknown → "Regional holiday (Bavaria) · may not apply in Leipzig". |
+| Bubble: "Today is Epiphany in Munich. Source: Nager.Date." | "Today is Test National Day in Paris. National holiday in France. Your trips that day: Test_1 (Paris). Source: Nager.Date." (trips with a day on that date in a covered city of the same country); time 6 s + 50 ms per character over 80 (max 12 s). Button label includes the scope. |
+| Trip banner kicker "PUBLIC HOLIDAY · MUNICH" (9 px caps). | "Regional holiday in Bavaria, not nationwide · Munich" / "National holiday in France · Paris", 12 px sentence case; credit line now says coverage ("for the cities the app knows (about 300); other places show no holiday reminder"). |
+| Two caches fetched the same URL; a failed fetch = "no holidays" for the session. | One fetch and cache; a failure is retried after 5 min (`_holidayFailAt`). |
+
+![after](ux-changes/batch-50/d35-after-holiday-bubble-scope-trips.png)
+
+### 5 · Red light for the sky screens (UX-D-29)
+
+| Before | After |
+|---|---|
+| No night-vision option; white-ish text, violet accent and a bright map at night. | "Red light" switch (role=switch) at the top of Tonight's sky and in the sky overlay sheet ("Night vision"); one setting `s2g_red_light`. While it is on **and** a sky surface shows (Tonight's sky, Stargazing planner, map with the sky overlay) one SVG colour matrix on `<html>` maps every pixel to red = luminance × 2.2 − 0.1, green = blue = 0. Other tabs and the Today tab stay normal. |
+| — | Screenshot check: **max green 0, max blue 0** over 200,028 pixels of Tonight's sky. Text #a3abbb and up becomes full red (5.3:1 on black). Filled accents become #1f1f1f with an accent edge (white label 4.8:1; it was red on red). |
+| — | A "Red light · Turn off" pill (44 px) stays on screen while active; switch changes are announced ("Red light on"). Increase Contrast uses a steeper curve (× 3 − 0.15); forced colours turns the filter off. The iOS status bar can't be tinted (platform). |
+
+![after](ux-changes/batch-50/d29-after-tonights-sky-red-light.png)
+
+**Tests:** `node` syntax check on aap.js, ui_v6.js, filter_v6.js, itinerary.js, sw.js. Harness (390×780 and 780×390): overlap script over 14 layer combinations before/after (numbers above); legend pill DOM (group, 0 nested buttons, focus return); pill age at 10 min / 3 h / offline; offline layer menu + blocked tap; holiday fixtures (FR national, DE regional with BY/BW/ST) for Paris / Munich / Berlin / Leipzig, trip match, 500 → cached 5 min → retried; red light on/off across Today / Tonight's sky / closed / map sky / other tab, HC filter, pill off. No page errors; Open-Meteo / Nager / 7Timer stubbed; localStorage restored (36 keys).
+
+## 2026-12-24 · Batch 49: one design system — tokens, one accent, one state table, feedback components, Increase Contrast
+
+**Release:** `save2go-v5-r88` → `save2go-v5-r89` · files: style.css, index.html, ui_v6.js, aap.js, map.js, sw.js, new ux-skills/DESIGN_SYSTEM.md · screenshots: `ux-changes/batch-49/`
+
+**Why these five:** they are the foundation the other batches keep re-deciding. Each new sheet picked its own size, radius, shadow, pressed look and message surface, and pink and violet both acted as the brand colour. Fixing all five at once gives one token file, one accent, one state layer and one feedback spec, and the Increase Contrast mode overrides tokens instead of components. Decision for this batch: the app stays dark (no light theme now).
+
+### 1 · One token set for type, space, radius, elevation and motion (UX-0-13)
+
+| Before | After |
+|---|---|
+| Only colour and z-index tokens. The V6 sections had 1,479 literal `font-size` / `padding` / `gap` / `border-radius` / `box-shadow` / `transition` values: 27 distinct sizes including six half-pixel steps, 26 radii, 46 bare `ease`. | A second `:root` block with type (`--fs-2xs`…`--fs-display`), space (`--sp-1`…`--sp-6`, `--sp-chip`), radius (`--r-xs`…`--r-pill`), elevation (`--elev-1/2/3`, and `--v6-shadow` now points to `--elev-2`), motion (`--dur-press/fast/base/sheet/slow`, `--ease-out/in/io`), plus route, state, focus and skeleton tokens. |
+| — | A script migrated 1,144 declarations. Literals: **1,479 → 335** (font-size 572 → 36, padding 270 → 96, gap 251 → 61, radius 274 → 84 (50 of them are 50 % circles), shadow 55 → 40 (20 are `none`), transition 57 → 18 (17 are `none`)). 70 focus-ring literals now use `--focus-ring`. |
+| Half pixels: 12.5 px (69×), 13.5 px (20×), 14.5 / 11.5 / 15.5 px. | Rounded to the scale. 13.5 → 13 (not 14) so the filter sheet's city chips still fit on one row (checked: rounding up wrapped "France 1" onto a second row). |
+| — | Visual check on 190 elements (filter sheet, header, chips, tab bar): font size changed by ≤ 0.5 px, radius by ≤ 2 px, padding / gap / shadow by 0. |
+
+![before](ux-changes/batch-49/before-filter-sheet.png)
+![after](ux-changes/batch-49/after-filter-sheet-tokens.png)
+
+### 2 · One feedback spec and one component per pattern (UX-0-15, part done)
+
+| Before | After |
+|---|---|
+| Callers chose `v6Toast` / `v6Snack` / the old bubble / a modal, each with their own ms and tone; the tier table was a code comment. | Spec in `ux-skills/DESIGN_SYSTEM.md` §4 (kind → surface, duration, role, position). `v6Notify(kind, msg, opts)`: confirm/info → 3 s toast, warn → ≥ 6 s toast, error → sticky alert toast with "Try again", undo → `s2gUndo` 8 s, action → snackbar. Tested: confirm → tone ok, shown; error + retry → tone error, "Try again", ✕ visible. |
+| No shared inline banner: about 30 per-screen note classes. | `s2gBanner(host, {tone, icon, title, text, action, onDismiss})` → `.v6-inline` (icon + title + text + 44 px action; role=alert only for errors; tone shown by icon and edge, not colour alone). Tested: error → role alert, circle-exclamation icon, red edge. |
+| Three skeleton looks (`.v6-skel` #161c28, `.v6-lskel` #222a3a, `.v6-skel-rows`). | One fill (`--skel-bg`), one pulse (`--skel-dur`, `--ease-io`), one Reduce Motion rule. The error block stays the batch 7 `_s2gLoadState`, now also `s2gLoadState`. Button loading: `s2gBusy`. |
+| — | Callers moved: "Profile synced" ×2 and the retired speech-bubble path. **Left (parked):** about 60 direct toast/snack callers, about 30 note classes, 2 legacy banners, 3 `fa-spinner` uses. Decision recorded: toasts stay at the top (dark); snackbars with an action stay at the bottom (light = you can act on it). |
+
+### 3 · One state table for every tappable (UX-0-25)
+
+| Before | After |
+|---|---|
+| 49 `:active` and 31 disabled rules spread across components. The switch, the tab bar and the search arrow had no pressed state. Disabled looked different per screen. 2 rules drew `aria-busy`. | State table in DESIGN_SYSTEM.md §3, drawn by one CSS layer from attributes. **Pressed:** a lighter overlay over the full hit area (any fill) + 0.97 scale, 100 ms. **Selected:** accent edge + fill + weight 600 (✓ on chips). **Disabled:** 40 % + desaturated, no press. **Loading:** `aria-busy`, label hidden, width locked, spinner after 300 ms, taps ignored. **Focus:** `--focus-ring`. Hover only under `(hover:hover)`. |
+| Pressed coverage, 15 sampled controls: 12/15. | **15/15** (chip, filter chip, segment, primary, ghost, close, switch, tab, FAB, rail, avatar, search arrow, row, star, visited). Rule counts: `:active` 54, disabled 38, aria-busy 13. |
+| — | Measured with transitions off: ghost button rest (weight 500, no fill) → selected (weight 600, #262c44 fill, inset accent ring) → disabled (opacity 0.4, saturate 0.4) → loading (`aria-busy`, disabled, label transparent, spinner opacity 1 after 300 ms, width locked at 107 px). Every state differs by more than hue. |
+
+![after](ux-changes/batch-49/after-state-table-rest-selected-disabled-loading.png)
+
+### 4 · Violet is the only brand accent; the route gets its own hue (UX-B-24)
+
+| Before | After |
+|---|---|
+| Route line pink #ec4899 (foot #f472b6) next to violet #8b7cf6 itinerary legs; in greyscale they were the same (luminance 0.25 vs 0.27). | Route cyan #22d3ee / #67e8f9 (`--s2g-route`) on a darker 10 px casing: route 6 px at 0.53 vs leg 4 px violet at 0.27, so they differ in hue, greyscale and width. |
+| Pink on the compass explore pulse, proximity ripple, pin-order badge gradient, legacy fuchsia day path, scrollbar, and Tailwind `*-pink-*` in legacy markup (spot tray distance badge, gradients, badges). | All of these are violet now. The legacy pink utilities are remapped in one CSS block. Visible pink elements on the map screen: **0** (9 remain only in the off-screen legacy filter sheet). Clusters were already neutral; the user's dot stays blue. |
+
+![before](ux-changes/batch-49/before-map-route-pink.png)
+![after](ux-changes/batch-49/after-map-route-cyan.png)
+![after, greyscale](ux-changes/batch-49/after-map-route-vs-leg-greyscale.png)
+
+### 5 · Increase Contrast and Windows/Android high contrast; app stays dark (UX-0-11)
+
+| Before | After |
+|---|---|
+| No `prefers-contrast` or `forced-colors` handling. | `prefers-contrast: more` → `html.s2g-hc` (inline `<head>` script, before first paint, follows changes live) → one token block. |
+| text-2 #a3abbb (7.4:1), text-3 #8c95a8 (5.7:1), separators #283044 (1.3:1), surface 97 % opaque, focus ring 2 px #7d869a. | text-2 #d3d8e2 (11.9:1), text-3 #bcc3d0 (9.6:1), separators #7d869a (4.67:1), opaque surface, accent text #a99dfa (7.2:1), focus ring 3 px white. Buttons, chips, close and inputs get a 1 px outline, selected 2 px, disabled dashed. Measured in the filter sheet: chip text → rgb(211,216,226), close button border → #7d869a, ghost "Clear all" border 0 → 1 px. |
+| Light appearance undecided. | Decision: the app stays dark, with no light theme and no appearance setting (`color-scheme: dark` was already global). |
+| — | `forced-colors: active`: ButtonText borders on every control, Highlight for selected and focus, GrayText for disabled (not run in a real forced-colors mode). |
+
+![after](ux-changes/batch-49/after-filter-sheet-increase-contrast.png)
+
+**Tests:** `node` syntax check on ui_v6.js, aap.js and map.js; CSS braces balanced (2,574/2,574). The harness was rebooted after every change. Literal counts came from the same script before and after. Computed-style diff of 190 elements was within ≤ 0.5 px font and ≤ 2 px radius. Pressed-state coverage was checked against the CSSOM for 15 controls. Selected / disabled / loading were measured, and v6Notify and s2gBanner were exercised. The route and leg were drawn on the map and checked in colour and greyscale. Increase Contrast was checked by adding the class. No new entries in the error log. localStorage restored (`[true, 36]`), tab closed. No `USER_FLOWS.md` register rows: all five items are "Register: new".
+
+---
+
+## 2026-12-24 · Batch 48: first frame, first spot, first trip — install tip, "Update ready", and the product promise
+
+**Release:** `save2go-v5-r87` → `save2go-v5-r88` · files: index.html, sw.js, manifest.json, aap.js, ui_v6.js, trip_form_v6.js, new save2go_app_icon_180x180.png + save2go_app_icon_maskable_512.png, UX_BACKLOG.md (promise, not-doing list, journey score) · screenshots: `ux-changes/batch-48/`
+
+**Why these five:** they are one journey — install, launch, first spot, first trip — plus the sentence that says what that journey is for. The harness walk found the biggest gap: a new profile lands on a map already full of shared spots (683 here), so the batch 38 first-run card (shown only at 0 spots) never appeared.
+
+### 1 · iPhone install tip and an announced update (UX-A-12)
+
+| Before | After |
+|---|---|
+| No install hint anywhere; no standalone check. | iPhone, not installed: card "Add Save2Go to your Home Screen · Tap Share, then Add to Home Screen. It opens full screen and works offline." with a neutral "Not now" + X. Shown after a saved spot, never at launch, waits until the "Saved …" snackbar and any toast have gone (first try stacked on them; fixed), once per session, never again once closed (`s2g_install_tip_v1`). Tip appeared 7.5 s after Save. |
+| — | Instagram / Facebook / WhatsApp / TikTok / Google-app browsers: "Open in Safari to install". `navigator.standalone` true or non-iOS: nothing (all four tested with stubs in the harness iframe). |
+| Closing a tip left no way back. | Toast "Settings › Help › Add to Home Screen has the steps any time." Help topic (33 words) with iPhone + Android steps; an Install button appears only when Chromium fired `beforeinstallprompt` (tested: shows and calls `prompt()`). |
+| sw.js `skipWaiting()` on every install + `controllerchange` → silent `location.reload()` (also on first install, A-02); typed text lost. | First install still activates at once. An update waits; the page shows "Update ready · Reload" (snackbar, 10 s, once per version per session). Reload posts `SKIP_WAITING` → `controllerchange` → reload (tested with a fake registration: 1 message, iframe reloaded). Ignored: applied when the app is hidden with no sheet open and no text being typed, or on the next cold start. A takeover from another tab while typing "quiet cafe" in search: no reload, snackbar "Updated · Reload". Offline: `reg.update()` fails quietly, nothing shown. |
+
+![after](ux-changes/batch-48/after-iphone-install-tip.png)
+![during (fixed)](ux-changes/batch-48/during-install-tip-stacked-on-snack-fixed.png)
+![after](ux-changes/batch-48/after-update-ready-snackbar.png)
+
+### 2 · The launch moment: first frame, icon sizes, maskable safe zone (UX-A-31)
+
+| Before | After |
+|---|---|
+| Nothing styled the page until the Tailwind CDN script and style.css arrived (body bg then `#020617`), so the frame between splash and loader was blank (white in Safari). | Inline critical `<style>`: page `#0b0f17` (= manifest `background_color` / `theme_color` = loader) from the first paint; `html::before` draws the 72 px rounded mark at the loader's exact place (top 271 px vs loader mark 270.9 px at 390×780), so splash → first frame → loader is one still image. `<meta name="color-scheme" content="dark">`. |
+| `apple-touch-icon` = the 192 px file. | 180×180 opaque `save2go_app_icon_180x180.png` (resized, not redesigned) + `apple-mobile-web-app-title`. `apple-mobile-web-app-capable` / status-bar meta were already there. |
+| Maskable = the `any` 512 file; mark reached 210 px from centre vs the 205 px safe radius (could crop in a circle). | `save2go_app_icon_maskable_512.png`: same art at 80 %, mark inside the safe zone. Both new icons are in the SW shell cache. |
+| Gaps left | No iPhone startup images (one per screen size); real-device cold-launch recording on iPhone + Android (parked). |
+
+### 3 · First spot: welcome card for every new profile, 6 → 5 taps (UX-A-32)
+
+| Before | After |
+|---|---|
+| Landing: tap name, type, Create (2 taps) → busy map of 683 shared spots, no guidance → + › Add a spot › Paste › Save spot. **6 taps** to the first saved spot (plus typing the name and pasting). | Same landing → welcome card "Save spots, then plan trips · Add your first spot" (now shown to any profile created on this phone until its first save) → Add a spot opens with the paste box focused → Paste › Save spot. **5 taps**. Only name + one link are required, both filled by the paste (tested: "Zed Corner Cafe", city Paris matched). |
+| No time-to-first-win measure. | `s2g_journey_v1` = firstOpen, profileAt, firstSpotAt, firstTripAt (this phone only); Copy support info shows "Mode: browser / home-screen app · first spot Ns after first open · first trip Ns". |
+| The name gate | Kept: a "Try it first" Guest profile changes profile and trip-sync behaviour, so it is parked as a decision. |
+
+![before](ux-changes/batch-48/before-landing-gate.png)
+![after](ux-changes/batch-48/after-welcome-new-profile-busy-map.png)
+
+### 4 · Journey re-scored; first spot → first trip in one tap (UX-0-17)
+
+| Touchpoint | Before | After |
+|---|---|---|
+| Install | 2 (no hint, silent update) | 3 (tip, Help steps, Android Install, "Update ready", dark first frame) |
+| First open | 2 (no guidance on a busy map) | 3 (welcome card for new profiles) |
+| First spot | 2 (4 taps from the map) | 3 (3 taps from the map) |
+| First trip | 3 (Trips tab › New trip › pick city = 3 taps before dates) | 4 ("First spot saved · Plan a trip" opens New trip with "Paris" filled = 1 tap) |
+| On-trip day / Share | 4 / 3 | unchanged |
+
+No step below 3 in the harness walk. Table kept in UX_BACKLOG.md ("Product promise and not-doing list"). Open: 3rd-spot "Plan a day with these", shared-viewer line, 5-user cold walk (parked).
+
+![after](ux-changes/batch-48/after-first-spot-win.png)
+![after](ux-changes/batch-48/after-plan-a-trip-city-prefilled.png)
+
+### 5 · One-sentence promise and a not-doing list (UX-0-26)
+
+| Before | After |
+|---|---|
+| Manifest: "AI-powered travel spot tracker with smart search, custom filters, and live weather — synced with Google Sheets." About: "Save spots you find, then turn them into day-by-day trips." | Promise "Save the places you find and turn them into day plans you can follow offline." in the manifest `description`, the About lead line and UX_BACKLOG.md. |
+| No no-list. | 7 lines with reasons (no social feed, no booking/payments, no turn-by-turn, no own reviews, no password accounts, no light theme until asked, no new tool sheets before the 90-day review) + the add-requires-retire rule. About › What's new gains "Updates no longer reload by surprise". |
+
+**Tests:** `node` syntax check on aap.js, ui_v6.js, trip_form_v6.js, sw.js and every inline index.html script. Harness (390×780, POSTs intercepted: `register_new_user`, `append_new_spot` only): fresh profile → welcome card → paste → save → win → Plan a trip (form opens on Trips with Paris); iPhone Safari / Instagram / standalone / desktop UA stubs; tip dismissal persists across reboot; update flow with fake `ServiceWorkerContainer`/registration (Reload accepted → 1 `SKIP_WAITING` + reload; typing → "Updated · Reload", no reload); first frame `html` bg rgb(11,15,23), mark top 271 px. Harness fix found on the way: `'serviceWorker' in navigator` with an undefined container threw and stopped the head script; now a truthy check. localStorage restored (36 keys, identical). Not testable here: a real SW update, iOS splash, Android mask.
+
+---
+
+## 2026-12-24 · Batch 47: trip cost in every currency, honest trip counts, "last updated" on failed loads, long-press drag, synced ⋯ Undo with "2 moved" badges
+
+**Release:** `save2go-v5-r86` → `save2go-v5-r87` · files: itin_tab_v6.js, itinerary.js, planner_v6.js, style.css, sw.js · screenshots: `ux-changes/batch-47/`
+
+**Why these five:** UX-F-32 was the last open Trips-tab money item; the other four close the parked half-done notes on the Trips tab (F-31, F-14, F-06, F-02), all in the same files.
+
+### 1 · Total the trip cost in every currency, or say it is partial (UX-F-32)
+
+| Before | After |
+|---|---|
+| `renderOverview` summed per currency, then showed only `Object.keys(costs)[0]`; each day also counted only its main currency. A trip with €37, £42 and CHF 25 read "≈ €37 entry fees". | Every currency of every day is summed. 1–2 currencies: "≈ €37 + £42". 3+: converted with the shared `_fetchFXRate` cache (24 h; offline uses the last rate) to the home currency (Currency sheet), else the trip's biggest currency → "≈ £96 · entry fees, converted". |
+| No note when a currency couldn't be added. | A currency with no rate stays listed: "≈ £73 + CHF 25 · entry fees, partly converted", caption "Partial: CHF 25 not converted (no rate)". |
+| Meals left out silently. | Caption (12 px, tabular figures): "≈ £96 in total, converted to GBP at today's rate · Entry fees only, meals not included · 1 stop without a price". Cost tile takes a full row so long totals wrap instead of being cut; free-only trips show no tile. |
+
+![after](ux-changes/batch-47/f32-total-converted.png)
+![after](ux-changes/batch-47/f32-partial-chf.png)
+
+### 2 · Trip card count leaves out skipped stops (UX-F-31, parked piece)
+
+| Before | After |
+|---|---|
+| 8 stops, 2 skipped, 3 visited: "3 of 8 done"; the bar could never reach 100 %. | "3 of 6 done · 2 skipped"; the bar is 3/6. |
+
+![after](ux-changes/batch-47/f31-f14-card-skipped-note.png)
+
+### 3 · "Last updated … ago" when trips fail to load (UX-F-14, parked piece)
+
+| Before | After |
+|---|---|
+| Sync state stored only the last state change, so a failed load could not say how old the phone's copy was. | `_setItinSyncState(status, loaded)` keeps `lastOk` (stamped only when the server load succeeds). Trips list note: "Couldn't refresh your trips · showing the copy on this phone · last updated 3 h ago · Try again"; empty-state error adds "Last updated 3 h ago" (batch 32 `s2gAgo`). Never loaded → no line. |
+
+![after](ux-changes/batch-47/f14-empty-last-updated.png)
+
+### 4 · Long-press to drag a stop on touch (UX-F-06, parked piece)
+
+| Before | After |
+|---|---|
+| Only the grip could start a drag; a finger on the stop name scrolled. | Hold 450 ms anywhere on a movable stop (moving > 8 px first cancels: it's a scroll) → haptic tick, row lifts, same scroll-aware engine (edge scroll, cancel snaps back). The release doesn't open the stop sheet; iOS callout and text selection off. Grip, Arrow keys and Move up / Move down / Move to day stay. |
+
+### 5 · ⋯ Undo moved stops syncs, "2 moved" badges on day chips (UX-F-02, parked piece)
+
+| Before | After |
+|---|---|
+| ⋯ › Undo moved stops (`undoRecalculate`) restored the snapshot on the phone only; the cloud kept the moved plan (registers I-02, I-03). | Runs the snackbar Undo when it is still the newest change (exact restore + sync); otherwise restores the snapshot, clears the "moved here" marks and calls `syncItineraryToCloud`. Harness: 1 sync POST on each path (fallback was 0). |
+| Nothing on the day strip said which days got stops. | "↓ 2 moved" (12 px, icon + text) on chips of days that received stops, and ", 2 stops moved here" in the chip's name. A day's badge clears once that day is viewed; any Undo clears all. Kept in memory only (not synced). |
+
+![after](ux-changes/batch-47/f02-moved-badge.png)
+
+**Tests:** `node` parse check on the 3 JS files. Harness (390×780, POSTs intercepted): mixed EUR/GBP/CHF trip → "≈ £96 converted"; CHF rate removed + FX hosts blocked → partial line; card "3 of 6 done · 2 skipped"; blocked script.google.com → error state with "last updated 3 h ago" (list note and empty state); synthetic touch long-press on stop 2 + drag 1 row → moved to position 3 of 7, stop sheet not opened, 1 sync POST; a move > 8 px before 450 ms did not lift; "Move unfinished stops" on a trip shifted to today → Day 2 "2 moved", badge gone after viewing Day 2, ⋯ Undo (live and fallback) restored the plan exactly with 1 sync POST each and cleared badges. localStorage restored (36 keys), tab closed.
+
+## 2026-12-24 · Batch 46: one undo for every trip edit, a readable re-plan preview you can stop, keyboard day tabs, one-tap warning fixes, "Build like last time"
+
+**Release:** service worker `save2go-v5-r85` → `save2go-v5-r86`. Files: `itin_tab_v6.js`, `planner_v6.js`, `trip_form_v6.js`, `style.css`, `index.html`, `sw.js`. Screenshots: `ux-changes/batch-46/`.
+
+**Why these five:** the medium Trips-tab items from PLAN_45_54 (batch 46). They are the moments where people change a plan: edits that couldn't be undone (F-17), a re-plan they couldn't read or stop (F-22), warnings with no way out (F-25), the repeat trip that took every step again (F-28), and keyboard / screen-reader users losing their place on every tap (F-23).
+
+### 1 · One undo model: pin, booking clear, day name/note and "Add as day" (UX-F-17)
+| Before | After |
+|---|---|
+| "Keep this time": toast "Time kept at 10:30", no Undo | In-sheet "Time is kept" status (role=status) + snackbar "Louvre: time kept at 10:30" with Undo (9 s, shared `s2gUndo`, in Recent changes); tested: pin → Undo → `_pinned` back to false, switch back to off |
+| Clear "Booked for": toast "Booking time cleared", no Undo | Snackbar "Booking time cleared · …" + Undo that restores booked time, pin and anchor together (tested 720 / true / true → cleared → back to 720 / true / true, field shows 12:00) |
+| Day name / note: toast "Saved on this phone" on every blur, no Undo | Status line inside Day options says "Saved on this phone" (polite, no toast); closing the sheet gives one snackbar "Day 1 name and note changed" with Undo that restores both (found by date) |
+| "Add as day": one tap added a day, stops, a plan note and a config date; toast "Day trip added" only | Snackbar "Day trip to X added · Sunday" + Undo restoring days, `config.dates` and plan notes (the suggestion comes back); tested: state after Undo is byte-identical to before |
+
+Parked note under UX-0-07 for pin / booking clear / day note resolved.
+
+### 2 · The re-plan preview names the stops, and planning can be stopped (UX-F-22)
+| Before | After |
+|---|---|
+| "5 stops get a new time or day", "3 new stops": counts only; dropped list cut at 4 names + "…" | Each count is a 44 px disclosure (`aria-expanded`) listing every stop with old → new day and time ("Thu, 18 Jun · 10:00 am → 8:50 pm"; dropped: "was Thu, 18 Jun · 9:00 am") |
+| "Good to know" silently cut at 8 notes | First 8 + "Show 6 more" (tested 8 → 14 notes) |
+| Spinner "Planning 3 days…" with no way out; Back then Next could show a stale result | "Cancel" under the spinner returns to step 2 with every choice kept, says "Planning stopped. Your choices are kept."; a run token makes Cancel / Back / a newer run ignore late results (tested with a 1.5 s planner delay: still on step 2 after 2.2 s). Re-plan changes nothing until Apply, so the previous plan is kept |
+| "1 stop get a new time" | "1 stop gets a new time" |
+
+![after](ux-changes/batch-46/after-f22-replan-diff-expanded.png)
+
+### 3 · Day tabs and sheets behave properly with a keyboard (UX-F-23)
+| Before | After |
+|---|---|
+| Every day chip `tabindex=0` (11 tab stops on a 10-day trip) | Roving tabindex: 1 tab stop for the day tabs (+ the "+ Day" button) |
+| No arrow keys | Left / Right / Home / End move and select (tested: Day 1 → → Day 2, End → Day 10, Home → All days) |
+| A tap rebuilt the strip: focus fell to `<body>` | Focus restored onto the newly selected tab after the re-render |
+| Agenda had no role; "+ Day" inside the tablist | Agenda `role="tabpanel"` `aria-labelledby` the selected tab; tabs in an inner `role="tablist"` (display: contents), "+ Day" is a plain button after it |
+| Closing a stop sheet after an edit (or any re-render) dropped focus | Focus goes back to the same control in the new DOM, or the stop now in its place if it moved away (tested: fix → Move to Day 3 → focus on the next stop's main button; close after booking edits → focus on that stop) |
+
+### 4 · Stop warnings come with a one-tap fix (UX-F-25)
+| Before | After |
+|---|---|
+| "Not enough time to get here (6 min short)", "Open 12:00 pm–2:30 pm … outside this time", "Closed on …" were plain text in row and sheet | Each warning has a 44 px fix button in the row and under the warning in the sheet, chosen by trying candidates on a copy of the day with the agenda's own warning check: "Start at 2:50 pm" (times flow / opening hours / after the stop before), "Swap with the stop before / next", "Move to Day 3 · Sat", booked → "Edit booking time", ends after the day → "Skip this stop" |
+| — | Test trip Day 1: 6 of 6 warnings get a fix. "Start at 6:30 pm" on Champs-Élysées → warning gone, snackbar with Undo, focus kept, Undo restores. Saint-Ouen (closed Thursday) → "Move to Day 3 · Sat" → moved, no warning, Undo puts it back |
+| — | No candidate → sheet says "No quick fix for this one. Try “Swap for something similar” under Change." Spots whose notes say booking is recommended/required show "Booking recommended / Needs booking" + "Book now" (ticket link) + "Add booking" |
+
+![before](ux-changes/batch-46/before-f25-warnings-plain-text.png) ![after](ux-changes/batch-46/after-f25-row-fix-button.png) ![after](ux-changes/batch-46/after-f25-sheet-move-to-day.png)
+
+### 5 · "Build like last time" (UX-F-28)
+| Before | After |
+|---|---|
+| Every new trip started at Full days, 9:00–21:00, lunch + dinner, all types; nothing remembered | Each built trip stores its choices per profile (`s2g_trip_prefs_<user>`: city, pace, times, meals, types); the next new trip starts from them (tested: built Relaxed → next form shows "Relaxed · 9:00 am–9:00 pm · lunch and dinner · all 8 types") |
+| Common path: open → 2 dates → Next → Next → Build (6 taps, step 2 every time) | Step 1 card "Your last choices" (first time "Defaults") with the summary line, **Build like last time** (primary) and Change; open → 2 dates → Build like last time → Build trip (5 taps, 2 after the dates). Step 3 shows "Planned with … · Change" |
+| — | City changed → pace and times kept, types and meals reset; the choices are always visible before building |
+
+![after](ux-changes/batch-46/after-f28-build-like-last-time.png)
+
+**Tests:** `node` syntax check on itin_tab_v6.js, planner_v6.js, trip_form_v6.js; harness (390 px iframe, POSTs intercepted): tab keys/roving/tabpanel, 6/6 fixes + apply + Undo, day move with verification, pin / booking clear / day name+note / Add as day Undo round-trips, re-plan diff expand + notes + Cancel with a delayed planner, prefs saved and reused; no page errors; localStorage restored (36 keys). Not checked: VoiceOver on a device.
+
+## 2026-12-24 · Batch 45: facts vs controls in the day header, honest guesses, a trip-form draft, "Jump to now", real switches and radios
+
+**Release:** service worker `save2go-v5-r84` → `save2go-v5-r85`. Files: `itin_tab_v6.js`, `trip_form_v6.js`, `style.css`, `sw.js`. Screenshots: `ux-changes/batch-45/`.
+
+**Why these five:** all small Trips-tab items from PLAN_45_54 (batch 45): the day header and agenda people look at every trip day (F-21, F-24, F-36) and the New trip form (F-29, F-37), where a lost form or an unlabelled control costs a whole re-entry.
+
+### 1 · Interactive summary chips look different from static ones (UX-F-21)
+| Before | After |
+|---|---|
+| 5 identical 28 px pills (stops, time span, walking, cost, weather); only cost acted (5 s toast) | Facts are one plain 13 px text line with `·` separators ("7 stops · 5 done · 12:26 am–8:16 am · 960 m on foot · 9°C"); the cost pill is the only pill: 30 px visual + 44 px hit area, `#7d869a` border, info icon, pointer |
+| Cost explanation in a toast that vanished after 5 s | Tap toggles an explanation line under the header (`aria-expanded`, `aria-controls`) |
+| Weather temperature 9 px inside the badge | 13 px text, 12 px icon |
+| Day note: full-length button, no affordance | Chevron, 44 px min height, 2-line clamp, `aria-label` with the note + "Open day options" |
+| Walking fact hidden under 0.3 km made the pill row jump | It's inline text now, so the line just gets shorter |
+
+![before](ux-changes/batch-45/before-f21-f36-day-header.png) ![after](ux-changes/batch-45/after-f21-day-header-cost-note.png)
+
+### 2 · Say what is uncertain: unknown legs and very long links (UX-F-24)
+| Before | After |
+|---|---|
+| Leg to/from a stop without a map position: "15 min by train or car" (read as a real estimate) | "~16 min · no location" in the warning colour, dashed question icon (works without colour), and a "Fix" button (44 px hit area) that opens "Add location" for that spot |
+| A day with 3 such stops: one guess per leg | One banner "3 stops have no location, so travel times to them are guesses (~)" + "Add locations"; legs show just "~15 min" |
+| Link over 6000 characters: toast "Link copied — it's long, so some apps may shorten it" (no way out) | 8 s snackbar "Link copied. It's long, so some apps may cut it off." + **Send as text** (times and places, no booking codes), on the header Share and on Share and export › Share read-only link |
+
+![after](ux-changes/batch-45/after-f24-f36-guess-legs-now-pill.png) ![after](ux-changes/batch-45/after-f24-long-link-snack.png)
+
+### 3 · Keep a draft of the trip form (UX-F-29)
+| Before | After |
+|---|---|
+| Form state only in memory: iOS evicting the PWA, a refresh or an update lost city, dates, places, meals, pace and times | Steps 1–2 of a **new** trip are saved per profile in `s2g_trip_draft_<user>` on every change, title/address typing, and when the page is hidden (`visibilitychange` / `pagehide`) |
+| — | Next "New trip" restores it at the saved step with "Draft restored · Clear" (44 px Clear, Undo snackbar for 7 s) |
+| — | Past days dropped with a note ("Draft restored · 2 past days removed"); a draft for a city with no saved spots any more is ignored; expires after 7 days; "New trip in Rome" from the map leaves a Paris draft alone |
+| — | Deleted on a successful build and when the form is closed through the "Discard this trip?" guard (batch 36/43, unchanged) or closed empty. Re-plan and "Copy to new dates" are not drafted |
+
+![after](ux-changes/batch-45/after-f29-draft-restored.png)
+
+### 4 · "Jump to now" pill and a scroll cue on the day strip (UX-F-36)
+| Before | After |
+|---|---|
+| After scrolling away from the now / next stop, no way back but scrolling | On today's day, when the Now / first Overdue / Up next stop is out of view, a 44 px pill "Overdue · Champs-Élysées Luxury Spot 6:16 am ↓" sits at the bottom of the agenda; tap → scrolls there (instant with Reduce Motion), flashes the row 600 ms, focuses it; arrow ↑/↓ shows the direction; hidden when the stop is in view, in All days, and while a snackbar shows |
+| Strip had no scrollbar and no edge cue (10-day trip: 846 px of chips in 390 px) | 16 px mask fade on whichever side has more days (`is-fade-l` / `is-fade-r`, updated on scroll and resize) |
+| Day name cut to 14 characters with no full name for screen readers | Each chip's `aria-label`: "Day 1, Thursday, 18 June" (+ day name, "today", "all done") |
+
+### 5 · Meal and pace controls as real switches and radio choices (UX-F-37)
+| Before | After |
+|---|---|
+| Meals: `aria-pressed` buttons, `aria-label="breakfast"` (lowercase, no group) | `role="switch"` + `aria-checked`, named by the visible "Breakfast" title, described by its time line; group "Meals"; the whole 66 px row toggles (batch 28 switch rows, ✓ knob) |
+| Disabled meal switch explained only by a hint under the group | `aria-disabled` + `aria-describedby` pointing at "Save some food spots in this city to plan meals."; a tap flashes the hint |
+| Pace: two `aria-pressed` buttons | `role="radiogroup"` "Pace", `role="radio"` + `aria-checked`, roving tabindex, arrows / Home / End (56 px tall) |
+| Day-time presets: chips with no group | Radio group "Day starts and ends" (none checked for custom times, first chip then in the Tab order) |
+| Places chips: group named by `aria-label` | `role="group"` named by the visible "Places" label |
+| Every tap re-rendered the step, scrolled to the top and dropped focus | Scroll position and focus stay on the control |
+
+![after](ux-changes/batch-45/after-f37-step2-switches.png)
+
+**Tests:** `node` syntax check on both JS files. Harness (390×780 iframe, POSTs intercepted): facts line + cost pill (30 px, aria-expanded false → true, note shown); weather "9°C" in the facts; guessed legs "~16 min · no location" with Fix → "Add location" sheet listing the stop; 3 missing → banner, 0 Fix buttons; 7000-character test name → long-link snackbar with Send as text; "Jump to now" pill shown when scrolled away, ↓ arrow, tap flashes the row, focuses it and hides the pill; strip `is-fade-r` at Day 1; chip aria-label read back. Trip form: 2 date taps → draft saved (3 dates, Paris); step 2 switches `role=switch` with labels, row tap toggles, ArrowRight on pace selects Relaxed with focus kept, preset click keeps focus; reboot (simulated kill) → opens at Step 2 with "Draft restored" and Relaxed / Breakfast / Early intact; Clear → Step 1 + key removed, Undo → Step 2 again; ✕ → "Discard this trip?" (Keep editing only; draft kept); Build trip → 1 trip added in the iframe, draft key removed, 1 sync POST intercepted; 8-day-old draft ignored and removed; draft with 2 past days → "2 past days removed". localStorage restored (36 keys). Not checked: a real iOS background kill and VoiceOver on a device.
+
 ## 2026-12-24 · Batch 44: a predictable range calendar, one-tap Share, Reduce Motion for the star, a clean trip card, an honest "Show all"
 **Release:** `save2go-v5-r83` → `save2go-v5-r84` · files: `trip_form_v6.js`, `itin_tab_v6.js`, `itinerary.js`, `aap.js`, `index.html`, `style.css`, `sw.js` · screenshots: `ux-changes/batch-44/`
 
