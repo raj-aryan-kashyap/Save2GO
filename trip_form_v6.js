@@ -91,7 +91,8 @@
           <div class="v6-sheet-head"><div><span id="v6TfTitle" class="v6-sheet-title"></span><div id="v6TfSteps" class="v6-tf-steps"><span class="v6-tf-bars" aria-hidden="true"></span><span id="v6TfStepTxt" tabindex="-1"></span></div></div>
             <button id="v6TfClose" class="v6-sheet-close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
           <div id="v6TfBody" class="v6-tf-body"></div>
-          <div class="v6-ffoot"><button id="v6TfBack" class="v6-btn v6-btn-ghost">Back</button><button id="v6TfNext" class="v6-btn v6-btn-primary">Next</button></div>`;
+          <div class="v6-ffoot"><button id="v6TfBack" class="v6-btn v6-btn-ghost">Back</button><button id="v6TfNext" class="v6-btn v6-btn-primary">Next</button></div>
+          <div id="v6TfLive" class="sr-only" role="status" aria-live="polite"></div>`;   /* UX-F-09 (batch 44): calendar summary is announced */
         document.body.appendChild(ov); document.body.appendChild(sh);
         ov.onclick = tryClose; $('v6TfClose').onclick = tryClose;
         $('v6TfBack').onclick = () => { if (st.step > 1) { st.step--; paint(); focusStep(); } else tryClose(); };
@@ -99,14 +100,25 @@
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && sh.classList.contains('is-open')) tryClose(); });
     }
     function openForm(state) {
-        ensureSheet(); st = state; paint();
+        ensureSheet(); st = state; st._snap = snapOf(st); paint();
         $('v6TfOverlay').classList.remove('hidden');
         requestAnimationFrame(() => $('v6TfSheet').classList.add('is-open'));
         if (has('_setFabsVisible')) _setFabsVisible(false);
     }
+    // UX-F-11 (batch 43, 23 Dec 2026): re-plan edits on steps 1–2 are protected. A snapshot of the prefilled values is
+    // taken on open; changed-then-reverted values are not "dirty". Before: re-plan asked only on step 3, titled "Keep the
+    // current plan?" / "Keep current plan" (read as the opposite of ✕), and an overlay tap / drag-down / Escape on steps
+    // 1–2 silently threw away new dates, pace or meals. Now: steps 1–2 with changes → "Discard changes?" Discard /
+    // Keep editing; step 3 → "Leave without re-planning?" Leave / Stay. ✕, overlay, Escape, Back and the batch-36
+    // drag-to-close all route here.
+    function snapOf(s) { return JSON.stringify([s.title, s.city, [...s.dates].sort(), s.baseText, [...s.cats].sort(), s.meals, s.pacing, s.start, s.end]); }
     async function tryClose() {
-        const dirty = st && st.mode !== 'replan' && (st.dates.size || (st.mode === 'new' && st.title)) || (st && st.mode === 'replan' && st.step === 3);
-        if (dirty && has('v6Confirm') && !(await v6Confirm(st.mode === 'replan' ? { title: 'Keep the current plan?', body: 'Nothing will change. You can change dates and places any time.', action: 'Keep current plan' } : { title: 'Discard this trip?', body: 'What you entered so far will be lost.', action: 'Discard', danger: true }))) return;
+        const changed = !!st && !!st._snap && snapOf(st) !== st._snap;
+        const dirty = st && st.mode !== 'replan' && (st.dates.size || (st.mode === 'new' && st.title)) || (st && st.mode === 'replan' && (st.step === 3 || changed));
+        const ask = !st ? null : st.mode !== 'replan' ? { title: 'Discard this trip?', body: 'What you entered so far will be lost.', action: 'Discard', cancel: 'Keep editing', danger: true }
+            : st.step === 3 ? { title: 'Leave without re-planning?', body: 'Your trip stays exactly as it is. You can change dates and places any time.', action: 'Leave', cancel: 'Stay' }
+            : { title: 'Discard changes?', body: 'The dates and choices you changed here will be lost. Your trip stays as it is.', action: 'Discard', cancel: 'Keep editing', danger: true };
+        if (dirty && has('v6Confirm') && !(await v6Confirm(ask))) return;
         $('v6TfSheet').classList.remove('is-open'); $('v6TfOverlay').classList.add('hidden'); st = null;
     }
     // UX-F-16 (batch 12, 18 Dec 2026): one name per action. Before: "Plan a trip" / "Plan again" / "Re-plan trip".
@@ -141,7 +153,7 @@
         return `
           <label class="v6-tf-field"><span>Trip name</span><input id="tfTitle" class="v6-input" maxlength="60"${errAttr('title')} value="${esc(st.title)}" placeholder="${esc(st.city ? st.city + ' in ' + new Date().toLocaleDateString(s2gUiLocale(), { month: 'long' }) : 'My trip')}" autocomplete="off">
             ${errHtml('title', e.title)}</label>
-          ${st.mode === 'new' && st.city && (cities().find(c => c[0] === st.city) || [0, 0])[1] < 3 ? '<div class="v6-fhint">Trips work best with at least 3 saved places in a city.</div>' : ''}
+          ${st.mode === 'new' && st.city && (cities().find(c => c[0] === st.city) || [0, 0])[1] < 3 ? '<div class="v6-fhint">Trips work best with at least 3 saved spots in a city.</div>' : ''}
           <label class="v6-tf-field"><span>City</span><select id="tfCity" class="v6-input">${cities().map(([c, n]) => `<option value="${esc(c)}"${c === st.city ? ' selected' : ''}>${esc(c)} · ${n} spot${n !== 1 ? 's' : ''}</option>`).join('')}</select>
             ${st.mode === 'replan' ? '<em class="v6-tf-hint">Changing the city rebuilds every day with that city\'s spots.</em>' : ''}</label>
           <div class="v6-tf-field" role="group" aria-label="Dates"${errAttr('dates')}><span>Dates</span>${calendar()}${errHtml('dates', e.dates)}</div>
@@ -149,45 +161,103 @@
             <datalist id="tfBaseList"><option value="My location"></option>${spots().filter(s => s.city === st.city && parseFloat(s.latitude)).sort((a, b) => HOTEL.test(b.category || '') - HOTEL.test(a.category || '')).slice(0, 150).map(s => `<option value="${esc(s.spot_name)}"></option>`).join('')}</datalist>
             <em class="v6-tf-hint">Each day starts here. Blank = city centre.</em></label>`;
     }
+    // UX-F-09 (batch 44, 24 Dec 2026): a predictable range calendar. Before: one tap had five outcomes (anchor, fill,
+    // remove, extend, or silently replace the whole selection), start/end looked like the middle, the week always
+    // began on Sunday, and the only guide was "Tap a selected day to remove it". Now: first tap = start, second = end
+    // (a tap before the start restarts the range); a tap away from a 2+ day selection asks "Start new dates?";
+    // start and end have rounded caps (shape, not colour) and say "start"/"end" to screen readers; a 14 px summary
+    // above the grid says "Pick the last day" / "6–8 Jan · 3 days"; "Clear dates" is a 44 px text button;
+    // arrow keys move between days (Home/End = week start/end, PageUp/PageDown = month); the week starts on the
+    // locale's first day (Intl weekInfo, fallback by region).
+    function firstWeekday() {   // 0 = Sunday … 6 = Saturday
+        try {
+            const L = new Intl.Locale(s2gUiLocale()); const wi = (typeof L.getWeekInfo === 'function' ? L.getWeekInfo() : L.weekInfo);
+            if (wi && wi.firstDay) return wi.firstDay % 7;
+            const r = (L.maximize().region || '').toUpperCase();
+            return /^(US|CA|MX|BR|JP|KR|TW|HK|IL|IN|PH|ZA|SA|PE|CO|VE|GT|DO|PR|AR)$/.test(r) ? 0 : 1;
+        } catch (_) { return 1; }
+    }
+    function rangeSummary(sel) {
+        if (!sel.length) return 'Tap your first day';
+        if (sel.length === 1) return st.open ? `Start ${fmtD(sel[0])} · pick the last day` : `${fmtD(sel[0])} · 1 day`;
+        // group into runs so gaps read "6–8 and 12 Jan", not "4 days · 6, 7, 8, 12"
+        const runs = []; sel.forEach((ds, i) => { if (i && (dObj(ds) - dObj(sel[i - 1])) / 864e5 === 1) runs[runs.length - 1].push(ds); else runs.push([ds]); });
+        const md = { day: 'numeric', month: 'short' };
+        const part = r => r.length === 1 ? fmtD(r[0], md) : `${fmtD(r[0], md)} – ${fmtD(r[r.length - 1], md)}`;
+        return `${runs.map(part).join(runs.length === 2 ? ' and ' : ', ')} · ${sel.length} days`;
+    }
     function calendar() {
         if (!st.cal) { const f = [...st.dates].sort()[0]; const b = f ? dObj(f) : new Date(); st.cal = { y: b.getFullYear(), m: b.getMonth() }; }
         const { y, m } = st.cal;
         const first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
-        const lead = first.getDay(), t = todayY();
-        let cells = '';
-        for (let i = 0; i < lead; i++) cells += '<span></span>';
-        for (let d = 1; d <= days; d++) {
-            const ds = ymd(new Date(y, m, d)); const on = st.dates.has(ds); const past = ds < t && !on;
-            cells += `<button class="v6-cal-d${on ? ' is-on' : ''}${ds === t ? ' is-today' : ''}${ds === st.anchor && st.open ? ' is-anchor' : ''}" data-cal="${ds}" ${past ? 'disabled' : ''} aria-pressed="${on}" aria-label="${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'long' })}">${d}</button>`;
-        }
+        const fw = firstWeekday(), lead = (first.getDay() - fw + 7) % 7, t = todayY();
         const sel = [...st.dates].sort();
-        let label = 'Tap your first and last day';
-        if (sel.length) {
-            const contiguous = sel.every((ds, i) => !i || (dObj(ds) - dObj(sel[i - 1])) / 864e5 === 1);
-            label = sel.length === 1 ? `${fmtD(sel[0])} · 1 day${st.open ? ' — tap your last day' : ''}` : contiguous ? `${fmtD(sel[0])} – ${fmtD(sel[sel.length - 1])} · ${sel.length} days` : `${sel.length} days · ${sel.map(s => dObj(s).getDate()).join(', ')} ${fmtD(sel[0], { month: 'short' })}`;
+        // roving focus: one day is in the Tab order (the focused/anchor/first selected day, else today or the 1st)
+        const inMonth = ds => ds && ds.slice(0, 7) === ymd(first).slice(0, 7);
+        let focus = [st.calFocus, st.anchor, sel[0], t].find(inMonth) || ymd(first);
+        if (focus < t) focus = inMonth(t) ? t : focus;
+        let cells = '';
+        for (let i = 0; i < lead; i++) cells += '<span aria-hidden="true"></span>';
+        for (let d = 1; d <= days; d++) {
+            const dt = new Date(y, m, d), ds = ymd(dt); const on = st.dates.has(ds); const past = ds < t && !on;
+            const prev = new Date(dt); prev.setDate(d - 1); const nxt = new Date(dt); nxt.setDate(d + 1);
+            const isStart = on && !st.dates.has(ymd(prev)), isEnd = on && !st.dates.has(ymd(nxt)) && !(st.open && ds === st.anchor);
+            const role = on ? (isStart && isEnd ? ', selected' : isStart ? ', selected, start' : isEnd ? ', selected, end' : ', selected') : '';
+            cells += `<button type="button" class="v6-cal-d${on ? ' is-on' : ''}${isStart ? ' is-start' : ''}${isEnd ? ' is-end' : ''}${ds === t ? ' is-today' : ''}${ds === st.anchor && st.open ? ' is-anchor' : ''}" data-cal="${ds}" tabindex="${ds === focus ? 0 : -1}" ${past ? 'disabled' : ''} aria-pressed="${on}" aria-label="${fmtD(ds, { weekday: 'long', day: 'numeric', month: 'long' })}${role}${past ? ', past' : ''}${ds === t ? ', today' : ''}">${d}</button>`;
         }
+        const label = rangeSummary(sel);
         const prevOk = new Date(y, m, 1) > new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        const gapTip = !st.open && sel.length >= 2 && !st.tipSeen;
         return `<div class="v6-cal">
-            <div class="v6-cal-head"><button data-calnav="-1" class="v6-x" aria-label="Previous month" ${prevOk ? '' : 'disabled'}><i class="fa-solid fa-chevron-left"></i></button>
+            <div class="v6-cal-sum"><span id="v6CalSum">${esc(label)}</span>${sel.length ? '<button type="button" data-calclear>Clear dates</button>' : ''}</div>
+            <div class="v6-cal-head"><button type="button" data-calnav="-1" class="v6-x" aria-label="Previous month" ${prevOk ? '' : 'disabled'}><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
               <b>${first.toLocaleDateString(s2gUiLocale(), { month: 'long', year: 'numeric' })}</b>
-              <button data-calnav="1" class="v6-x" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button></div>
-            <div class="v6-cal-wk">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + i).toLocaleDateString(s2gUiLocale(), { weekday: 'narrow' })}</span>`).join('')}</div>
+              <button type="button" data-calnav="1" class="v6-x" aria-label="Next month"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button></div>
+            <div class="v6-cal-wk" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${new Date(2023, 0, 1 + ((i + fw) % 7)).toLocaleDateString(s2gUiLocale(), { weekday: 'narrow' })}</span>`).join('')}</div>
             <div class="v6-cal-grid">${cells}</div>
-            <div class="v6-cal-foot"><span>${esc(label)}</span>${sel.length ? '<button data-calclear>Clear</button>' : ''}</div>
-            <em class="v6-tf-hint">Tap a selected day to remove it (for trips with a gap).</em></div>`;
+            ${gapTip ? '<em class="v6-tf-hint">Need a gap? Tap a selected day to take it out.</em>' : ''}</div>`;
     }
+    // returns a Promise only when it has to ask (so the caller can re-paint after the answer)
     function tapDay(ds) {
+        const MAXMSG = 'Trips can be up to 21 days · pick a last day within 3 weeks of the start';
+        st.calFocus = ds;
         if (st.open && st.anchor) {
-            if (ds > st.anchor) { const a = dObj(st.anchor), b = dObj(ds); const n = (b - a) / 864e5; if (n > 20) { toast('Trips can be up to 21 days'); return; } for (let i = 1; i <= n; i++) { const x = new Date(a); x.setDate(a.getDate() + i); st.dates.add(ymd(x)); } st.open = false; return; }
-            if (ds === st.anchor) { st.open = false; return; }
+            if (ds > st.anchor) { const a = dObj(st.anchor), b = dObj(ds); const n = (b - a) / 864e5; if (n > 20) { toast(MAXMSG); return; } for (let i = 1; i <= n; i++) { const x = new Date(a); x.setDate(a.getDate() + i); st.dates.add(ymd(x)); } st.open = false; return; }
+            if (ds === st.anchor) { st.open = false; return; }   // same day twice = a 1-day trip
+            st.dates = new Set([ds]); st.anchor = ds; return;     // before the start → this is the new start
         }
-        if (st.dates.has(ds)) { st.dates.delete(ds); st.open = false; return; }
+        if (st.dates.has(ds)) { st.dates.delete(ds); st.open = false; st.tipSeen = true; return; }
         if (st.dates.size && !st.open) {
-            // next to the current selection → extend; otherwise start a new range
+            // next to the current selection → extend
             const sel = [...st.dates].sort(); const lo = dObj(sel[0]), hi = dObj(sel[sel.length - 1]), d = dObj(ds);
-            if ((lo - d) / 864e5 === 1 || (d - hi) / 864e5 === 1) { if (st.dates.size >= 21) { toast('Trips can be up to 21 days'); return; } st.dates.add(ds); return; }
+            if ((lo - d) / 864e5 === 1 || (d - hi) / 864e5 === 1) { if (st.dates.size >= 21) { toast(MAXMSG); return; } st.dates.add(ds); return; }
+            // away from a multi-day selection → ask before replacing it (one day is replaced without asking)
+            if (st.dates.size >= 2 && has('v6Confirm')) {
+                const was = rangeSummary(sel);
+                return v6Confirm({ title: 'Start new dates?', body: `Your dates (${was.replace(' · ', ', ')}) will be replaced. ${fmtD(ds)} becomes the first day.`, action: 'New dates', cancel: 'Keep' })
+                    .then(ok => { if (ok && st) { st.dates = new Set([ds]); st.anchor = ds; st.open = true; } });
+            }
         }
         st.dates = new Set([ds]); st.anchor = ds; st.open = true;
+    }
+    function focusDay(ds) {
+        const el = ds && $('v6TfBody') && $('v6TfBody').querySelector(`[data-cal="${ds}"]`);
+        if (el && !el.disabled) try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+    }
+    function calPaint(ds, wantFocus) {   // re-paint without jumping the form back to the top
+        const body = $('v6TfBody'), top = body ? body.scrollTop : 0;
+        paint(); if (body) body.scrollTop = top;
+        const live = $('v6TfLive'); if (live) live.textContent = ($('v6CalSum') || {}).textContent || '';
+        if (wantFocus) focusDay(ds);
+    }
+    function moveFocus(ds, delta, unit) {
+        const d = dObj(ds);
+        if (unit === 'm') d.setMonth(d.getMonth() + delta); else d.setDate(d.getDate() + delta);
+        const t = todayY(); let n = ymd(d); if (n < t) n = t;
+        st.calFocus = n;
+        const nd = dObj(n);
+        if (nd.getFullYear() !== st.cal.y || nd.getMonth() !== st.cal.m) st.cal = { y: nd.getFullYear(), m: nd.getMonth() };
+        calPaint(n, true);
     }
 
     // ── step 2: what to include ──────────────────────────────────────────────
@@ -249,11 +319,20 @@
         on('tfBase', 'oninput', e => { st.baseText = e.target.value; });
         on('tfStart', 'onchange', e => { st.start = +e.target.value; delete st.errors.time; paint(); });
         on('tfEnd', 'onchange', e => { st.end = +e.target.value; delete st.errors.time; paint(); });
+        // UX-F-09 (batch 44): arrow keys move between days (roving tabindex), Home/End = week, PageUp/PageDown = month
+        body.onkeydown = e => {
+            const b = e.target.closest && e.target.closest('[data-cal]'); if (!b) return;
+            const K = { ArrowLeft: [-1, 'd'], ArrowRight: [1, 'd'], ArrowUp: [-7, 'd'], ArrowDown: [7, 'd'], PageUp: [-1, 'm'], PageDown: [1, 'm'] }[e.key];
+            const ds = b.dataset.cal;
+            if (K) { e.preventDefault(); return moveFocus(ds, K[0], K[1]); }
+            if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); const col = (dObj(ds).getDay() - firstWeekday() + 7) % 7; return moveFocus(ds, e.key === 'Home' ? -col : 6 - col, 'd'); }
+        };
         body.onclick = e => {
             const b = e.target.closest('button'); if (!b || b.disabled) return;
-            if (b.dataset.cal) { tapDay(b.dataset.cal); delete st.errors.dates; return paint(); }
-            if (b.dataset.calnav) { const n = +b.dataset.calnav; let m = st.cal.m + n, y = st.cal.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } st.cal = { y, m }; return paint(); }
-            if (b.hasAttribute('data-calclear')) { st.dates = new Set(); st.open = false; st.anchor = null; return paint(); }
+            // UX-F-09 (batch 44): keep the scroll position and keyboard focus on the day; ask before replacing a range
+            if (b.dataset.cal) { const ds = b.dataset.cal, kb = document.activeElement === b; const r = tapDay(ds); delete st.errors.dates; if (r && r.then) return r.then(() => { if (st && st.step === 1) calPaint(ds, true); }); return calPaint(ds, kb); }
+            if (b.dataset.calnav) { const n = +b.dataset.calnav; let m = st.cal.m + n, y = st.cal.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } st.cal = { y, m }; calPaint(); const nb = $('v6TfBody').querySelector(`[data-calnav="${n}"]`); if (nb && !nb.disabled) nb.focus({ preventScroll: true }); return; }
+            if (b.hasAttribute('data-calclear')) { st.dates = new Set(); st.open = false; st.anchor = null; calPaint(); const f = $('v6TfBody').querySelector('.v6-cal-d[tabindex="0"]'); if (f) f.focus({ preventScroll: true }); return; }
             if (b.dataset.cat) { const k = b.dataset.cat; st.cats.has(k) ? st.cats.delete(k) : st.cats.add(k); delete st.errors.cats; return paint(); }
             if (b.hasAttribute('data-allcats')) { const cs = catsFor(st.city).map(c => c.label.toLowerCase()); st.cats = cs.every(k => st.cats.has(k)) ? new Set() : new Set(cs); return paint(); }
             if (b.dataset.meal) { st.meals[b.dataset.meal] = !st.meals[b.dataset.meal]; return paint(); }
@@ -457,7 +536,7 @@
           <label class="v6-tf-field"><span>Staying at</span><input id="edBase" class="v6-input" list="edBaseList" value="${esc(b)}" placeholder="Blank = city centre" autocomplete="off">
             <datalist id="edBaseList"><option value="My location"></option>${spots().filter(s => s.city === it.city && parseFloat(s.latitude)).slice(0, 150).map(s => `<option value="${esc(s.spot_name)}"></option>`).join('')}</datalist>
             <em class="v6-tf-hint">Travel times update. Stops keep their order — use Change dates and places to reorder around a new base.</em></label>
-          <div class="v6-fhint">Dates: add or remove days from the day strip (+) or a day's options. To change places, meals or pace, use Change dates and places — your done, booked and noted stops are kept.</div>
+          <div class="v6-fhint">Dates: add or remove days from the day strip (+) or a day's options. To change places, meals or pace, use Change dates and places — your visited, booked and noted stops are kept.</div>
           <button class="v6-btn v6-btn-primary v6-btn-block" id="edSave">Save</button>`, body => {
             $('edSave').onclick = async () => {
                 const t = $('edTitle').value.trim();
@@ -500,9 +579,9 @@
         // empty and step 2 said "No saved spots in this city yet". Now: explain and offer the Map instead.
         window.openItineraryCreationDrawerForm = (opts) => {
             if (!cities().length) {
-                if (has('v6Confirm')) v6Confirm({ title: 'Save a few places first', body: 'Trips are built from the places you save. Save some spots on the map, then come back to plan days.', action: 'Go to the map', cancel: 'Not now' })
+                if (has('v6Confirm')) v6Confirm({ title: 'Save a few spots first', body: 'Trips are built from the spots you save. Save some spots on the map, then come back to plan days.', action: 'Go to the map', cancel: 'Not now' })
                     .then(ok => { if (ok && has('v6GoSaveFirstSpots')) v6GoSaveFirstSpots(); });
-                else toast('Save a few places first');
+                else toast('Save a few spots first');
                 return;
             }
             // UX-F-34 (batch 22): optional { city, keepSpot } from the map's "Add to trip" when there is no trip for that city

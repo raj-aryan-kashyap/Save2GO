@@ -892,12 +892,12 @@ function isItineraryCacheWhollyEmpty() {
 }
 
 async function forceClearItinerarySavedCache() {
-    if (!(await v6Confirm({ title: 'Clear saved itineraries?', body: 'All day plans on this device will be removed.', action: 'Clear', danger: true }))) return;
+    if (!(await v6Confirm({ title: 'Remove trips from this phone?', body: 'All day plans on this device will be removed.', action: 'Clear', danger: true }))) return;
     itineraryItems = { "1": [], "2": [], "3": [] };
     localStorage.setItem('compass_itinerary_cache', JSON.stringify(itineraryItems));
     if(typeof toggleSettingsMenu === 'function') toggleSettingsMenu(false);
     renderItineraryMasterDashboardWorkspace();
-    v6Toast('Itineraries cleared');
+    v6Toast('Trips removed from this phone');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -946,9 +946,9 @@ function _buildItineraryFilterList() {
         list.innerHTML = `
             <div class="flex flex-col items-center justify-center py-12 text-center px-4">
                 <i class="fa-solid fa-route text-2xl text-slate-700 mb-3"></i>
-                <p class="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-1">No Itineraries</p>
+                <p class="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-1">No trips</p>
                 <p class="text-[10px] text-slate-600 font-medium">
-                    ${cityFilter.length > 0 ? 'No itineraries match the current city filter.' : 'No saved itineraries yet.'}
+                    ${cityFilter.length > 0 ? 'No trips match the current city filter.' : 'No saved trips yet.'}
                 </p>
             </div>`;
         return;
@@ -1162,12 +1162,14 @@ function injectActiveSpotToItineraryDay(dayIndex, fallbackRowId, event) {
         const actionBtn = document.getElementById('trayActionBtn');
         if (actionBtn) resolvedRowId = actionBtn.getAttribute('data-row-id');
     }
-    if (!resolvedRowId) { v6Alert('Pick a spot first', 'Open a spot, then add it to a day.'); return; }
-    
+    // UX-A-29 (batch 39, 23 Dec 2026): nothing to decide → tier-3 toast. Before: two modal v6Alert dialogs.
+    const _t3 = (m, t) => { if (typeof v6Toast === 'function') v6Toast(m, 4000, t); else v6Alert(m); };
+    if (!resolvedRowId) { _t3('Open a spot first, then add it to a day.', 'warn'); return; }
+
     const numericId = parseInt(resolvedRowId);
     if (!itineraryItems[dayIndex]) itineraryItems[dayIndex] = [];
     if (itineraryItems[dayIndex].includes(numericId)) {
-        v6Alert(`Already in Day ${dayIndex}`, `This spot is already planned for Day ${dayIndex}.`); return;
+        _t3(`This spot is already in Day ${dayIndex}.`, 'info'); return;
     }
     
     itineraryItems[dayIndex].push(numericId);
@@ -1286,9 +1288,9 @@ function openItineraryCreationDrawerForm() {
     const _iconEl   = document.getElementById('itinDrawerTitleIcon');
     const _labelEl  = document.getElementById('itinDrawerSubmitLabel');
     const _iconBtn  = document.getElementById('itinDrawerSubmitIcon');
-    if (_titleEl)  _titleEl.textContent = 'Build Your Itinerary';
+    if (_titleEl)  _titleEl.textContent = 'Plan a trip';
     if (_iconEl)   _iconEl.className    = 'fa-solid fa-route';
-    if (_labelEl)  _labelEl.textContent = 'Build itinerary';   // UX-0-12 (batch 35, 23 Dec 2026): sentence case
+    if (_labelEl)  _labelEl.textContent = 'Build trip';   // UX-0-12 (batch 35, 23 Dec 2026): sentence case
     if (_iconBtn)  _iconBtn.className   = 'fa-solid fa-wand-magic-sparkles mr-1.5';
 
     itinSelectedCategorySequence = [];
@@ -1556,8 +1558,9 @@ function removeCategoryFromSequenceByIndex(index) {
 
 function compileItineraryFromSequencePatternForm() {
     const chosenCity = document.getElementById('itin-new-city').value;
-    if (!chosenCity) { v6Alert('Pick a city', 'Choose which city this day is in.'); return; }
-    if (itinSelectedCategorySequence.length === 0) { v6Alert('Pick a type of place', 'Choose at least one category to build the day from.'); return; }
+    // UX-A-29 (batch 39, 23 Dec 2026): form errors are tier 1 (inline at the field). Before: a modal v6Alert.
+    if (!chosenCity) { if (!(window.s2gInlineError && s2gInlineError(document.getElementById('itin-new-city'), 'Choose which city this day is in.'))) v6Alert('Pick a city', 'Choose which city this day is in.'); return; }
+    if (itinSelectedCategorySequence.length === 0) { if (typeof v6Toast === 'function') v6Toast('Choose at least one type of place to build the day from.', 5000, 'warn'); else v6Alert('Pick a type of place', 'Choose at least one category to build the day from.'); return; }
 
     let calculatedTrackIds = [];
     let utilizedRowIds = new Set();
@@ -1638,7 +1641,7 @@ document.getElementById('thematicConfirmActionBtn').addEventListener('click', ()
 
 function promptDeleteItinerary() {
     openThematicConfirm(
-        "Delete Itinerary",
+        "Delete trip",
         "Are you sure you want to delete this specific itinerary?",
         "Delete",
         () => {
@@ -1742,15 +1745,32 @@ function _renderItineraryMasterAnimated(itinId, isStarringAction) {
         });
     }
 
+    // UX-F-18 (batch 44, 24 Dec 2026): Reduce Motion path in JS, not only the global CSS rule. Before: the amber
+    // burst + FLIP slide still ran their JS (at ~0 ms under the batch-24 CSS rule, but the card still jumped via a
+    // transform and nothing said it moved). Now: with prefers-reduced-motion the list re-renders in place with no
+    // transform, and a polite live note says "Moved to the top" (the meaning the slide carried). Read live via the
+    // shared s2gReduceMotion() helper (map.js), so changing the OS setting applies at once.
+    if (typeof window.s2gReduceMotion === 'function' && window.s2gReduceMotion()) {
+        renderItineraryMasterDashboardWorkspace();
+        const it = (typeof savedItineraries !== 'undefined' ? savedItineraries : []).find(i => String(i.id) === String(itinId));
+        let live = document.getElementById('v6ItinStarLive');
+        if (!live) { live = document.createElement('div'); live.id = 'v6ItinStarLive'; live.className = 'sr-only'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite'); document.body.appendChild(live); }
+        live.textContent = it ? (isStarringAction ? `Starred · ${it.title} moved to the top` : `Unstarred · ${it.title}`) : '';
+        return;
+    }
+
     // ── Starring: flash at current position THEN slide to top ────────────────
     if (isStarringAction) {
         const cardEl = document.getElementById(`itin-master-card-${itinId}`);
         if (cardEl) {
+            // UX-F-18 (batch 44): never wait forever for animationend. Before: the V6 card (.v6-trip) had no flash
+            // animation, so animationend never fired and a starred trip stayed in place until the next re-render.
+            // Now: the flash CSS covers .v6-trip and a 700 ms fallback runs the reorder if the event doesn't come.
+            let done = false;
+            const go = () => { if (done) return; done = true; cardEl.classList.remove('card-flash-star'); _doFlip(true); };
             cardEl.classList.add('card-flash-star');
-            cardEl.addEventListener('animationend', () => {
-                cardEl.classList.remove('card-flash-star');
-                _doFlip(true); // flash already played — skip second burst
-            }, { once: true });
+            cardEl.addEventListener('animationend', go, { once: true });
+            setTimeout(go, 700);
             return;
         }
         // Card not in DOM — fall through to immediate reorder
@@ -1799,8 +1819,8 @@ function _itinPaintFirstRunCard(btn) {
     const loaded = !window.s2gSpotsSync || window.s2gSpotsSync.state === 'ok';
     const noSpots = !n && loaded;
     const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
-    set('itinFirstTitle', noSpots ? 'Save a few places first' : 'Plan your first trip');
-    set('itinFirstText', noSpots ? 'Trips are built from the places you save.' : 'Turn your saved spots into a day-by-day plan.');
+    set('itinFirstTitle', noSpots ? 'Save a few spots first' : 'Plan your first trip');
+    set('itinFirstText', noSpots ? 'Trips are built from the spots you save.' : 'Turn your saved spots into a day-by-day plan.');
     set('itinFirstBtnTxt', noSpots ? 'Save your first spots' : 'New trip');
     const ico = document.getElementById('itinFirstBtnIco'); if (ico) ico.className = 'fa-solid ' + (noSpots ? 'fa-location-dot' : 'fa-plus');
     if (btn) btn.onclick = noSpots ? v6GoSaveFirstSpots : () => openItineraryCreationDrawerForm();
@@ -1977,8 +1997,8 @@ function renderItineraryMasterDashboardWorkspace() {
         msg.className = "flex flex-col items-center justify-center py-16 text-center px-6";
         msg.innerHTML = `
             <i class="fa-regular fa-star text-3xl text-slate-700 mb-4"></i>
-            <p class="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">No starred itineraries</p>
-            <p class="text-[11px] text-slate-600 font-medium">Star an itinerary to save it here.</p>
+            <p class="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">No starred trips</p>
+            <p class="text-[11px] text-slate-600 font-medium">Star a trip to keep it here.</p>
             <button onclick="setItinFilterState(false)" class="mt-5 px-5 py-2 bg-slate-900 border border-slate-800 rounded-xl text-[10px] font-black text-slate-400 active:bg-slate-800 transition-colors">
                 Show All
             </button>`;
@@ -1988,7 +2008,7 @@ function renderItineraryMasterDashboardWorkspace() {
 
     const footer = document.createElement('div');
     footer.className = "text-center py-8 text-[10px] font-black text-slate-600 tracking-widest opacity-60 border-t border-slate-800/50 mt-4";
-    footer.textContent = "End of Filtered Itinerary List";
+    footer.textContent = "End of the list";
     masterList.appendChild(footer);
 
     // Populate weather strips async — respect same filters as the card loop
@@ -3378,7 +3398,7 @@ function renderDetailViewTimeline() {
     // ── Footer ────────────────────────────────────────────────────────────────
     const tlFooter = document.createElement('div');
     tlFooter.style.cssText = 'margin:24px 16px 0;padding:20px 0;text-align:center;font-size:9px;font-weight:900;color:rgb(51 65 85);letter-spacing:0.12em;opacity:0.6;border-top:1px solid rgba(30,41,59,0.8);';
-    tlFooter.textContent = 'End of Selected Day Itinerary List';
+    tlFooter.textContent = 'End of the day';
     container.appendChild(tlFooter);
 }
 
@@ -4044,7 +4064,7 @@ function undoRecalculate() {
     const itin = getActiveItinerary();
     if (!itin || !itin._recalcBaseSnapshot) {
         showRecalcResultBubble(
-            ["Nothing to undo. The itinerary is already in its original state."],
+            ["Nothing to undo. The trip is already in its original state."],
             "Nothing to Undo",
             "fa-circle-info"
         );
@@ -4730,7 +4750,7 @@ function generateIntelligentItinerary() {
             console.error('[ItineraryEngine] generation failed:', err);
             document.getElementById('buildingItineraryLoaderPopup').classList.add('hidden');
             if (typeof showFormErrorSpeechBubble === 'function') {
-                showFormErrorSpeechBubble(['Something went wrong while building the itinerary. Please try again.']);
+                showFormErrorSpeechBubble(['Couldn’t build the trip. Try again.']);
             }
         }
     }, 800);

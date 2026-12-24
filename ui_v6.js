@@ -516,6 +516,8 @@
         if (sentBefore && has('v6FlushItinSync')) { try { await v6FlushItinSync(); } catch (_) {} }
         // UX-E-01 (batch 33, 23 Dec 2026): send waiting star / visited changes before reading the list back
         if (has('s2gFlushSpotWrites') && has('s2gSpotWritesWaiting') && s2gSpotWritesWaiting()) { try { await s2gFlushSpotWrites(); } catch (_) {} }
+        // UX-E-29 (batch 42, 23 Dec 2026): send spots added offline before reading the list back
+        if (has('s2gFlushSpotAdds') && has('s2gSpotAddsWaiting') && s2gSpotAddsWaiting()) { try { await s2gFlushSpotAdds(); } catch (_) {} }
         let res = null;
         try { res = await syncData(true); } catch (_) { res = null; }
         const minMs = source === 'manual' || source === 'pull' ? 600 : 0;   // a fast success must not look like nothing happened
@@ -993,12 +995,16 @@
             try { total = (travelSpots || []).length; filtered = has('getFilteredDatasetRows') ? getFilteredDatasetRows().length : 1; } catch (_) {}
             const filtersOn = has('v6ActiveFilterCount') ? v6ActiveFilterCount() : 0;
             const emptyMode = total > 0 && filtered === 0 && filtersOn > 0;
+            // UX-0-16 (batch 38, 23 Dec 2026): first run / first-save win runs before the filtered-empty early return,
+            // so a first spot outside the current filters still shows the win
+            if ($('v6FirstRun') && typeof window.s2gFirstRunUpdate === 'function')
+                window.s2gFirstRunUpdate(total, !!(window.s2gSpotsSync && window.s2gSpotsSync.state === 'ok'));
             pill.classList.toggle('is-empty', emptyMode);
             if (emptyMode) {
                 const info = has('v6EmptyInfo') ? v6EmptyInfo() : { names: [], doneOnly: 0 };
                 pill.dataset.mode = info.doneOnly ? 'done' : 'clear';
-                $('v6SpotsPillText').textContent = info.doneOnly ? `All matching spots are done · Show them` : 'No spots match · Clear filters';
-                pill.setAttribute('aria-label', info.doneOnly ? 'All matching spots are done. Show done spots'
+                $('v6SpotsPillText').textContent = info.doneOnly ? `All matching spots are visited · Show them` : 'No spots match · Clear filters';
+                pill.setAttribute('aria-label', info.doneOnly ? 'All matching spots are visited. Show visited spots'
                     : `No spots match${info.names.length ? ' ' + info.names.join(', ') : ''}. Clear filters`);
                 pill.classList.remove('hidden');
                 return;
@@ -1010,7 +1016,8 @@
             const loaded = !!(window.s2gSpotsSync && window.s2gSpotsSync.state === 'ok');
             const firstRun = total === 0 && loaded;
             const fr = $('v6FirstRun');
-            if (fr) {
+            // UX-0-16 (batch 38, 23 Dec 2026): first-run orientation, dismissal and the first-save win live in s2gFirstRunUpdate
+            if (fr && typeof window.s2gFirstRunUpdate !== 'function') {
                 const wasHidden = fr.classList.contains('hidden');
                 fr.classList.toggle('hidden', !firstRun);
                 if (firstRun && wasHidden) { fr.classList.remove('is-in'); void fr.offsetWidth; fr.classList.add('is-in'); }
@@ -1419,6 +1426,33 @@
     window.v6Confirm = ({ title, body, action = 'Confirm', cancel = 'Cancel', danger = false }) =>
         openDialog({ title, body, action, cancel, danger, tone: danger ? 'danger' : 'warn' });
     window.v6Toast = (msg, ms, tone) => toast(msg, ms, tone);
+    // UX-A-29 (batch 39, 23 Dec 2026): ONE feedback tier table. The event decides the channel, not the author.
+    //   Tier 1 · inline / status at the source: form errors under the field (s2gInlineError), disabled-with-reason,
+    //            pill text, row status ("Not saved · Retry"), counts in a role=status region.
+    //   Tier 2 · snackbar  v6Snack(msg, 'Undo'|'Show'|'Retry', fn): the result can be undone or has one next step.
+    //   Tier 3 · toast     v6Toast(msg, ms, tone): brief info / success / non-blocking error, nothing to decide.
+    //   Tier 4 · dialog    v6Alert / v6Confirm / settings confirm: only when the person must decide, or an
+    //            irreversible action failed in a way that blocks them.
+    // Higher tier wins if two fire for one event; toasts wait behind dialogs (UX-A-34). Before: the same kind of
+    // message used a speech bubble, a toast, a result modal or an alert depending on who wrote it.
+    // Retired: the speech bubble (triggerCuteSpeechBubbleHUD now routes to a tier-3 toast) and result modals for
+    // reversible results (switched profile, renamed, trips removed from this phone, "No change").
+    window.s2gInlineError = (field, msg) => {
+        if (!field) return false;
+        const id = (field.id || 'fld') + '-s2gerr';
+        let p = document.getElementById(id);
+        if (!msg) { if (p) p.remove(); field.removeAttribute('aria-invalid'); return true; }
+        if (!p) { p = document.createElement('p'); p.id = id; p.className = 's2g-inline-err'; p.setAttribute('role', 'alert'); field.insertAdjacentElement('afterend', p); }
+        p.innerHTML = '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ';
+        p.appendChild(document.createTextNode(msg));
+        field.setAttribute('aria-invalid', 'true');
+        const db = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        if (!db.includes(id)) field.setAttribute('aria-describedby', db.concat(id).join(' '));
+        const clear = () => { window.s2gInlineError(field, ''); field.removeEventListener('input', clear); field.removeEventListener('change', clear); };
+        field.addEventListener('input', clear); field.addEventListener('change', clear);
+        try { field.focus({ preventScroll: false }); } catch (_) {}
+        return true;
+    };
     // UX-E-01 (batch 33, 23 Dec 2026): a toast with one action (e.g. a failed star write → Retry)
     window.v6ToastAction = (msg, ms, tone, label, fn, label2, fn2) => toast(msg, ms, tone, label && fn ? { label, fn, second: label2 && fn2 ? { label: label2, fn: fn2 } : null } : undefined);
     window.v6HideToastIf = re => { const m = document.querySelector('#v6Toast .v6-toast-msg'); if (m && re.test(m.textContent || '')) hideToast(); };   // UX-E-01 (batch 33)
@@ -1596,14 +1630,16 @@
         if (!ref.ok) { setFieldError('new-url', 'new-url-err', BAD_LINK); errs.push('new-url'); }
         if (!maps.ok) { setFieldError('new-maps-url', 'new-maps-err', BAD_LINK); errs.push('new-maps-url'); }
         if (ref.ok && maps.ok && !ref.value && !maps.value) {
-            setFieldError('new-url', 'new-url-err', 'Add a link or a Google Maps link'); errs.push('new-url');
+            // UX-E-35 (batch 42): the rule is stated once in the Links legend; the error repeats it under the group.
+            setFieldError('new-url', 'new-url-err', 'Add at least one link: a Google Maps link or a link to the place'); errs.push('new-url');
             const mi = $('new-maps-url'); if (mi) { mi.setAttribute('aria-invalid', 'true'); mi.classList.add('is-invalid'); }
         }
         const sum = $('new-form-err');
         const fields = [...new Set(errs)];
         if (sum) { if (fields.length > 1) { sum.textContent = `Fix the ${fields.length} fields marked above to save.`; sum.hidden = false; } else { sum.hidden = true; sum.textContent = ''; } }
         if (fields.length) {
-            const first = $(fields.sort((a, b) => ['new-url', 'new-maps-url', 'new-keyword'].indexOf(a) - ['new-url', 'new-maps-url', 'new-keyword'].indexOf(b))[0]);
+            const ORDER = ['new-keyword', 'new-maps-url', 'new-url'];   // UX-E-35 (batch 42): visual order (was url, maps, name)
+            const first = $(fields.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0]);
             if (first) { try { first.focus({ preventScroll: true }); } catch (_) { first.focus(); } first.scrollIntoView({ block: 'center', behavior: 'auto' }); }
             try { const k = 'v6_addspot_fail'; sessionStorage.setItem(k, String((+sessionStorage.getItem(k) || 0) + 1)); } catch (_) {}   // Measure: local count
             return null;
@@ -1632,7 +1668,7 @@
                     setFieldError(i, e, '');
                     // "Add a link or a Google Maps link" covers both link fields: typing in either clears it
                     if (i !== 'new-keyword') {
-                        if (/link or a Google Maps/.test($('new-url-err').textContent)) setFieldError('new-url', 'new-url-err', '');
+                        if (/at least one link/.test($('new-url-err').textContent)) setFieldError('new-url', 'new-url-err', '');
                         const mi = $('new-maps-url'); if (mi && $('new-maps-err').hidden) { mi.removeAttribute('aria-invalid'); mi.classList.remove('is-invalid'); }
                     }
                     const sum = $('new-form-err');
@@ -1673,7 +1709,7 @@
             const key = hit ? String(hit.s.rowid) : '';
             if (!hit || key === dupeAck) {
                 dupeNote.hidden = true; dupeNote.innerHTML = ''; dupeKey = '';
-                if (saveBtn && !saveBtn.disabled && /Save anyway/.test(saveBtn.textContent)) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save';
+                if (saveBtn && !saveBtn.disabled && /Save anyway/.test(saveBtn.textContent)) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save spot';   /* UX-E-24 (batch 41): was "Save" */
                 return null;
             }
             if (key !== dupeKey) {
@@ -1702,8 +1738,77 @@
                 if (hit && Date.now() - dupeShownAt < 700) { try { dupeNote.querySelector('button').focus(); } catch (_) {} dupeShownAt = 0; return null; }
                 return v;
             };
-            window.__v6DupeReset = () => { dupeAck = ''; dupeKey = ''; dupeShownAt = 0; dupeNote.hidden = true; dupeNote.innerHTML = ''; if (saveBtn && !saveBtn.disabled) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save'; };
+            window.__v6DupeReset = () => { dupeAck = ''; dupeKey = ''; dupeShownAt = 0; dupeNote.hidden = true; dupeNote.innerHTML = ''; if (saveBtn && !saveBtn.disabled) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk mr-2"></i> Save spot'; };   // UX-E-24 (batch 41)
         }
+        // UX-E-33 (batch 42, 23 Dec 2026): start from the link. Before: paste into one of two link fields, then type
+        // name, city and category by hand. Now: one paste box (or the Paste button, which reads the clipboard only on
+        // that tap) sends each link to the right field by host; a Maps /place/<Name>/ link fills an empty Name, and
+        // City when the place text names one of your saved cities. Also used by the Android share target (?share=1).
+        const pasteIn = $('new-paste'), pasteBtn = $('new-paste-btn'), pasteHint = $('new-paste-hint');
+        const PASTE_DEF = pasteHint ? pasteHint.textContent : '';
+        const isMaps = u => /(^|\/\/|\.)(maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.)|google\.[a-z.]+\/maps/i.test(u);
+        function placeFromMaps(u) {
+            let v = String(u || ''); try { v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (_) { v = v.replace(/\+/g, ' '); }
+            const m = v.match(/\/maps\/place\/([^/@?]+)/i); if (!m) return null;
+            const parts = m[1].split(',').map(x => tidy(x)).filter(Boolean);
+            if (!parts.length || /^-?\d+(\.\d+)?$/.test(parts[0])) return null;
+            const cities = existingValues('city');
+            const city = parts.slice(1).map(p => p.replace(/^\d{4,6}\s+/, '')).map(p => cities.find(c => fold(c) === fold(p))).find(Boolean) || '';
+            return { name: parts[0].slice(0, 100), city };
+        }
+        function routeLinks(text, fromShare) {
+            const urls = String(text || '').match(/(https?:\/\/[^\s<>"']+|(?:www\.|maps\.app\.goo\.gl|instagram\.com)[^\s<>"']*)/gi) || [];
+            const said = [];
+            urls.forEach(raw => {
+                const u = raw.replace(/[),.;]+$/, ''); const r = normaliseLink(u); if (!r.ok || !r.value) return;
+                const id = isMaps(r.value) ? 'new-maps-url' : 'new-url'; const el = $(id); if (!el) return;
+                el.value = r.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+                el.classList.remove('is-filled'); void el.offsetWidth; el.classList.add('is-filled'); setTimeout(() => el.classList.remove('is-filled'), 1200);
+                said.push(id === 'new-maps-url' ? 'Google Maps link' : 'Instagram or website link');
+                if (id === 'new-maps-url') {
+                    const p = placeFromMaps(r.value);
+                    if (p && $('new-keyword') && !tidy($('new-keyword').value)) { $('new-keyword').value = p.name; said.push('name'); }
+                    if (p && p.city && $('new-city') && (!tidy($('new-city').value) || ($('new-city-hint') && !$('new-city-hint').hidden))) { $('new-city').value = p.city; cityHint(false); said.push('city'); }
+                }
+            });
+            if (pasteHint) {
+                pasteHint.classList.toggle('is-ok', !!said.length); pasteHint.classList.toggle('is-warn', !said.length);
+                pasteHint.textContent = said.length ? '\u2713 Added: ' + said.join(', ') + '. Check the fields below.' : (text && String(text).trim() ? '\u26A0 That isn\u2019t a link. Copy the link from Google Maps or Instagram and try again.' : '\u26A0 Nothing to paste. Copy a link first.');
+            }
+            if (said.length && pasteIn) pasteIn.value = '';
+            if (said.length) setTimeout(dupeCheck, 0);
+            if (said.length && !fromShare) { const nm = $('new-keyword'); if (nm && !tidy(nm.value)) try { nm.focus({ preventScroll: true }); } catch (_) {} }
+            return said.length;
+        }
+        window.s2gAddSpotRouteLinks = routeLinks;
+        if (pasteIn) {
+            pasteIn.addEventListener('paste', e => { const t = (e.clipboardData || window.clipboardData) ? (e.clipboardData || window.clipboardData).getData('text') : ''; if (t) { e.preventDefault(); routeLinks(t); } });
+            pasteIn.addEventListener('change', () => { if (pasteIn.value.trim()) routeLinks(pasteIn.value); });
+            pasteIn.addEventListener('keydown', e => { if (e.key === 'Enter' && pasteIn.value.trim()) { e.preventDefault(); routeLinks(pasteIn.value); } });
+        }
+        if (pasteBtn) pasteBtn.addEventListener('click', async () => {
+            let t = '';
+            try { if (!navigator.clipboard || !navigator.clipboard.readText) throw new Error('none'); t = await navigator.clipboard.readText(); }
+            catch (_) {
+                if (pasteHint) { pasteHint.classList.remove('is-ok'); pasteHint.classList.add('is-warn'); pasteHint.textContent = '\u26A0 Can\u2019t read the clipboard here. Long-press the box above and choose Paste.'; }
+                if (pasteIn) try { pasteIn.focus(); } catch (_) {}
+                return;
+            }
+            routeLinks(t);
+        });
+        window.__v6PasteReset = () => { if (pasteHint) { pasteHint.textContent = PASTE_DEF; pasteHint.classList.remove('is-ok', 'is-warn'); } if (pasteIn) pasteIn.value = ''; };
+        // Android / desktop Chrome share target (manifest.json share_target → ./?share=1&title=&text=&url=)
+        try {
+            const sp = new URLSearchParams(location.search);
+            if (sp.get('share') === '1') {
+                const shared = [sp.get('url'), sp.get('text'), sp.get('title')].filter(Boolean).join(' ');
+                setTimeout(() => {
+                    if (typeof window.toggleQuickAddModal === 'function') window.toggleQuickAddModal(true);
+                    routeLinks(shared, true);
+                    try { history.replaceState(null, '', location.pathname); } catch (_) {}
+                }, 1200);
+            }
+        } catch (_) {}
         const hint = $('new-city-hint');
         function cityHint(show) {
             if (!hint) return;
@@ -1712,6 +1817,19 @@
             hint.hidden = false;
             $('new-city-clear').onclick = () => { $('new-city').value = ''; cityHint(false); renderSugg('city'); $('new-city').focus(); };
         }
+        // UX-E-11 (batch 40, 23 Dec 2026): one backdrop rule for Add a spot and AI Assist. Before: a scrim tap did
+        // nothing on Add a spot and closed AI Assist. Now: both close; if the keyboard is up (a field inside has
+        // focus) the first tap only puts the keyboard away. Nothing typed is lost: Add a spot keeps its fields until
+        // saved, AI Assist keeps a draft, so no "Discard?" question is needed (DET-45).
+        [['quickAddModal', () => window.toggleQuickAddModal(false)], ['aiAssistNotepadModal', () => window.closeAIAssistNotepad()]].forEach(([id, close]) => {
+            const m = $(id); if (!m || m.__v6scrim) return; m.__v6scrim = true;
+            m.addEventListener('click', e => {
+                if (e.target !== m) return;
+                const a = document.activeElement;
+                if (a && m.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { a.blur(); return; }
+                close();
+            });
+        });
         // default City to the single active city filter when the form opens empty
         const orig = window.toggleQuickAddModal;
         if (typeof orig === 'function' && !orig.__v6qa) {
@@ -1723,6 +1841,7 @@
                     if (ci && !ci.value.trim() && cities.length === 1) { ci.value = cities[0]; cityHint(true); } else if (ci && !ci.value.trim()) cityHint(false);
                     ['city', 'category'].forEach(f => { const b = $('new-' + f + '-sugg'); if (b) { b.hidden = true; } });
                     if (window.__v6DupeReset) window.__v6DupeReset();   // UX-E-30 (batch 21)
+                    if (window.__v6PasteReset) window.__v6PasteReset();   // UX-E-33 (batch 42)
                 }
                 return r;
             };
@@ -1971,4 +2090,247 @@
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
+})();
+
+// ═══ Batch 38 (23 Dec 2026): first run (UX-0-16), Help and About (UX-0-18), Export my data (UX-0-22),
+//     location pre-prompt (UX-A-02). Vocabulary (UX-0-24) used in all visible strings below:
+//     spot = a place you saved · stop = a spot placed on a trip day · trip = a dated plan (tab "Trips") ·
+//     day = one day of a trip · visited = a spot or stop you've been to (data value stays "done") ·
+//     saved search = a search kept in Filters · place = any real-world location (city, address, weather place).
+(function () {
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const g = n => { try { return window.eval(n); } catch (_) { return undefined; } };
+    const fn = n => typeof window[n] === 'function';
+    const user = () => String(g('currentUser') || '');
+    const toast = (m, ms, tone) => { if (fn('v6Toast')) window.v6Toast(m, ms, tone); };
+
+    // ── One small sheet builder (raised above Settings, closed by X, scrim, Back and Escape via back_v6.js) ──
+    const openers = {};
+    function sheet(id, title, html, wire) {
+        let sh = $(id), ov = $(id + 'Ov');
+        if (!sh) {
+            ov = document.createElement('div'); ov.id = id + 'Ov'; ov.className = 'v6-sheet-overlay v6-b38-ov hidden';
+            sh = document.createElement('div'); sh.id = id; sh.className = 'v6-sheet v6-privacy';
+            sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', id + 'Title');
+            sh.innerHTML = '<div class="v6-sheet-handle"></div><div class="v6-sheet-head"><h2 class="v6-sheet-title" id="' + id + 'Title"></h2>' +
+                '<button type="button" class="v6-sheet-close" id="' + id + 'Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>' +
+                '<div class="v6-b38-body"></div>';
+            document.body.appendChild(ov); document.body.appendChild(sh);
+            const close = () => closeSheet(id);
+            ov.addEventListener('click', close); sh.querySelector('.v6-sheet-close').addEventListener('click', close);
+        }
+        sh.querySelector('.v6-sheet-title').textContent = title;
+        sh.querySelector('.v6-b38-body').innerHTML = html;
+        if (wire) wire(sh);
+        openers[id] = document.activeElement;
+        ov.classList.remove('hidden');
+        requestAnimationFrame(() => { sh.classList.add('is-open'); setTimeout(() => { try { sh.querySelector('.v6-sheet-close').focus({ preventScroll: true }); } catch (_) {} }, 60); });
+        return sh;
+    }
+    function closeSheet(id) {
+        const sh = $(id), ov = $(id + 'Ov'); if (!sh) return;
+        sh.classList.remove('is-open'); if (ov) ov.classList.add('hidden');
+        const o = openers[id]; openers[id] = null;
+        if (o && o.isConnected) try { o.focus({ preventScroll: true }); } catch (_) {}
+    }
+
+    // ── UX-A-02: in-app "Show where you are?" before the browser prompt ──
+    window.s2gLocationAsk = function (onYes) {
+        sheet('v6LocAsk', 'Show where you are?',
+            '<p class="v6-b38-lead">Save2Go uses your location to show you on the map, start routes from where you are and get local weather. Your browser will ask next.</p>' +
+            '<div class="v6-b38-actions"><button type="button" class="v6-btn v6-btn-primary" data-a="yes"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Show my location</button>' +
+            '<button type="button" class="v6-btn v6-btn-ghost" data-a="no">Not now</button></div>',
+            sh => {
+                sh.querySelector('[data-a="yes"]').onclick = () => { closeSheet('v6LocAsk'); setTimeout(onYes, 50); };
+                sh.querySelector('[data-a="no"]').onclick = () => {
+                    try { localStorage.setItem('s2g_loc_notnow', String(Date.now())); } catch (_) {}
+                    closeSheet('v6LocAsk');
+                    toast('Location stays off. Tap the location button any time to turn it on.', 4000);
+                };
+            });
+    };
+
+    // ── UX-0-16: first run on the empty-map card ──
+    const FR_KEY = 's2g_firstrun_v1';
+    const frAll = () => { try { return JSON.parse(localStorage.getItem(FR_KEY) || '{}') || {}; } catch (_) { return {}; } };
+    const frGet = () => frAll()[user() || '_'] || {};
+    const frSet = patch => { const a = frAll(), k = user() || '_'; a[k] = Object.assign({}, a[k] || {}, patch); try { localStorage.setItem(FR_KEY, JSON.stringify(a)); } catch (_) {} };
+    let frMode = null, frWelcomeNow = false, frShownNow = false, frWinTimer = null;
+    const FR_COPY = {
+        welcome: { ico: 'fa-map-location-dot', title: 'Save spots, then plan trips', sub: 'Save places you find, from a link or by hand. They go on the map, ready to plan into days.', btn: 'Add your first spot', icoBtn: 'fa-plus' },
+        empty:   { ico: 'fa-map-location-dot', title: 'No saved spots yet', sub: 'Add your first spot, or paste a Google Maps link.', btn: 'Add a spot', icoBtn: 'fa-plus' },
+        win:     { ico: 'fa-circle-check', title: 'First spot saved', sub: 'It’s on the map and in Saved spots. Save a few more, then plan a day in Trips.', btn: 'Plan a trip', icoBtn: 'fa-route' },
+    };
+    function frRender(mode) {
+        const fr = $('v6FirstRun'); if (!fr) return;
+        const was = frMode; frMode = mode;
+        if (!mode) { fr.classList.add('hidden'); fr.classList.remove('is-win'); fr.removeAttribute('aria-live'); return; }
+        const c = FR_COPY[mode];
+        $('v6FirstRunIco').className = 'fa-solid ' + c.ico;
+        $('v6FirstRunTitle').textContent = c.title;
+        $('v6FirstRunSub').textContent = c.sub;
+        $('v6FirstRunBtnTxt').textContent = c.btn;
+        const bi = $('v6FirstRunBtn').querySelector('i'); if (bi) bi.className = 'fa-solid ' + c.icoBtn;
+        $('v6FirstRunX').setAttribute('aria-label', mode === 'win' ? 'Close' : 'Hide this tip');
+        fr.classList.toggle('is-win', mode === 'win');
+        if (mode === 'win') fr.setAttribute('aria-live', 'polite'); else fr.removeAttribute('aria-live');
+        if (fr.classList.contains('hidden') || was !== mode) { fr.classList.remove('hidden', 'is-in'); void fr.offsetWidth; fr.classList.add('is-in'); }
+    }
+    window.s2gFirstRunUpdate = function (total, loaded) {
+        if (frMode === 'win') return;                       // the win stays until closed, used or timed out
+        const st = frGet();
+        if (total === 0 && loaded && !st.dismissed) {
+            if (!st.seen) { frSet({ seen: Date.now() }); frWelcomeNow = true; }
+            frShownNow = true;
+            frRender(frWelcomeNow ? 'welcome' : 'empty');
+        } else if (total > 0 && loaded && frShownNow && !st.won) {
+            frSet({ won: Date.now() });                     // once per profile
+            frRender('win');
+            clearTimeout(frWinTimer); frWinTimer = setTimeout(() => { if (frMode === 'win') frRender(null); }, 20000);
+        } else frRender(null);
+    };
+    window.s2gFirstRunDismiss = function () {
+        if (frMode === 'win') { clearTimeout(frWinTimer); frRender(null); return; }
+        frSet({ dismissed: Date.now() }); frRender(null);
+        toast('Tip hidden. Settings › Help can show it again.', 3500);
+    };
+    window.s2gFirstRunAction = function () {
+        if (frMode === 'win') { clearTimeout(frWinTimer); frRender(null); if (fn('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary'); return; }
+        if (fn('toggleQuickAddModal')) toggleQuickAddModal(true);
+    };
+    window.s2gFirstRunReset = function () {
+        const a = frAll(); delete a[user() || '_']; try { localStorage.setItem(FR_KEY, JSON.stringify(a)); } catch (_) {}
+        frWelcomeNow = false; frShownNow = false; frMode = null;
+        if (fn('v6RefreshSpotsPill')) window.v6RefreshSpotsPill();
+        const n = (g('travelSpots') || []).length;
+        toast(n ? 'First-run tips are back. They show on the map while a profile has no spots.' : 'First-run tips are back on the map.', 4000);
+    };
+
+    // ── UX-0-18: Help sheet (task answers, each 40 words or fewer) ──
+    const HELP = [
+        ['fa-bookmark', 'Save a spot', 'Tap + on the map, then Add spot manually, or AI Assist to paste an Instagram, TikTok or Google Maps link. The spot appears on the map and in Saved spots.', 'Add a spot', () => { if (fn('toggleQuickAddModal')) toggleQuickAddModal(true); }],
+        ['fa-route', 'Plan a trip', 'Open Trips and tap New trip. Pick a city, your dates and where you’re staying. Save2Go turns your saved spots in that city into days of stops.', 'Open Trips', () => { if (fn('switchMasterMenuDashboardTab')) switchMasterMenuDashboardTab('itinerary'); }],
+        ['fa-check', 'Mark a stop visited', 'Open a trip day and tap a stop, then Mark visited or Skip. Visited spots are hidden on the map until you turn on Show visited spots in Filters.'],
+        ['fa-wifi', 'Use it offline', 'Your spots, trips and saved searches are kept on this phone, so they open without signal. Changes sync when you’re back online. Map images need a connection.'],
+        ['fa-share-nodes', 'Share a trip', 'Open the trip, tap its menu, then Share trip. Send it as text, a read-only link or a PDF. Booking codes are left out unless you turn them on.'],
+        ['fa-wand-magic-sparkles', 'Search with AI', 'In search, choose AI and describe what you want, like “quiet cafés with a view”. Only the words you type are sent to Google Gemini, never your spots. Keyword search stays on this phone.'],
+        ['fa-location-crosshairs', 'Why location?', 'Save2Go asks only when you tap a location button. It shows you on the map, starts routes from where you are and gets local weather. You can say Not now.'],
+        ['fa-envelope', 'Report a problem', 'Settings › Report a problem opens an email draft in your mail app with support info (no spot names or locations). You read it and send it yourself.', 'Report a problem', () => { if (fn('s2gReportProblem')) window.s2gReportProblem(); }],
+    ];
+    window.s2gHelpTopics = HELP.map(h => ({ title: h[1], words: h[2].split(/\s+/).length }));
+    window.s2gOpenHelp = function () {
+        const items = HELP.map((h, i) =>
+            `<details class="v6-help-item"><summary><i class="fa-solid ${h[0]}" aria-hidden="true"></i><span>${esc(h[1])}</span><i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i></summary>` +
+            `<p>${esc(h[2])}</p>` + (h[3] ? `<button type="button" class="v6-btn v6-btn-ghost v6-help-go" data-i="${i}">${esc(h[3])}</button>` : '') + `</details>`).join('');
+        sheet('v6Help', 'Help', `<p class="v6-b38-lead">Short answers to the things people ask most. Tap one to open it.</p><div class="v6-help-list">${items}</div>` +
+            '<div class="v6-b38-actions"><button type="button" class="v6-btn v6-btn-ghost" data-a="tips"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Show first-run tips again</button></div>',
+            sh => {
+                sh.querySelectorAll('.v6-help-go').forEach(b => b.onclick = () => {
+                    const h = HELP[+b.dataset.i]; closeSheet('v6Help');
+                    if (fn('toggleSettingsMenu')) try { toggleSettingsMenu(false); } catch (_) {}
+                    setTimeout(h[4], 250);
+                });
+                sh.querySelector('[data-a="tips"]').onclick = () => { closeSheet('v6Help'); window.s2gFirstRunReset(); };
+            });
+    };
+
+    // ── UX-0-18: About sheet (a long press on the row still reveals Admin, aap.js) ──
+    let aboutDown = 0;
+    document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('#v6SetAbout')) aboutDown = Date.now(); }, true);
+    window.s2gOpenAbout = async function (e) {
+        if (e && aboutDown && Date.now() - aboutDown > 1200) { aboutDown = 0; return; }   // that was the admin long press
+        aboutDown = 0;
+        const ver = String(g('APP_VERSION') || '').replace(/^v/i, '');
+        let build = '';
+        try { const k = window.caches ? await caches.keys() : []; build = k.map(x => (x.match(/^(save2go-[\w-]+?)-(shell|cdn)$/) || [])[1]).filter(Boolean)[0] || ''; } catch (_) {}
+        const dev = String(g('deviceId') || '');
+        const hw = String(g('cachedHardwareString') || '');
+        sheet('v6About', 'About', `<div class="v6-about-name">Save2Go ${esc(ver)}</div>` +
+            `<p class="v6-b38-lead">Save spots you find, then turn them into day-by-day trips.${build ? ' Build ' + esc(build) + '.' : ''}</p>` +
+            '<h3 class="v6-about-h">What’s new</h3><ul class="v6-about-list">' +
+            '<li>Help in Settings, with short answers to common questions.</li>' +
+            '<li>Export my data: your spots, trips and saved searches as a file.</li>' +
+            '<li>Location is asked for only when you tap a location button.</li>' +
+            '<li>One word for each thing: spots, trips, stops and visited.</li></ul>' +
+            '<h3 class="v6-about-h">Credits</h3><p class="v6-src v6-src-block" data-s2g-credit="all"></p>' +
+            '<p class="v6-b38-lead">Map: Leaflet and © OpenStreetMap contributors. Icons: Font Awesome.</p>' +
+            '<details class="v6-about-details"><summary>Details for support</summary>' +
+            `<p>Device ID ending ${esc(dev.slice(-4) || '—')}${hw ? ' · ' + esc(hw) : ''}</p>` +
+            '<button type="button" class="v6-btn v6-btn-ghost" data-a="copy"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copy support info</button></details>',
+            sh => {
+                if (fn('s2gFillCredits')) try { s2gFillCredits(sh); } catch (_) {}
+                sh.querySelector('[data-a="copy"]').onclick = () => { if (fn('s2gCopySupportInfo')) window.s2gCopySupportInfo(); };
+            });
+    };
+
+    // ── UX-0-22: Export my data (built on this phone from what is cached; nothing is sent) ──
+    const isDone = s => String(s && s.status || '').toLowerCase().trim() === 'done';
+    const isStar = s => ['high', '🔥', 'must do', 'starred'].includes(String(s && s.priority || '').toLowerCase());
+    const csvCell = v => {
+        let t = v == null ? '' : String(v);
+        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;          // a spreadsheet must not run it as a formula
+        return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    function exportData() {
+        const spots = (g('travelSpots') || []).slice();
+        const trips = (g('savedItineraries') || []).slice();
+        const searches = (g('_ssFilters') || []).slice();
+        return { spots, trips, searches };
+    }
+    window.s2gBuildExport = function (kind) {
+        const d = exportData(), u = user() || 'profile';
+        const day = new Date().toISOString().slice(0, 10);
+        const safe = u.replace(/[^\w-]+/g, '_').slice(0, 30) || 'profile';
+        if (kind === 'csv') {
+            const cols = ['name', 'city', 'category', 'visited', 'starred', 'latitude', 'longitude', 'link', 'ticket link', 'opening hours', 'booking', 'notes', 'description'];
+            const rows = d.spots.map(s => [s.spot_name, s.city, s.category, isDone(s) ? 'yes' : 'no', isStar(s) ? 'yes' : 'no',
+                s.latitude, s.longitude, s.instagram_url || s.link || s.url || '', s.ticket_url || '', s.opening_hours || '', s.booking_requirement || '',
+                s.notes || '', s.long_description || '']);
+            const text = '\ufeff' + [cols].concat(rows).map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+            return { name: `save2go-${safe}-spots-${day}.csv`, type: 'text/csv;charset=utf-8', text, counts: { spots: d.spots.length } };
+        }
+        const doc = { app: 'Save2Go', version: String(g('APP_VERSION') || ''), exported_at: new Date().toISOString(), profile: u,
+            counts: { spots: d.spots.length, trips: d.trips.length, saved_searches: d.searches.length },
+            spots: d.spots, trips: d.trips, saved_searches: d.searches };
+        return { name: `save2go-${safe}-${day}.json`, type: 'application/json', text: JSON.stringify(doc, null, 2), counts: doc.counts };
+    };
+    window.s2gExportBlob = kind => { const f = window.s2gBuildExport(kind); return { name: f.name, blob: new Blob([f.text], { type: f.type }), counts: f.counts }; };
+    async function deliver(kind, statusEl) {
+        const f = window.s2gExportBlob(kind);
+        const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+        try {
+            const file = (typeof File === 'function') ? new File([f.blob], f.name, { type: f.blob.type }) : null;
+            if (ios && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: f.name });   // iOS: "Save to Files" lives in the share sheet
+            } else {
+                const url = URL.createObjectURL(f.blob), a = document.createElement('a');
+                a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 4000);
+            }
+            const c = f.counts;
+            const msg = kind === 'csv' ? `Exported ${c.spots} ${c.spots === 1 ? 'spot' : 'spots'} as ${f.name}`
+                : `Exported ${c.spots} spots, ${c.trips} trips and ${c.saved_searches} saved searches as ${f.name}`;
+            statusEl.textContent = msg; toast(msg, 4000, 'ok');
+        } catch (err) {
+            if (err && err.name === 'AbortError') { statusEl.textContent = 'Export cancelled. Nothing was saved.'; return; }
+            statusEl.textContent = 'Couldn’t save the file on this phone. Try the other format, or try again.';
+        }
+    }
+    window.s2gOpenExport = function () {
+        const d = exportData();
+        const n = d.spots.length, t = d.trips.length, q = d.searches.length;
+        let pend = 0; try { pend = fn('_s2gUnsyncedTripChanges') ? (_s2gUnsyncedTripChanges().total || 0) : 0; } catch (_) {}
+        const empty = !n && !t && !q;
+        sheet('v6Export', 'Export my data',
+            '<p class="v6-b38-lead">Makes a file from what’s saved on this phone for this profile. Nothing is sent anywhere. You can open it in a text editor or a spreadsheet.</p>' +
+            `<p class="v6-b38-counts" id="v6ExportCounts">${n} ${n === 1 ? 'spot' : 'spots'} · ${t} ${t === 1 ? 'trip' : 'trips'} · ${q} saved ${q === 1 ? 'search' : 'searches'}</p>` +
+            (pend ? `<p class="v6-b38-note">${pend} trip ${pend === 1 ? 'change isn’t' : 'changes aren’t'} synced yet. They are included in the file.</p>` : '') +
+            '<div class="v6-b38-actions">' +
+            `<button type="button" class="v6-btn v6-btn-primary" data-k="json"${empty ? ' disabled aria-describedby="v6ExportWhy"' : ''}><i class="fa-solid fa-file-code" aria-hidden="true"></i> Everything (JSON file)</button>` +
+            `<button type="button" class="v6-btn v6-btn-ghost" data-k="csv"${n ? '' : ' disabled aria-describedby="v6ExportWhy"'}><i class="fa-solid fa-table" aria-hidden="true"></i> Spots as a spreadsheet (CSV)</button></div>` +
+            `<p class="v6-b38-status" id="v6ExportWhy">${empty ? 'Nothing to export yet. Save a spot first.' : (!n ? 'No spots to put in a spreadsheet yet.' : '')}</p>` +
+            '<p class="v6-b38-status" id="v6ExportStatus" role="status" aria-live="polite"></p>',
+            sh => { sh.querySelectorAll('[data-k]').forEach(b => b.onclick = () => deliver(b.dataset.k, sh.querySelector('#v6ExportStatus'))); });
+    };
 })();

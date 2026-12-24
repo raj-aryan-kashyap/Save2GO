@@ -7,6 +7,11 @@
   "display": "standalone",
   "background_color": "#0b0f17",
   "theme_color": "#0b0f17",
+  "share_target": {
+    "action": "./?share=1",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
   "description": "AI-powered travel spot tracker with smart search, custom filters, and live weather — synced with Google Sheets.",
   "icons": [
     {

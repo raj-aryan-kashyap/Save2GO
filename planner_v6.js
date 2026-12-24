@@ -644,7 +644,7 @@
         const baseText = ($('itin-new-base') && $('itin-new-base').value) || '';
 
         const missing = [];
-        if (!title) missing.push('Itinerary Name');
+        if (!title) missing.push('Trip name');
         if (!city) missing.push('City Selection');
         if (selectedMultiDatesArray.length === 0) missing.push('Travel Dates');
         if (itinSelectedCategorySequence.length === 0) missing.push('Category Sequence');
@@ -694,7 +694,7 @@
         } catch (err) {
             console.error('[Planner V6] build failed', err);
             loader.classList.add('hidden');
-            showFormErrorSpeechBubble(['Something went wrong while building the itinerary. Please try again.']);
+            showFormErrorSpeechBubble(['Couldn’t build the trip. Try again.']);
         }
     }
 
@@ -727,13 +727,16 @@
             .map(s => prep(s, pacingIdx)).filter(e => e.lat != null && (!base || km(base, e) <= DAY_RADIUS_KM));
     }
 
-    function recalcV6() {
-        const loader = $('buildingItineraryLoaderPopup');
-        loader.classList.remove('hidden');
-        setTimeout(async () => {
-            const itin = getActiveItinerary();
-            if (!itin) { loader.classList.add('hidden'); return; }
-            try {
+    // UX-F-02 (batch 43, 23 Dec 2026): the engine now runs on a COPY first (computeRecalc), so the person sees what
+    // will move before anything changes. Before: one yes/no ("Move unfinished stops?"), a 350 ms loader, the plan was
+    // rewritten and a "Plan updated" sheet whose only button was "Done"; Undo lived in ⋯ › Trip actions.
+    // Now: ⋯ › Move unfinished stops → (loader only if the dry run takes > 300 ms) → a confirm that lists the moves
+    // ("3 stops move: Louvre → Day 3, …", "4 stops today get new times", "1 extra day suggested", "1 won't fit"),
+    // Confirm/Cancel → applied, synced, and Undo on the 9 s snackbar (batch 37 s2gUndo, also in Recent changes) AND on
+    // the header of every day that changed ("Stops moved here · Undo"). Nothing to move → said up front, no loader
+    // theatre. "Too late to fit more today" → the button reads "Move to later days".
+    function recalcV6() { return previewRecalc(); }
+    async function computeRecalc(itin) {
                 const today = _getLocalYMD(0);
                 const now = new Date();
                 const nowMins = now.getHours() * 60 + now.getMinutes();
@@ -844,6 +847,7 @@
                 // ── overflow → suggested extra days (user confirms via banner) ─
                 const overflow = missed.concat(deferred);
                 const suggested = [];
+                let cantFit = 0;
                 if (overflow.length) {
                     let last = itin.days.filter(d => d.date).map(d => d.date).sort().pop() || today;
                     const used = new Set();
@@ -858,6 +862,7 @@
                         left = left.filter(e => !ids.has(e.id));
                         suggested.push({ date: last, isSuggested: true, suggestedIndex: n, timeline: plan.timeline });
                     }
+                    cantFit = left.length;
                     if (left.length) msgs.push(`${left.length} activit${left.length !== 1 ? 'ies' : 'y'} couldn't fit even with extra days.`);
                 }
 
@@ -880,20 +885,95 @@
                 if (moved && affected.size) msgs.push(`${moved} unfinished activit${moved !== 1 ? 'ies' : 'y'} moved to upcoming days.`);
                 if (suggested.length) msgs.push(`${suggested.length} extra day${suggested.length !== 1 ? 's' : ''} suggested. Tap the banner to extend your trip.`);
                 if (!changed && !suggested.length) msgs.push('Your plan already works — nothing to change.');
-
-                _saveItineraries();
-                syncItineraryToCloud(itin, 'save');
-                renderDetailViewTimeline();
-                _updateBurgerMenuUndoBtn();
-                showRecalcResultBubble(msgs, changed || suggested.length ? 'Plan updated' : 'Nothing to change', changed || suggested.length ? undefined : 'fa-circle-info');
-            } catch (err) {
-                console.error('[Planner V6] recalc failed', err);
-                showRecalcResultBubble(['Something went wrong while recalculating. Your plan was not changed.'], 'Couldn\'t move stops', 'fa-triangle-exclamation');
-                if (itin._preRecalcSnapshot) { itin.days = itin._preRecalcSnapshot; itin._preRecalcSnapshot = null; }
-            }
-            loader.classList.add('hidden');
-        }, 350);
+                return { msgs, changed, suggested: suggested.length, todayNote, cantFit };
     }
+
+    // ── UX-F-02 (batch 43): dry run → what changes → confirm → apply with Undo ─────────────────────────────
+    const RECALC_KEYS = ['days', '_planNotes', '_suggestedBanner', '_recalcMoveGuidance', '_pendingSuggestedDays', '_preRecalcSnapshot', '_recalcBaseSnapshot', '_recalcChangedDates'];
+    function recalcDiff(before, after) {
+        const pos = it => { const m = new Map(); (it.days || []).forEach((d, i) => (d.timeline || []).forEach(x => { if (!x.isSkipped && !m.has(String(x.rowid))) m.set(String(x.rowid), { i, d, t: x.sch_start, name: x.spot_name }); })); return m; };
+        const b = pos(before), a = pos(after);
+        const lbl = (it, i) => { const d = it.days[i]; return d && d.isSuggested ? 'an extra day' : `Day ${i + 1}`; };
+        const moves = [], retimed = [], gone = [], changedDates = new Set();
+        b.forEach((v, k) => {
+            const n = a.get(k);
+            if (!n) { gone.push(v.name); return; }
+            if (n.d.date !== v.d.date) { moves.push(`${v.name} → ${lbl(after, n.i)}`); changedDates.add(v.d.date); changedDates.add(n.d.date); }
+            else if (Math.abs(n.t - v.t) >= 15) { retimed.push(v.name); changedDates.add(n.d.date); }
+        });
+        return { moves, retimed, gone, changedDates: [...changedDates].filter(Boolean) };
+    }
+    function recalcBody(diff, res) {
+        const L = [];
+        if (diff.moves.length) L.push(`${diff.moves.length} stop${diff.moves.length !== 1 ? 's move' : ' moves'}: ${diff.moves.slice(0, 4).join(', ')}${diff.moves.length > 4 ? ` and ${diff.moves.length - 4} more` : ''}`);
+        if (diff.retimed.length) L.push(`${diff.retimed.length} stop${diff.retimed.length !== 1 ? 's get' : ' gets'} a new time: ${diff.retimed.slice(0, 3).join(', ')}${diff.retimed.length > 3 ? '…' : ''}`);
+        if (res.suggested) L.push(`${res.suggested} extra day${res.suggested !== 1 ? 's' : ''} suggested (you choose whether to add ${res.suggested !== 1 ? 'them' : 'it'})`);
+        if (res.cantFit) L.push(`${res.cantFit} stop${res.cantFit !== 1 ? 's' : ''} won't fit anywhere`);
+        if (res.todayNote) L.unshift(`${res.todayNote}, so today's unfinished stops go to later days.`);
+        L.push('Booked times stay put. You can undo this right after.');
+        return L.join('\n');
+    }
+    function recalcSummary(diff, res) {
+        const p = [];
+        const n = diff.moves.length + diff.retimed.length;
+        p.push(diff.moves.length ? `${diff.moves.length} stop${diff.moves.length !== 1 ? 's' : ''} moved` : n ? `${n} stop${n !== 1 ? 's' : ''} re-timed` : 'Plan updated');
+        if (res.suggested) p.push(`${res.suggested} extra day${res.suggested !== 1 ? 's' : ''} suggested`);
+        return p.join(' · ');
+    }
+    async function previewRecalc() {
+        const real = getActiveItinerary(); if (!real) return;
+        const loader = $('buildingItineraryLoaderPopup');
+        const lt = setTimeout(() => loader && loader.classList.remove('hidden'), 300);   // MI-63: loader only if > 300 ms
+        let work, res;
+        try { work = JSON.parse(JSON.stringify(real)); res = await computeRecalc(work); }
+        catch (err) {
+            console.error('[Planner V6] recalc failed', err);
+            clearTimeout(lt); if (loader) loader.classList.add('hidden');
+            if (has('v6Alert')) v6Alert("Couldn't work out the moves", 'Something went wrong while planning. Your trip was not changed. Try again.', 'warn');
+            return;
+        }
+        clearTimeout(lt); if (loader) loader.classList.add('hidden');
+        const diff = recalcDiff(real, work);
+        if (!res.changed && !res.suggested) {
+            if (has('v6Alert')) v6Alert('Nothing to move', 'Your plan already works. No stop needs a new day or time.', 'info');
+            return;
+        }
+        const ok = has('v6Confirm') ? await v6Confirm({ title: 'Move unfinished stops?', body: recalcBody(diff, res), action: res.todayNote ? 'Move to later days' : 'Move stops', cancel: 'Cancel' }) : true;
+        if (!ok) return;
+        if (getActiveItinerary() !== real) return;                       // trip switched while the dialog was open
+        const snap = {}; RECALC_KEYS.forEach(k => { snap[k] = real[k] === undefined ? undefined : JSON.parse(JSON.stringify(real[k])); });
+        RECALC_KEYS.forEach(k => { real[k] = work[k]; });
+        real._recalcChangedDates = diff.changedDates;
+        _saveItineraries();
+        syncItineraryToCloud(real, 'save');
+        renderDetailViewTimeline();
+        _updateBurgerMenuUndoBtn();
+        const label = recalcSummary(diff, res);
+        const undo = () => {
+            RECALC_KEYS.forEach(k => { if (snap[k] === undefined) delete real[k]; else real[k] = snap[k]; });
+            if (typeof activeItineraryDayTracker === 'number' && activeItineraryDayTracker >= real.days.length) activeItineraryDayTracker = Math.max(0, real.days.length - 1);
+            _saveItineraries();
+            syncItineraryToCloud(real, 'save');                           // I-02: Undo syncs too
+            renderDetailViewTimeline();
+            _updateBurgerMenuUndoBtn();
+            if (has('v6Toast')) v6Toast('Moved stops are back where they were');
+        };
+        let uid = null;
+        if (window.s2gUndo) uid = window.s2gUndo.push({ label, undo, ttl: 9000 });
+        else if (has('v6Snack')) v6Snack(label, 'Undo', undo, 9000);
+        window.__s2gRecalcUndo = { id: uid, itinId: real.id, undo };
+    }
+    // The "Undo" on a changed day's header: the snackbar's entry if it is still the newest change, else the
+    // confirmed restore from the stored snapshot (works after a reload too).
+    window.s2gUndoMoveStops = function (e) {
+        if (e) e.stopPropagation();
+        const it = getActiveItinerary(); const r = window.__s2gRecalcUndo;
+        if (r && it && r.itinId === it.id && window.s2gUndo) {
+            const live = window.s2gUndo.list().filter(x => x.state === 'live');
+            if (live.length && live[live.length - 1].id === r.id) { window.s2gUndo.undoLast(); window.__s2gRecalcUndo = null; return; }
+        }
+        if (typeof window._s2gUndoRecalcFromGuidance === 'function') return window._s2gUndoRecalcFromGuidance();
+    };
 
     // ════════════════════════════════════════════════════════════════════
     //  DAY TRIPS — "Add as day trip"
@@ -1015,9 +1095,10 @@
         window.executeRecalculateEngine = recalcV6;
         window.promptRecalculateItinerary = function () {
             // UX-F-16 (batch 12, 18 Dec 2026): was "Recalculate plan" / "Recalculate"
-            openThematicConfirm('Move unfinished stops?',
-                'Fits the rest of today around now and where you are, and moves unfinished stops from past days into upcoming days. Booked times stay put.',
-                'Move stops', () => { closeItinDetailMenuDrawer(); recalcV6(); }, 'pink');
+            // UX-F-02 (batch 43): the confirm now comes AFTER a dry run and lists what will move (previewRecalc).
+            // Before: a generic yes/no with no counts, here.
+            try { closeItinDetailMenuDrawer(); } catch (_) {}
+            previewRecalc();
         };
         // Recalculate is also useful mid-day on a trip day
         const hasRc = window._hasRecalculatableItems;

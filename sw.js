@@ -10,7 +10,7 @@
 //  • Static assets from CDNs       → Cache-first (Leaflet, FA, Tailwind)
 // ================================================================
 
-const CACHE_VERSION  = 'save2go-v5-r77';
+const CACHE_VERSION  = 'save2go-v5-r84';
 const SHELL_CACHE    = CACHE_VERSION + '-shell';
 const CDN_CACHE      = CACHE_VERSION + '-cdn';
 
@@ -148,10 +148,12 @@ self.addEventListener('fetch', event => {
     if (url.origin === self.location.origin) {
         event.respondWith(
             caches.open(SHELL_CACHE).then(cache =>
-                cache.match(req).then(cached => {
+                // UX-E-33 (batch 42, 23 Dec 2026): the share target opens ./?share=1&url=…; serve the cached app shell for
+                // it (ignoreSearch) and don't store one copy per shared link.
+                cache.match(req, (req.mode === 'navigate' && url.search) ? { ignoreSearch: true } : undefined).then(cached => {
                     // Always kick off a network fetch to refresh the cache
                     const networkFetch = fetch(req).then(resp => {
-                        if (resp.ok) cache.put(req, resp.clone());
+                        if (resp.ok && !(req.mode === 'navigate' && url.search)) cache.put(req, resp.clone());
                         return resp;
                     }).catch(() => null);
 

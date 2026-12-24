@@ -205,6 +205,9 @@
         document.querySelectorAll('.v6-sheet, [role="dialog"], [role="alertdialog"]').forEach(dialogize);
     }
     window.s2gDialogize = dialogize;   // for dialogs created later by other files
+    // UX-E-11 (batch 40, 23 Dec 2026): a dialog that focuses its own field at once (AI Assist) names its opener first,
+    // so focus can return there on close. Before: the opener was read 160 ms later, after the textarea had focus.
+    window.s2gNoteOpener = (layer, el) => { if (layer && el && el !== document.body && !layer.contains(el)) openers.set(layer, el); };
 
     function syncFocus() {
         const layers = openLayers();
@@ -214,7 +217,7 @@
         // a layer closed (or got covered): give focus back to whatever opened it
         if (prev && !layers.some(l => l.el === prev)) {
             const back = openers.get(prev); openers.delete(prev);
-            if (back && back.isConnected && back.offsetParent !== null && (!next || next.contains(back))) { try { back.focus({ preventScroll: true }); } catch (_) {} }
+            if (back && back.isConnected && (back.offsetParent !== null || getComputedStyle(back).position === 'fixed') && (!next || next.contains(back)) /* UX-E-11 (batch 40): a fixed + button counts as visible */) { try { back.focus({ preventScroll: true }); } catch (_) {} }
         }
         if (!isRealLayer(next)) return;
         if (!openers.has(next)) {
@@ -271,8 +274,13 @@
     function check() {
         checkTimer = null;
         if (consumable()) arm(); else disarm();
-        try { syncFocus(); } catch (err) { console.warn('[back_v6] focus', err); }
+        // UX-E-11 (batch 40, 23 Dec 2026): un-hide the + button first, then return focus. Before: focus went back to the
+        // + button while body.s2g-layer-open still hid it, so it was dropped (Add a spot / AI Assist closed to <body>).
+        // (on open the opener is recorded first, before the + button is hidden)
+        const opening = openLayers().length > 0;
+        if (opening) { try { syncFocus(); } catch (err) { console.warn('[back_v6] focus', err); } }
         try { syncParked(); } catch (err) { console.warn('[back_v6] park', err); }
+        if (!opening) { try { syncFocus(); } catch (err) { console.warn('[back_v6] focus', err); } }
     }
     function scheduleCheck(ms) {
         if (checkTimer) clearTimeout(checkTimer);

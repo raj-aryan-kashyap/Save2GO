@@ -886,6 +886,8 @@ function _showGpsErrorModal(errorType) {
 
 function handleGpsBadgeClickAction(event) {
     if (event) event.stopPropagation();
+    // UX-A-02 (batch 38): first use on a phone that was never asked → one-line why first
+    if (window.s2gLocationNeedsAsk && window.s2gLocationNeedsAsk()) { window.s2gLocationGate(() => handleGpsBadgeClickAction()); return; }
 
     const deck = document.getElementById('mapLayerStyleDropdownDeck');
     if (deck) deck.classList.add('hidden');
@@ -948,6 +950,44 @@ function monitorNativeGpsPermissions() {
 // re-read when the app comes back to the foreground (people fix permissions in system settings)
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') monitorNativeGpsPermissions(); });
 setTimeout(monitorNativeGpsPermissions, 0);
+
+// UX-A-02 (batch 38, 23 Dec 2026): never ask for location at launch. Before: every boot called
+// startLiveHardwareGPSTracking(), so a first-time user met the browser's location prompt over the loader or the
+// landing, before signing in and before any explanation. Now: launch starts GPS silently only when the browser
+// already allows it (permission "granted", or "denied" so no prompt can appear and the batch 5/14 blocked handling
+// still runs), or when permissions.query isn't available and this phone has had a fix before. Otherwise the first
+// tap on a location feature (recenter, GPS pill, hub/Settings Location row, "From my location") shows a one-line
+// why with "Show my location" / "Not now"; only "Show my location" calls the browser API, so "Not now" leaves the
+// permission at "prompt" (IOS-76, IOS-77).
+const _S2G_LOC_ASKED = 's2g_loc_asked_v1';
+function _s2gLocKnownOk() {
+    try { return _gpsPermState === 'granted' || localStorage.getItem(_S2G_LOC_ASKED) === 'yes' || !!localStorage.getItem('compass_user_live_lat'); }
+    catch (_) { return false; }
+}
+window.s2gLocationNeedsAsk = function () {
+    if (!navigator.geolocation) return false;
+    if (_gpsPermState === 'denied' || _gpsPermState === 'granted') return false;
+    return !_s2gLocKnownOk();
+};
+/** Run go() now, or after the in-app "Show my location?" sheet when this phone has never been asked. */
+window.s2gLocationGate = function (go) {
+    if (!window.s2gLocationNeedsAsk() || typeof window.s2gLocationAsk !== 'function') { go(); return true; }
+    window.s2gLocationAsk(() => { try { localStorage.setItem(_S2G_LOC_ASKED, 'yes'); } catch (_) {} go(); });
+    return false;
+};
+/** Launch decision: resolves true only when starting GPS cannot show a browser prompt (see above). */
+window.s2gLocationShouldAutoStart = function () {
+    if (!navigator.geolocation) return Promise.resolve(true);   // start() shows "Unsupported"
+    const decide = st => {
+        if (st === 'granted' || st === 'denied') return true;
+        if (st === 'prompt') return false;
+        return _s2gLocKnownOk();          // no permissions API (older iOS): trust an earlier fix
+    };
+    if (!(navigator.permissions && navigator.permissions.query)) return Promise.resolve(decide('unknown'));
+    return navigator.permissions.query({ name: 'geolocation' })
+        .then(st => { _gpsPermState = st.state; return decide(st.state); })
+        .catch(() => decide('unknown'));
+};
 
 // UX-A-27 (batch 14): numbered steps for the platform we are running on. These follow the current
 // iOS 17-18 / Android Chrome menus and still need checking on real devices (iOS home-screen app,
@@ -1359,6 +1399,8 @@ function _cmpClearFallbackTimer() { if (_cmpFallbackTimer) { clearTimeout(_cmpFa
 
 function triggerRecenterToGpsHardwareAction(event) {
     if (event) event.stopPropagation();
+    // UX-A-02 (batch 38): first use on a phone that was never asked → one-line why first
+    if (window.s2gLocationNeedsAsk && window.s2gLocationNeedsAsk()) { window.s2gLocationGate(() => triggerRecenterToGpsHardwareAction()); return; }
 
     const compassBtn  = document.getElementById('hardwareCompassRecenterButtonNode');
     const compassIcon = document.getElementById('innerCompassEmojiSpinnerSpan');
@@ -3969,7 +4011,7 @@ function _sgDrawHeatCanvas() {
         // ── Score labels (only when _sgShowLabels is on) ─────────────────────
         _sgLabelHitboxes = [];
         if (_sgShowLabels) {
-            const fontSize = Math.max(10, Math.min(14, blobRadiusPx / 4));
+            const fontSize = Math.max(12, Math.min(15, blobRadiusPx / 4));   // UX-B-17 (batch 39, 23 Dec 2026): ≥ 12 px bold with halo (was 10–14 px)
             const hitR     = Math.max(fontSize * 2.5, 22);  // tap target radius (px)
             ctx.font = `bold ${fontSize}px system-ui,sans-serif`;
             ctx.textAlign    = 'center';
@@ -4155,13 +4197,13 @@ function sgShowSpotDetail(hitbox) {
                 const bg     = isBest ? 'rgba(124,58,237,0.28)' : 'rgba(30,27,46,0.9)';
                 const border = isBest ? '1px solid rgba(139,92,246,0.55)' : '1px solid transparent';
                 return `<div style="display:flex;flex-direction:column;align-items:center;` +
-                       `min-width:46px;border-radius:10px;padding:6px 4px;background:${bg};border:${border};">` +
-                       `<span style="font-size:9px;color:#64748b;line-height:1.2">${label}</span>` +
+                       `min-width:58px;border-radius:10px;padding:6px 4px;background:${bg};border:${border};">` +
+                       `<span style="font-size:12px;color:#a3abbb;line-height:1.2">${label}</span>`   /* UX-B-17 (batch 39): was 9 px #64748b (3.7:1) */ +
                        `<span style="font-size:13px;font-weight:900;color:rgb(${hr},${hg},${hb});line-height:1.3">${Math.round(h.score)}%</span>` +
                        `</div>`;
             }).join('');
         } else {
-            strip.innerHTML = '<span style="font-size:11px;color:#64748b;padding:6px 0">No night hours in range</span>';
+            strip.innerHTML = '<span style="font-size:13px;color:#a3abbb;padding:6px 0">No dark hours tonight in this forecast</span>';   // UX-B-17 (batch 39)
         }
     }
 

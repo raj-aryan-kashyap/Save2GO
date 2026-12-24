@@ -362,7 +362,7 @@
             <div id="filterCategoryDropdownPopupBox" class="absolute right-4 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl p-2 hidden pointer-events-auto flex flex-col max-h-80 overflow-hidden">
                 <div class="border-b border-slate-800 pb-1.5 mb-1.5 shrink-0">
                     <button onclick="openItineraryFilterSheet()" class="w-full text-left text-[11px] font-black text-pink-400 flex items-center justify-between py-1 px-1.5 rounded bg-pink-500/5 active:bg-pink-500/15 border border-pink-500/10" style="-webkit-tap-highlight-color:transparent;">
-                        <span><i class="fa-solid fa-route mr-1.5"></i> Itinerary</span>
+                        <span><i class="fa-solid fa-route mr-1.5"></i> Trip</span>
                         <div class="flex items-center gap-1.5 pointer-events-none">
                             <span id="itinTypeBadge" class="hidden px-1.5 py-0.5 bg-pink-600 text-white font-black text-[9px] rounded-full">1</span>
                             <i class="fa-solid fa-chevron-right text-pink-400/60 text-[9px]"></i>
@@ -549,7 +549,7 @@
 
                         <!-- Itinerary special row (always at top of page 2) -->
                         <div class="mb-4">
-                            <div class="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Filter by itinerary</div>
+                            <div class="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Filter by trip</div>
                             <button onclick="_filterSheetOpenItinList()"
                                     class="filter-itin-row w-full text-left"
                                     style="-webkit-tap-highlight-color:transparent">
@@ -559,8 +559,8 @@
                                 </div>
                                 <!-- Two-row text block -->
                                 <div class="flex-1 mx-3">
-                                    <div class="text-[13px] font-black text-pink-200 leading-tight">Itinerary Days</div>
-                                    <div class="text-[11px] font-medium text-pink-400/75 mt-1 leading-snug">See your saved itinerary days</div>
+                                    <div class="text-[13px] font-black text-pink-200 leading-tight">Trip days</div>
+                                    <div class="text-[11px] font-medium text-pink-400/75 mt-1 leading-snug">See the days of your saved trips</div>
                                 </div>
                                 <!-- Badge + chevron -->
                                 <div class="flex items-center gap-1.5 shrink-0">
@@ -659,13 +659,17 @@
             </button>
             <!-- UX-B-32 (batch 15, 21 Dec 2026): first-run card on an empty map (0 saved spots, load finished).
                  Before: a bare map with no text and no action. Same words and action as the Saved Spots empty state. -->
+            <!-- UX-0-16 (batch 38, 23 Dec 2026): the same card is the first run. First session of a profile: one orientation line
+                 ("Save spots, then plan trips"), one action (Add your first spot) and an X that hides it for this profile.
+                 After the first save it turns into the win ("First spot saved · Plan a trip"), once. ui_v6.js s2gFirstRun*. -->
             <div id="v6FirstRun" class="v6-firstrun hidden" role="region" aria-labelledby="v6FirstRunTitle">
                 <div class="v6-firstrun-head">
-                    <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
-                    <div><div id="v6FirstRunTitle" class="v6-firstrun-title">No saved spots yet</div>
-                    <div class="v6-firstrun-sub">Add your first spot, or paste a Google Maps link.</div></div>
+                    <i id="v6FirstRunIco" class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                    <div><h2 id="v6FirstRunTitle" class="v6-firstrun-title">No saved spots yet</h2>
+                    <div id="v6FirstRunSub" class="v6-firstrun-sub">Add your first spot, or paste a Google Maps link.</div></div>
+                    <button type="button" id="v6FirstRunX" class="v6-firstrun-x" aria-label="Hide this tip" onclick="s2gFirstRunDismiss()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                 </div>
-                <button id="v6FirstRunBtn" class="v6-btn v6-btn-primary" onclick="if(typeof toggleQuickAddModal==='function')toggleQuickAddModal(true)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a spot</button>
+                <button id="v6FirstRunBtn" class="v6-btn v6-btn-primary" onclick="s2gFirstRunAction()"><i class="fa-solid fa-plus" aria-hidden="true"></i> <span id="v6FirstRunBtnTxt">Add a spot</span></button>
             </div>
 
             <div class="v6-legacy-zoom absolute top-28 left-4 z-[400] pointer-events-none select-none">
@@ -822,6 +826,10 @@
                         <div class="flex items-center gap-2.5"><div class="sg-swatch" style="background:#5f6589" aria-hidden="true"></div><span class="text-[11px] text-slate-300">Hidden <span class="text-slate-500">(0–10)</span></span></div>
                     </div>
                     <p class="sg-legend-note">Brighter means a better sky; dim means stars are hidden by cloud. Numbers on the map are the same score. In daylight the colours are dimmed; scores apply after dark.</p>
+
+                    <!-- UX-B-17 (batch 39, 23 Dec 2026): the canvas scores as a keyboard / screen-reader list (aap.js _sgRenderBestSpots) -->
+                    <div class="v6-gl" id="sgBestTitle" hidden>Best sky spots</div>
+                    <ol id="sgBestSpots" class="sg-best-list" aria-labelledby="sgBestTitle" hidden></ol>
 
                     <div class="v6-gl">Show on the map</div>
                     <div class="v6-grp">
@@ -992,6 +1000,8 @@
                         <button class="v6-x" onclick="closeItineraryDetailView()" aria-label="Back to trips"><i class="fa-solid fa-arrow-left"></i></button>
                         <div class="v6-itd-titles"><h2 id="detailItineraryTitle" class="v6-itd-title"></h2><div id="v6ItdSub" class="v6-itd-sub"></div></div>
                         <button id="detailItinStarBtn" onclick="toggleItineraryStar(activeItineraryId)" class="v6-x text-slate-300" aria-label="Star trip"><i class="fa-regular fa-star text-[11px]"></i></button>
+                        <!-- UX-F-12 (batch 44, 24 Dec 2026): one tap to the system share sheet with the read-only link. Before: ⋯ → Share trip → row → sheet. -->
+                        <button id="detailItinShareBtn" onclick="v6ItinShareNow()" class="v6-x" aria-label="Share trip"><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i></button>
                         <button id="itinBurgerMenuBtn" onclick="openItinDetailMenuDrawer()" class="v6-x" aria-label="Trip actions"><i class="fa-solid fa-ellipsis"></i></button>
                         <!-- UX-A-24 (batch 25, 23 Dec 2026): in trip focus the global header (and its avatar) is hidden, so the trip
                              header carries a compact avatar that opens the same hub: Settings in two taps, sync dot visible.
@@ -1056,7 +1066,7 @@
                 </div>
                 <div class="v6-spot-bar">
                     <button id="trayStarToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-star"></i> Star</button>
-                    <button id="trayDoneToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-check"></i> Mark done</button>
+                    <button id="trayDoneToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-check"></i> Mark visited</button>
                     <button id="trayFlipToBackBtn" class="v6-spot-tool v6-spot-more">Details <i class="fa-solid fa-chevron-right"></i></button>
                 </div>
             </div>
@@ -1215,7 +1225,7 @@
             <i class="fa-solid fa-folder text-[19px] mb-1"></i><span class="text-[10px]">Saved spots</span>
         </button>
         <button onclick="switchMasterMenuDashboardTab('itinerary')" id="nav-tab-itinerary" class="nav-tab-transition flex flex-col items-center gap-0.5 text-slate-500 opacity-50 scale-100 font-medium">
-            <i class="fa-solid fa-calendar-days text-[19px] mb-1"></i><span class="text-[10px]">Itinerary</span>
+            <i class="fa-solid fa-calendar-days text-[19px] mb-1"></i><span class="text-[10px]">Trips</span>
         </button>
     </div>
 
@@ -1402,88 +1412,117 @@
     <!-- Cone glow: radial gradient anchored to viewport bottom-left corner -->
     <div id="fabConeGlow" aria-hidden="true"></div>
 
-    <!-- Satellite 1 — Camera (upper-left arc, ~100°) — currently no-op -->
-    <button id="fabSat1" class="fab-satellite" inert aria-hidden="true" aria-label="Route on map" title="Route on map"
-            onclick="toggleFabMenu(); v6OpenRouteSheet();">
-        <i class="fa-solid fa-route text-[12px]"></i>
-    </button>
-
-    <!-- Satellite 2 — Pencil (upper arc, ~75°) — opens spot-add form -->
-    <button id="fabSat2" class="fab-satellite" inert aria-hidden="true" aria-label="Add spot manually"
+    <!-- UX-B-04 (batch 39, 23 Dec 2026): a labelled speed-dial. Before: three unlabelled 40×40 circles on a 75 px arc
+         (route straight up, pencil, wand; only one had a title). Now: a vertical stack of labelled rows (48 px tall,
+         icon + 15 px verb label) rising above the "+", in reading order Add a spot → Ask AI → Route on map; the first
+         row gets focus on open, ↑/↓ move, Escape / phone Back / a tap outside close and focus returns to "+".
+         Same ids and onclick actions as before. -->
+    <button id="fabSat2" class="fab-satellite fab-sat-primary" inert aria-hidden="true" data-fab-i="0"
             onclick="toggleFabMenu(); toggleQuickAddModal(true);">
-        <i class="fa-solid fa-pencil text-[12px]"></i>
+        <i class="fa-solid fa-pencil" aria-hidden="true"></i><span class="fab-sat-lbl">Add a spot</span>
     </button>
-
-    <!-- Satellite 3 — AI Assist (upper-right arc, ~47°) — opens AI notepad modal -->
-    <button id="fabSat3" class="fab-satellite" inert aria-hidden="true" aria-label="AI Assist"
+    <button id="fabSat3" class="fab-satellite" inert aria-hidden="true" data-fab-i="1"
             onclick="toggleFabMenu(); openAIAssistNotepad();">
-        <i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i>
+        <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span class="fab-sat-lbl">Ask AI to add spots</span>
+    </button>
+    <button id="fabSat1" class="fab-satellite" inert aria-hidden="true" data-fab-i="2"
+            onclick="toggleFabMenu(); v6OpenRouteSheet();">
+        <i class="fa-solid fa-route" aria-hidden="true"></i><span class="fab-sat-lbl">Route on map</span>
     </button>
 
     <!-- Main FAB: z-[452] keeps it above satellites (z-[451]) and the glow (z-[448]) -->
-    <button id="globalFloatingActionPlusButton" onclick="toggleFabMenu()" aria-label="Add a spot or get directions" aria-expanded="false" aria-controls="fabSat1 fabSat2 fabSat3"
+    <button id="globalFloatingActionPlusButton" onclick="toggleFabMenu()" aria-label="Add a spot, ask AI or plan a route" aria-expanded="false" aria-controls="fabSat2 fabSat3 fabSat1"
             class="fixed bottom-24 left-4 w-12 h-12 bg-gradient-to-tr from-pink-500 to-violet-600 rounded-full flex items-center justify-center text-white shadow-2xl shadow-pink-500/20 z-[452] border border-white/10 text-lg"
             style="-webkit-tap-highlight-color:transparent;">
         <i id="fabPlusIcon" class="fa-solid fa-plus"></i>
     </button>
 
-    <div id="quickAddModal" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-end hidden transition-all duration-300">
-        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl p-6 space-y-4 max-h-[90dvh] overflow-y-auto no-scrollbar shadow-2xl relative">
-            <div class="flex justify-between items-center pb-2 border-b border-slate-800">
-                <h3 class="text-base font-black flex items-center gap-2">
-                    <i class="fa-solid fa-map-pin text-xl bg-clip-text text-transparent bg-gradient-to-tr from-pink-500 to-violet-500 filter drop-shadow-[0_2px_8px_rgba(236,72,153,0.3)] rotate-12 transform origin-bottom-left"></i>
-                    <span id="quickAddTitle" class="text-transparent bg-clip-text bg-gradient-to-r from-pink-400 to-violet-400">Add a spot</span>
-                </h3>
+    <!-- UX-E-11 (batch 40, 23 Dec 2026): Add a spot is a V6 sheet. Before: Tailwind slate-900 panel, rounded-t-3xl,
+         gradient-clipped title and icon, pink→purple Save, black-weight 16 px title, backdrop tap did nothing.
+         Now: .v6-sheet-body look (--v6-sheet, 20 px radius, grabber, drag-to-close from batch 36), weight-500
+         sentence-case title, solid accent Save, 16 px inputs; backdrop tap closes like AI Assist (ui_v6.js) and
+         typed text stays in the form until it is saved, so closing never loses it. -->
+    <div id="quickAddModal" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle" class="v6-modal-scrim fixed inset-0 flex items-end justify-center hidden">
+        <div class="v6-sheet-body v6-modal-sheet">
+            <div class="v6-sh-head v6-modal-head" data-sheet-grab>
+                <h3 class="v6-modal-title"><i class="fa-solid fa-location-dot v6-modal-ico" aria-hidden="true"></i><span id="quickAddTitle">Add a spot</span></h3>
                 <!-- UX-E-10 (batch 11, 18 Dec 2026): neutral V6 close, 32 px circle + 44 px hit area. Before: 28 px red (reads as destructive). -->
                 <button type="button" onclick="toggleQuickAddModal(false)" aria-label="Close" class="v6-sheet-close v6-qa-close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
             
             <!-- UX-E-06 (17 Dec 2026): a real form — labels tied to fields, 16 px inputs, keyboard hints, visible focus -->
-            <form id="quickAddForm" class="v6-qa-form space-y-3 text-xs w-full" onsubmit="return false;" novalidate>
-                <div>
-                    <label for="new-url" class="block text-slate-400 font-bold mb-1 uppercase tracking-wider">Reference link</label>
-                    <input type="url" id="new-url" inputmode="url" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-describedby="new-url-hint" placeholder="https://instagram.com/…" class="w-full bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-200 focus:outline-none">
-                    <p id="new-url-hint" class="v6-qa-hint">Instagram, TikTok or any page about the place.</p>
-                    <p id="new-url-err" class="v6-qa-err" hidden></p>
+            <!-- UX-E-33 + UX-E-35 (batch 42, 23 Dec 2026): one order, starting from what the user already has.
+                 Before: Link, Google Maps link, City, Category, Name (5th, the only always-required field), Notes; the
+                 "at least one link" rule appeared only after a failed Save; nothing was marked optional.
+                 Now: 1) "Paste a Google Maps or Instagram link" box + Paste button (reads the clipboard only on tap): the
+                 link is sent to the right field by its host and a Maps /place/<Name>/ link fills Name (and City when it
+                 names one of your cities); 2) Name (required); 3) City, Category, Notes marked "(optional)" with the
+                 fallback said; 4) both link fields in one group whose legend states the rule once: "add at least one". -->
+            <form id="quickAddForm" class="v6-qa-form" onsubmit="return false;" novalidate>
+                <div class="v6-qa-pastebox">
+                    <label for="new-paste" class="v6-qa-label">Paste a Google Maps or Instagram link</label>
+                    <div class="v6-qa-pasterow">
+                        <input type="url" id="new-paste" inputmode="url" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-describedby="new-paste-hint" placeholder="Paste a link" class="v6-qa-input">
+                        <button type="button" id="new-paste-btn" class="v6-btn v6-btn-ghost v6-qa-pastebtn"><i class="fa-regular fa-clipboard" aria-hidden="true"></i> Paste</button>
+                    </div>
+                    <p id="new-paste-hint" class="v6-qa-hint" role="status" aria-live="polite">It goes into the right field below. A Google Maps link also fills the name.</p>
                 </div>
                 <div>
-                    <label for="new-maps-url" class="block text-slate-400 font-bold mb-1 uppercase tracking-wider">Maps link</label>
-                    <input type="url" id="new-maps-url" inputmode="url" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-describedby="new-maps-hint" placeholder="https://www.google.com/maps/…" class="w-full bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-200 focus:outline-none">
-                    <p id="new-maps-hint" class="v6-qa-hint" aria-live="polite">Puts the spot on the map. Without it the spot only shows in the list.</p>
-                    <p id="new-maps-err" class="v6-qa-err" hidden></p>
+                    <label for="new-keyword" class="v6-qa-label">Name <span class="v6-qa-req">(required)</span></label>
+                    <input type="text" id="new-keyword" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Hidden arch viewpoint" class="v6-qa-input" aria-required="true">
+                    <p id="new-keyword-err" class="v6-qa-err" hidden></p>
+                    <!-- UX-E-30 (batch 21, 21 Dec 2026): "You already saved X in Paris" · Open existing / Add anyway -->
+                    <div id="new-dupe-note" class="v6-qa-dupe" role="status" aria-live="polite" hidden></div>
                 </div>
                 <!-- UX-E-09 (batch 11, 18 Dec 2026): City and Category offer your existing values as tappable chips
                      (most used first, filtered as you type); typed text is matched to an existing spelling on save.
                      Before: two half-width free-text fields, so "paris" and "Paris" became two cities. -->
                 <div>
-                    <label for="new-city" class="block text-slate-400 font-bold mb-1 uppercase tracking-wider">City</label>
-                    <input type="text" id="new-city" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Paris" aria-describedby="new-city-hint" class="w-full bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-200 focus:outline-none">
+                    <label for="new-city" class="v6-qa-label">City <span class="v6-qa-opt">(optional)</span></label>
+                    <input type="text" id="new-city" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Paris" aria-describedby="new-city-hint" class="v6-qa-input">
                     <div id="new-city-sugg" class="v6-qa-sugg" role="group" aria-label="Your cities" hidden></div>
                     <p id="new-city-hint" class="v6-qa-hint" hidden></p>
                 </div>
                 <div>
-                    <label for="new-category" class="block text-slate-400 font-bold mb-1 uppercase tracking-wider">Category</label>
-                    <input type="text" id="new-category" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" placeholder="e.g. Food" class="w-full bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-200 focus:outline-none">
+                    <label for="new-category" class="v6-qa-label">Category <span class="v6-qa-opt">(optional)</span></label>
+                    <input type="text" id="new-category" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" placeholder="e.g. Food" aria-describedby="new-category-hint" class="v6-qa-input">
                     <div id="new-category-sugg" class="v6-qa-sugg" role="group" aria-label="Your categories" hidden></div>
+                    <p id="new-category-hint" class="v6-qa-hint">Left empty, it's saved under General.</p>
                 </div>
                 <div>
-                    <label for="new-keyword" class="block text-slate-400 font-bold mb-1 uppercase tracking-wider">Spot name</label>
-                    <input type="text" id="new-keyword" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Hidden arch viewpoint" class="w-full bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-200 focus:outline-none">
-                    <p id="new-keyword-err" class="v6-qa-err" hidden></p>
-                    <!-- UX-E-30 (batch 21, 21 Dec 2026): "You already saved X in Paris" · Open existing / Add anyway -->
-                    <div id="new-dupe-note" class="v6-qa-dupe" role="status" aria-live="polite" hidden></div>
+                    <label for="new-notes" class="v6-qa-label">Notes <span class="v6-qa-opt">(optional)</span></label>
+                    <textarea id="new-notes" rows="2" autocapitalize="sentences" enterkeyhint="next" placeholder="Best angles, tips…" class="v6-qa-input"></textarea>
+                </div>
+                <fieldset class="v6-qa-links" aria-describedby="new-links-rule">
+                    <legend class="v6-qa-label v6-qa-legend">Links</legend>
+                    <p id="new-links-rule" class="v6-qa-hint v6-qa-rule">Add at least one. A Google Maps link puts the spot on the map.</p>
+                <div>
+                    <!-- UX-E-24 (batch 41, 23 Dec 2026): labels say what to paste. Before: "Reference link" / "Maps link" / "Spot name" / "Save". -->
+                    <label for="new-maps-url" class="v6-qa-label">Google Maps link</label>
+                    <input type="url" id="new-maps-url" inputmode="url" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-describedby="new-maps-hint" placeholder="https://www.google.com/maps/…" class="v6-qa-input">
+                    <p id="new-maps-hint" class="v6-qa-hint" aria-live="polite">Without it the spot only shows in the list.</p>
+                    <p id="new-maps-err" class="v6-qa-err" hidden></p>
                 </div>
                 <div>
-                    <label for="new-notes" class="block text-slate-400 font-bold mb-1 uppercase tracking-wider">Notes</label>
-                    <textarea id="new-notes" rows="3" autocapitalize="sentences" enterkeyhint="done" placeholder="Best angles, tips…" class="w-full bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-200 focus:outline-none"></textarea>
+                    <label for="new-url" class="v6-qa-label">Link (Instagram or website)</label>
+                    <input type="url" id="new-url" inputmode="url" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-describedby="new-url-hint" placeholder="https://instagram.com/…" class="v6-qa-input">
+                    <p id="new-url-hint" class="v6-qa-hint">Instagram, TikTok or any page about the place.</p>
+                    <p id="new-url-err" class="v6-qa-err" hidden></p>
                 </div>
-                <div class="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800 mt-2">
-                    <span class="font-bold text-slate-400 uppercase tracking-wider">Prioritize?</span>
-                    <button type="button" onclick="toggleFormPriorityState()" id="form-priority-btn" class="px-4 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 font-bold">Normal</button>
+                </fieldset>
+                <!-- UX-E-25 (batch 41, 23 Dec 2026): a real switch (batch 28 component: role=switch, aria-checked, ✓ knob,
+                     the whole row toggles). Before: a pill that swapped "Normal" ↔ "★ Starred" with no state for assistive
+                     tech, and the value stayed on after a save, so the next spot was starred silently. Now off by default,
+                     reset after every save and whenever the form opens empty. -->
+                <div class="v6-qa-prio v6-row-switch" onclick="if(!event.target.closest('button'))document.getElementById('form-priority-btn').click()">
+                    <span class="v6-qa-label" id="form-priority-lbl"><i class="fa-solid fa-star v6-qa-star" aria-hidden="true"></i> Star this spot</span>
+                    <button type="button" onclick="toggleFormPriorityState()" id="form-priority-btn" class="v6-switch" role="switch" aria-checked="false" aria-labelledby="form-priority-lbl"><span></span></button>
                 </div>
                 <p id="new-form-err" class="v6-qa-err v6-qa-sum" role="status" aria-live="polite" hidden></p>
-                <button type="button" onclick="submitNewSpotToCloud()" id="form-submit-btn" class="w-full mt-4 bg-gradient-to-r from-pink-600 to-purple-600 text-center font-black py-3.5 rounded-xl text-white shadow-lg text-sm">
-                    <i class="fa-solid fa-floppy-disk mr-2"></i> Save
+                <!-- UX-E-29 (batch 42, 23 Dec 2026): a failed save stays in the form with what happened + Try again / Add when online -->
+                <div id="new-save-err" class="v6-qa-saveerr" role="alert" hidden></div>
+                <button type="button" onclick="submitNewSpotToCloud()" id="form-submit-btn" class="v6-btn v6-btn-primary v6-btn-block v6-modal-primary">
+                    <i class="fa-solid fa-floppy-disk mr-2"></i> Save spot
                 </button>
             </form>
         </div>
@@ -1497,25 +1536,19 @@
          Backdrop click closes (blocked during processing).
          JS: openAIAssistNotepad / closeAIAssistNotepad / submitAIAssistNotepad
          ═══════════════════════════════════════════════════════════════════════ -->
-    <div id="aiAssistNotepadModal"
-         class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-end hidden"
-         onclick="closeAIAssistNotepad()">
-        <div class="w-full bg-slate-900 border-t border-slate-800 rounded-t-3xl shadow-2xl"
-             style="max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;"
-             onclick="event.stopPropagation()">
+    <!-- UX-E-11 (batch 40, 23 Dec 2026): AI Assist is the same V6 sheet as Add a spot (role/aria-modal/name, focus in
+         and back from back_v6.js; drag-to-close; Escape/Back). Before: slate-900 panel, gradient title "AI Assist Smart
+         Entry" at 13 px black, pink→violet Submit, an inline onclick on the scrim. Now: title "AI Assist" (the name the + menu uses), weight 500,
+         solid accent Submit; backdrop tap shares one handler with Add a spot (ui_v6.js). The draft is kept on close. -->
+    <div id="aiAssistNotepadModal" role="dialog" aria-modal="true" aria-labelledby="aiAssistTitle"
+         class="v6-modal-scrim fixed inset-0 flex items-end justify-center hidden">
+        <div class="v6-sheet-body v6-modal-sheet v6-modal-sheet--flex">
 
             <!-- ── Shared Header ──────────────────────────────────────────── -->
-            <div class="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-800 shrink-0">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                         style="background:linear-gradient(135deg,rgba(124,58,237,0.28),rgba(219,39,119,0.18));border:1px solid rgba(124,58,237,0.30);">
-                        <i class="fa-solid fa-wand-magic-sparkles text-violet-400 text-[11px]"></i>
-                    </div>
+            <div class="v6-sh-head v6-modal-head" data-sheet-grab>
+                <div class="v6-modal-headtxt">
                     <div>
-                        <h3 class="text-[13px] font-black tracking-tight"
-                            style="background:linear-gradient(90deg,#a78bfa,#f472b6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;">
-                            AI Assist Smart Entry
-                        </h3>
+                        <h3 id="aiAssistTitle" class="v6-modal-title"><i class="fa-solid fa-wand-magic-sparkles v6-modal-ico" aria-hidden="true"></i>AI Assist</h3>
                         <!-- UX-E-22 (batch 21, 21 Dec 2026): 13 px text-2 (was 10 px), one plain sentence, no brand name. -->
                         <p class="v6-ai-sub">Paste a link or describe a place. We’ll pull out the details.</p>
                     </div>
@@ -1531,15 +1564,17 @@
             <!-- ── PANEL 1: Form (default) ────────────────────────────────── -->
             <div id="aiAssistFormPanel" style="display:flex;flex-direction:column;flex:1;overflow:hidden;min-height:0;">
 
-                <div class="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-3" style="min-height:0;">
+                <div class="v6-modal-scroll">
                     <!-- UX-E-22 (batch 21): helper 13 px text-2, info icon removed (was 10 px slate-500 + a 10 px icon). -->
-                    <p class="v6-ai-help">Works with Instagram, TikTok and Google Maps links, or a few words about the place.</p>
+                    <p class="v6-ai-help">Works with Instagram, TikTok and Google Maps links, or a few words about the place. <span class="v6-ai-data">The text you paste goes to Google Gemini to find the place. Your saved spots aren’t sent.</span></p><!-- UX-0-22 (batch 38, 23 Dec 2026): data-use line at the AI entry point (AI search had one since batch 30) -->
                     <textarea id="aiAssistNotepadInput" rows="8"
-                        placeholder="Examples:&#10;• https://www.instagram.com/p/abc123&#10;• Hidden rooftop bar in Bali 🌅 https://maps.app.goo.gl/xyz&#10;• Cute café near Shinjuku station, Tokyo — cherry blossom views, cash only"
-                        class="v6-ai-input w-full bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-slate-200 leading-relaxed resize-none outline-none transition-colors subtle-scrollbar"
+                        placeholder="Examples:&#10;• https://www.instagram.com/p/abc123&#10;• Hidden rooftop bar in Bali https://maps.app.goo.gl/xyz&#10;• Cute café near Shinjuku station, Tokyo — cherry blossom views, cash only"
+                        class="v6-ai-input v6-qa-input"
                         style="min-height:180px;-webkit-appearance:none;appearance:none;"
                         oninput="_aiAssistOnInput()" aria-describedby="aiAssistEmptyHint"></textarea>
                     <!-- UX-E-23 (batch 33, 23 Dec 2026): inline hint for an empty Submit (was a red "⚠ Please paste…" banner) -->
+                    <!-- UX-E-26 (batch 41, 23 Dec 2026): a kept draft is visible and can be cleared. Before: the old text came back silently. -->
+                    <p id="aiAssistDraftNote" class="v6-ai-draft" hidden><span><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Draft restored</span><button type="button" class="v6-ai-draftclear" onclick="_aiAssistClearDraft()">Clear</button></p>
                     <p id="aiAssistEmptyHint" class="v6-ai-emptyhint" role="status" aria-live="polite" hidden></p>
                     <div id="aiAssistStatusBanner" class="hidden rounded-xl px-4 py-3 text-[12px] font-semibold flex items-start gap-2.5 leading-relaxed">
                         <span id="aiAssistStatusIcon" class="shrink-0 mt-0.5 text-[13px]"></span>
@@ -1547,12 +1582,12 @@
                     </div>
                 </div>
 
-                <div class="px-5 pb-6 pt-3 border-t border-slate-800/60 shrink-0 space-y-2.5">
+                <div class="v6-modal-foot">
                     <button id="aiAssistSubmitBtn" onclick="submitAIAssistNotepad()"
-                            class="w-full py-3 rounded-2xl text-[13px] font-black text-white flex items-center justify-center gap-2 transition-all active:opacity-80"
-                            aria-disabled="true" style="background:linear-gradient(to right,#7c3aed,#db2777);-webkit-tap-highlight-color:transparent;opacity:0.45;">
+                            class="v6-btn v6-btn-primary v6-btn-block v6-modal-primary"
+                            aria-disabled="true" style="opacity:0.45;">
                         <i id="aiAssistBtnIcon" class="fa-solid fa-paper-plane text-[11px]"></i>
-                        <span id="aiAssistBtnLabel">Submit</span>
+                        <span id="aiAssistBtnLabel">Add with AI</span><!-- UX-E-24 (batch 41): was "Submit" -->
                     </button>
                     <!-- UX-E-22 (batch 21): the 10 px "Data entry powered by Gemini AI Assistant" footer (≈2.3:1) is removed. -->
                 </div>
@@ -1577,8 +1612,8 @@
                 <h4 id="aiAssistProgressTitle" class="text-[15px] font-black text-slate-100 mb-1.5 text-center tracking-tight" role="status" aria-live="polite"></h4>
                 <p  id="aiAssistProgressSub"   class="v6-ai-psub text-center mb-8 leading-relaxed" style="max-width:280px;"></p>
 
-                <!-- Three-step indicator -->
-                <div class="flex items-start justify-center">
+                <!-- Three-step indicator (UX-E-21, batch 41: Reading → Saving → Added; the title above is the live text, so the dots are hidden from AT) -->
+                <div class="flex items-start justify-center" aria-hidden="true">
 
                     <!-- Step 1 -->
                     <div class="flex flex-col items-center" style="width:68px;">
@@ -1586,7 +1621,7 @@
                              style="background:rgba(124,58,237,0.15);border:2px solid rgba(124,58,237,0.5);">
                             <i id="aiAssistStepIcon1" class="fa-solid fa-wand-magic-sparkles text-violet-400" style="font-size:9px;"></i>
                         </div>
-                        <span id="aiAssistStepLabel1" class="v6-ai-step font-bold text-violet-400 text-center leading-tight">AI Analysis</span>
+                        <span id="aiAssistStepLabel1" class="v6-ai-step font-bold text-violet-400 text-center leading-tight">Reading</span><!-- UX-E-21 (batch 41, 23 Dec 2026): labels match the titles. Before: "AI Analysis" / "Saving" / "Verified", one step behind the title. -->
                     </div>
 
                     <!-- Connector 1 -->
@@ -1598,7 +1633,7 @@
                     <div class="flex flex-col items-center" style="width:68px;">
                         <div id="aiAssistStep2Dot" class="w-8 h-8 rounded-full flex items-center justify-center mb-1.5 transition-all"
                              style="background:rgba(30,41,59,0.9);border:2px solid rgba(51,65,85,0.5);">
-                            <i id="aiAssistStepIcon2" class="fa-solid fa-database" style="font-size:9px;color:#475569;"></i>
+                            <i id="aiAssistStepIcon2" class="fa-solid fa-cloud-arrow-up" style="font-size:9px;color:#475569;"></i>
                         </div>
                         <span id="aiAssistStepLabel2" class="v6-ai-step font-bold text-center leading-tight" style="color:#8c95a8;">Saving</span>
                     </div>
@@ -1614,7 +1649,7 @@
                              style="background:rgba(30,41,59,0.9);border:2px solid rgba(51,65,85,0.5);">
                             <i id="aiAssistStepIcon3" class="fa-solid fa-check" style="font-size:9px;color:#475569;"></i>
                         </div>
-                        <span id="aiAssistStepLabel3" class="v6-ai-step font-bold text-center leading-tight" style="color:#8c95a8;">Verified</span>
+                        <span id="aiAssistStepLabel3" class="v6-ai-step font-bold text-center leading-tight" style="color:#8c95a8;">Added</span>
                     </div>
 
                 </div>
@@ -1643,7 +1678,7 @@
                             class="w-full py-3 rounded-2xl text-[13px] font-black text-white flex items-center justify-center gap-2 active:opacity-80 transition-all"
                             style="background:linear-gradient(to right,#7c3aed,#db2777);-webkit-tap-highlight-color:transparent;">
                         <i class="fa-solid fa-rotate-right text-[11px]"></i>
-                        <span>Retry</span>
+                        <span>Try again</span><!-- UX-E-26 (batch 41): was "Retry" -->
                     </button>
                     <button onclick="closeAIAssistNotepad()"
                             class="w-full py-2.5 rounded-2xl text-[12px] font-bold text-slate-400 active:opacity-70 transition-all"
@@ -1723,7 +1758,7 @@
                 </div>
                 <div class="v6-seg" role="tablist" aria-label="Task source">
                     <button id="tasksTabBtnSaved" class="v6-seg-btn is-on" onclick="switchTasksTab('saved')" role="tab">Saved spots</button>
-                    <button id="tasksTabBtnItin" class="v6-seg-btn" onclick="switchTasksTab('itin')" role="tab">Itinerary</button>
+                    <button id="tasksTabBtnItin" class="v6-seg-btn" onclick="switchTasksTab('itin')" role="tab">Trips</button>
                 </div>
                 <div class="v6-tasks-summary">
                     <span><span id="tasksPendingCount">0</span> to do <span class="v6-muted-txt">of <span id="tasksTotalCount">0</span></span></span>
@@ -1774,7 +1809,7 @@
                 </div>
                 <div class="v6-spot-bar">
                     <button id="tspStarToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-star"></i> Star</button>
-                    <button id="tspDoneToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-check"></i> Mark done</button>
+                    <button id="tspDoneToggleBtn" class="v6-spot-tool"><i class="fa-solid fa-check"></i> Mark visited</button>
                     <button id="tspFlipToBackBtn" class="v6-spot-tool v6-spot-more" onclick="document.getElementById('tspFlipContainer').classList.add('flipped')">Details <i class="fa-solid fa-chevron-right"></i></button>
                 </div>
             </div>
@@ -1884,10 +1919,22 @@
 
             <div class="v6-gl" id="v6SetGlHelp">Help and privacy</div>
             <div class="v6-grp" role="group" aria-labelledby="v6SetGlHelp">
+                <!-- UX-0-18 (batch 38, 23 Dec 2026): a short, task-based Help sheet. Before: no help anywhere in the app. -->
+                <button class="v6-row" onclick="s2gOpenHelp()" aria-haspopup="dialog">
+                    <i class="fa-solid fa-circle-question v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Help</div><div class="v6-row-sub">How to save spots, plan trips, use offline and more</div></div>
+                    <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i>
+                </button>
                 <!-- UX-A-37 (batch 14, 21 Dec 2026): what leaves the phone, in plain words -->
                 <button class="v6-row" onclick="v6OpenPrivacy()" aria-haspopup="dialog">
                     <i class="fa-solid fa-shield-halved v6-row-ico" aria-hidden="true"></i>
                     <div class="v6-row-main"><div class="v6-row-title">Privacy and data</div><div class="v6-row-sub">What Save2Go sends, and to whom</div></div>
+                    <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i>
+                </button>
+                <!-- UX-0-22 (batch 38, 23 Dec 2026): your own copy, built on this phone. Before: no export at all. -->
+                <button class="v6-row" onclick="s2gOpenExport()" aria-haspopup="dialog">
+                    <i class="fa-solid fa-file-arrow-down v6-row-ico" aria-hidden="true"></i>
+                    <div class="v6-row-main"><div class="v6-row-title">Export my data</div><div class="v6-row-sub">Spots, trips and saved searches on this phone, as a file</div></div>
                     <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i>
                 </button>
                 <!-- UX-A-35 (batch 13, 21 Dec 2026): a way to report a problem. Nothing is sent from the app. -->
@@ -1900,7 +1947,8 @@
                     <i class="fa-solid fa-envelope v6-row-ico" aria-hidden="true"></i>
                     <div class="v6-row-main"><div class="v6-row-title">Report a problem</div><div class="v6-row-sub">Opens an email draft with the support info. You review and send it</div></div>
                 </button>
-                <div class="v6-row" id="v6SetAbout">
+                <!-- UX-0-18 (batch 38): About opens a short sheet (version, what's new, credits, details). A 1.5 s press still reveals Admin. -->
+                <button class="v6-row" id="v6SetAbout" onclick="s2gOpenAbout(event)" aria-haspopup="dialog">
                     <i class="fa-solid fa-circle-info v6-row-ico" aria-hidden="true"></i>
                     <div class="v6-row-main">
                         <div class="v6-row-title">About</div>
@@ -1908,7 +1956,8 @@
                             <span id="meta-version">Save2Go</span><span id="meta-id" hidden></span><span id="meta-hardware" hidden></span>
                         </div>
                     </div>
-                </div>
+                    <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i>
+                </button>
             </div>
 
             <div class="v6-gl" id="v6SetGlPhone">On this phone</div>
@@ -1983,6 +2032,7 @@
             <!-- UX-D-26 (batch 19, 21 Dec 2026): who makes the data the app shows (same table as the sheet footers) -->
             <h3 class="v6-privacy-h">Data sources</h3>
             <p class="v6-src v6-src-block" data-s2g-credit="all"></p>
+            <button class="v6-btn v6-btn-ghost v6-btn-block" onclick="v6ClosePrivacy(); setTimeout(s2gOpenExport, 250);"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Export my data</button><!-- UX-0-22 (batch 38) -->
             <button class="v6-btn v6-btn-ghost v6-btn-block v6-danger" onclick="v6ClosePrivacy(); setTimeout(removeDataFromThisDevice, 250);">Remove data from this phone…</button>
         </div>
     </div>
@@ -2110,7 +2160,7 @@
         <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl flex flex-col max-h-[90dvh]">
             <div class="flex justify-between items-center pb-2 border-b border-slate-800">
                 <h3 class="text-xs font-black tracking-wide text-pink-400 flex items-center gap-1">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> Itinerary Setup Wizard
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> Trip setup
                 </h3>
                 <button onclick="toggleItineraryWizardModalTray(false)" class="w-6 h-6 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
             </div>
@@ -2127,7 +2177,7 @@
             <div class="flex justify-between items-center pb-2 border-b border-slate-800">
                 <h3 class="text-sm font-black flex items-center gap-2 text-pink-400">
                     <i id="itinDrawerTitleIcon" class="fa-solid fa-route"></i>
-                    <span id="itinDrawerTitle">Build Your Itinerary</span>
+                    <span id="itinDrawerTitle">Plan a trip</span>
                 </h3>
                 <button onclick="toggleItineraryCreationDrawerForm(false)" class="w-7 h-7 bg-red-950/40 border border-red-500/30 rounded-full flex items-center justify-center text-red-400 text-xs font-bold"><i class="fa-solid fa-xmark"></i></button>
             </div>
@@ -2142,7 +2192,7 @@
                     </div>
                     <div id="itinTitleDuplicateWarning" class="hidden flex items-center gap-1.5 text-[10px] font-semibold text-red-400/80 pl-0.5 mt-1.5">
                         <i class="fa-solid fa-circle-xmark text-[9px]"></i>
-                        <span>An itinerary with this title already exists</span>
+                        <span>A trip with this name already exists</span>
                     </div>
                 </div>
 
@@ -2211,7 +2261,7 @@
 
                 <button id="buildItinerarySubmitBtn" onclick="generateIntelligentItinerary()" disabled class="w-full mt-2 bg-gradient-to-r from-pink-600 to-purple-600 text-center font-black py-3.5 rounded-xl text-white shadow-lg shadow-pink-600/20 text-xs uppercase tracking-wider active:scale-95 transition-transform opacity-50 grayscale cursor-not-allowed">
                     <i id="itinDrawerSubmitIcon" class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>
-                    <span id="itinDrawerSubmitLabel">Build itinerary</span>
+                    <span id="itinDrawerSubmitLabel">Build trip</span>
                 </button>
             </div>
         </div>
@@ -2331,8 +2381,8 @@
                 <div class="v6-grp">
                     <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinAddStop()"><i class="fa-solid fa-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add a stop</span><span class="v6-row-sub">From your saved spots, placed where it fits best</span></span></button>
                     <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinRoute()"><i class="fa-solid fa-route v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Open day route in Maps</span><span class="v6-row-sub">Remaining stops in order</span></span></button>
-                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinShare()"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share trip</span><span class="v6-row-sub">Text, read-only link or PDF</span></span></button>
-                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinCalendar('trip')"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add trip to calendar</span><span class="v6-row-sub">Times, places and notes · reminders for booked stops and the first stop of each day</span><!-- UX-F-38 (batch 22, 21 Dec 2026): was "Every stop with a 30 min reminder"; codes and other reminder choices are in Share trip --></span></button>
+                    <button class="v6-row" onclick="closeItinDetailMenuDrawer(); v6ItinShare()"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share and export</span><span class="v6-row-sub">Text, link, calendar file, print or PDF</span></span></button>
+                    <!-- UX-F-12 (batch 44, 24 Dec 2026): "Add trip to calendar" removed here; it is in Share and export only (one place per action). -->
                 </div>
                 <div class="v6-grp">
                     <!-- UX-F-16 (batch 12, 18 Dec 2026): rows named by the change they make. Before: "Recalculate" (sub used
@@ -2786,6 +2836,9 @@
                 <div class="v6-sky-score-main">
                     <div id="sgQualLabel" class="v6-sky-qual">—</div>
                     <div id="sgBestWindow" class="v6-row-sub">—</div>
+                    <!-- UX-D-33 (batch 40, 23 Dec 2026): share tonight's verdict as text (Web Share, else copy). Before: no way
+                         to tell a travel companion "Fri is the night, 10 PM – 2 AM". Hidden until the sky has loaded. -->
+                    <button type="button" id="sgShareBtn" class="v6-sky-share" onclick="sgShareTonight()" hidden aria-describedby="sgVerdict"><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> Share tonight</button>
                     <!-- UX-D-12 (batch 19): zone note when the place's clock differs from the phone's -->
                     <div id="sgTzNote" class="v6-tz-note v6-tz-note-sm hidden" role="note"></div>
                     <!-- UX-D-38 (batch 19, 21 Dec 2026): plain words first, the astronomy term second, each with a tap-to-explain ⓘ.

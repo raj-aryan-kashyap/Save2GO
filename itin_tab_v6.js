@@ -117,6 +117,16 @@
     window.v6SlimItinerary = slim;
     const userKey = () => { try { return String(currentUser || '').trim().toLowerCase().replace(/\s+/g, '_'); } catch (_) { return ''; } };
     const pendKey = () => `v6_itin_pending_${userKey()}`;
+    // UX-F-27 (batch 40, 23 Dec 2026): "Recently deleted" — a copy of each deleted trip, on this phone only, 7 days,
+    // per profile. Storage-full is reported, never silent. delWindow = trips still inside their Undo window.
+    const TRASH_KEY = 's2g_trip_trash_v1', TRASH_MS = 7 * 86400000;
+    const delWindow = new Set(), delTimers = new Map(), delSent = new Set();
+    const trashUser = () => { try { return String(currentUser || ''); } catch (_) { return ''; } };
+    function trashAll() { try { const a = JSON.parse(localStorage.getItem(TRASH_KEY) || '[]'); return Array.isArray(a) ? a.filter(e => e && e.it && Date.now() - e.at < TRASH_MS) : []; } catch (_) { return []; } }
+    function trashSave(a) { try { if (a.length) localStorage.setItem(TRASH_KEY, JSON.stringify(a)); else localStorage.removeItem(TRASH_KEY); } catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't keep a copy in Recently deleted: phone storage is full. Undo still works for a few seconds.", 6000, 'warn'); } }
+    const trashList = () => trashAll().filter(e => e.user === trashUser());
+    function trashAdd(it, idx) { const a = trashAll().filter(e => !(e.it.id === it.id && e.user === trashUser())); a.push({ user: trashUser(), at: Date.now(), idx, it }); trashSave(a); }
+    function trashRemove(id) { trashSave(trashAll().filter(e => !(e.it.id === id && e.user === trashUser()))); }
     const pending = () => { try { return JSON.parse(localStorage.getItem(pendKey()) || '{}'); } catch (_) { return {}; } };
     // UX-A-28 (batch 14, 21 Dec 2026): a full phone storage no longer fails silently (before: the error was swallowed)
     const setPending = p => { try { localStorage.setItem(pendKey(), JSON.stringify(p)); } catch (_) { if (typeof window.v6Toast === 'function') window.v6Toast("Couldn't save this change on the phone: storage is full. Stay online so it can sync.", 0, 'error'); } };
@@ -189,7 +199,7 @@
     async function flushPending() {
         const p = pending();
         for (const id of Object.keys(p)) {
-            if (p[id] === 'delete') await syncV6({ id }, 'delete');
+            if (p[id] === 'delete') { if (delWindow.has(id)) continue; delSent.add(id); await syncV6({ id }, 'delete'); }   // UX-F-27: not during the Undo window
             else { const it = itins().find(i => i.id === id); if (it) await syncV6(it, 'save'); else { const q = pending(); delete q[id]; setPending(q); } }
         }
         paintSync();
@@ -332,10 +342,19 @@
     };
 
     const origRenderMaster = window.renderItineraryMasterDashboardWorkspace;
+    const CITY_OVR_KEY = 's2g_trips_allcities';   // UX-F-20 (batch 44): list-only "trips in all cities" override
     let pastOpen = false;
     function renderMaster() {
         const list = $('itineraryMasterListScroll');
-        if (!list || !itins().length) { const dv = $('itineraryDetailView'); if (dv && !dv.classList.contains('hidden') && itins().length) return; return origRenderMaster.apply(this, arguments); }
+        if (!list || !itins().length) {
+            const dv = $('itineraryDetailView'); if (dv && !dv.classList.contains('hidden') && itins().length) return;
+            const r = origRenderMaster.apply(this, arguments);
+            // UX-F-27 (batch 40): with no trips left, the empty screen still leads to Recently deleted
+            const land = $('itineraryEmptyStateLanding'), tn = trashList().length; let tb = $('v6TrashFromEmpty');
+            if (land && tn) { if (!tb) { tb = document.createElement('button'); tb.id = 'v6TrashFromEmpty'; tb.type = 'button'; tb.className = 'v6-trips-more v6-trips-trash'; tb.onclick = () => setTimeout(() => window.v6OpenRecentlyDeleted && window.v6OpenRecentlyDeleted(), 0); land.appendChild(tb); } tb.innerHTML = `<i class="fa-solid fa-trash-arrow-up" aria-hidden="true"></i> Recently deleted · ${tn}`; }
+            else if (tb) tb.remove();
+            return r;
+        }
         // Don't yank the user out of an open trip when something else (a star
         // or status change elsewhere) asks the list to refresh
         const detailOpen = !$('itineraryDetailView').classList.contains('hidden');
@@ -346,7 +365,13 @@
         hydrateAll();
         let starOnly = false, cities = [];
         try { starOnly = !!itinShowStarredOnly; cities = checkedCitiesStateArray || []; } catch (_) {}
-        const byFilter = itins().filter(it => (!starOnly || it.starred) && (!cities.length || cities.includes(it.city)));
+        // UX-F-20 (batch 44, 24 Dec 2026): "Show all" no longer clears the global city filter. Before: it emptied
+        // checkedCitiesStateArray + compass_active_cities, silently changing the Map and Spots tabs. Now: a list-only
+        // override (sessionStorage, tied to the exact city filter, so it resets when that filter changes).
+        const ovr = cityOverride(cities);
+        if (!ovr) try { sessionStorage.removeItem(CITY_OVR_KEY); } catch (_) {}
+        const listCities = ovr ? [] : cities;
+        const byFilter = itins().filter(it => (!starOnly || it.starred) && (!listCities.length || listCities.includes(it.city)));
         const hits = new Map();   // UX-C-27 (batch 18): text search on top of city / Starred
         const vis = byFilter.filter(it => { const h = queryHit(it, itinQuery); if (h.ok) hits.set(it.id, h.stop || ''); return h.ok; });
         const groups = { now: [], upcoming: [], past: [] };
@@ -366,12 +391,18 @@
         } else if (itinQuery) {
             html = `<div class="v6-trips-note is-query" role="status"><span>${vis.length} of ${byFilter.length} ${byFilter.length === 1 ? 'trip matches' : 'trips match'} ${qq}</span><button data-act="clearq">Clear search</button></div>`;
         }
+        // UX-F-20: the action says what it changes; with both filters on, one tap shows every trip and the note says so
+        const byCity = listCities.length > 0, both = starOnly && byCity;
+        const showAct = both ? 'allboth' : starOnly ? 'allstars' : 'allcities';
+        const showLbl = starOnly ? 'Show all trips' : 'Show trips in all cities';
         if (!vis.length && !itinQuery) {
-            html = `<div class="v6-empty-card"><i class="fa-regular fa-star"></i><div class="v6-row-title">${starOnly ? 'No starred trips' : 'No trips in this city'}</div><div class="v6-row-sub">${starOnly ? 'Star a trip to keep it here.' : 'Clear the city filter to see all trips.'}</div>
-                <button class="v6-btn v6-btn-ghost" data-act="${starOnly ? 'allstars' : 'allcities'}">Show all trips</button></div>`;
+            html = `<div class="v6-empty-card"><i class="fa-regular fa-star" aria-hidden="true"></i><div class="v6-row-title">${starOnly ? 'No starred trips' : 'No trips in this city'}</div><div class="v6-row-sub">${starOnly ? 'Star a trip to keep it here.' : 'Only this list changes · the map keeps its city filter.'}</div>
+                <button class="v6-btn v6-btn-ghost" data-act="${showAct}">${showLbl}</button></div>`;
         }
         const hidden = itins().length - byFilter.length;
-        if (hidden && byFilter.length && (vis.length || !itinQuery)) html += `<div class="v6-trips-note"><span>${hidden} trip${hidden !== 1 ? 's' : ''} hidden by ${starOnly ? 'the Starred filter' : 'the city filter'}</span><button data-act="${starOnly ? 'allstars' : 'allcities'}">Show all</button></div>`;
+        const by = both ? 'Starred and the city filter' : starOnly ? 'the Starred filter' : `the city filter (${esc(cities.join(', '))})`;
+        if (hidden && byFilter.length && (vis.length || !itinQuery)) html += `<div class="v6-trips-note"><span>${hidden} trip${hidden !== 1 ? 's' : ''} hidden by ${by}</span><button data-act="${showAct}">${showLbl}</button></div>`;
+        else if (ovr && !itinQuery) html += `<div class="v6-trips-note" role="status"><span>Showing trips in all cities · the map still shows ${esc(cities.join(', '))} only</span><button data-act="cityagain">Filter by city again</button></div>`;
         // UX-F-14 (batch 22, 21 Dec 2026): a failed load with trips already on the phone shows them plus one inline row.
         // Before: nothing said the list might be out of date. Now: "Couldn't refresh your trips · Try again".
         let lst = ''; try { lst = has('_getItinSyncState') ? _getItinSyncState().status : ''; } catch (_) {}
@@ -383,6 +414,9 @@
             html += `<div class="v6-trips-sec">Past · ${groups.past.length}</div>` + shown.map(card).join('');
             if (groups.past.length > 2 && !itinQuery) html += `<button class="v6-trips-more" data-act="past">${pastOpen ? 'Show fewer' : `Show ${groups.past.length - 2} more`}</button>`;
         }
+        // UX-F-27 (batch 40): way back to deleted trips (7 days, this phone)
+        const tn = trashList().length;
+        if (tn && !itinQuery) html += `<button class="v6-trips-more v6-trips-trash" data-act="trash"><i class="fa-solid fa-trash-arrow-up" aria-hidden="true"></i> Recently deleted · ${tn}</button>`;
         wrap.innerHTML = html;
         list.appendChild(wrap);
         wrap.onclick = e => {
@@ -394,16 +428,29 @@
                 if (b.dataset.act === 'clearq') { window.v6ItinSearch(''); const si = $('v6SearchInput'); if (si) si.focus(); return; }   // UX-C-27
                 if (b.dataset.act === 'spotsq') { const q = itinQuery; window.v6ItinSearch(''); if (has('v6SearchSpotsFrom')) v6SearchSpotsFrom(q); return; }
                 if (b.dataset.act === 'allstars') return setItinFilterState(false);
-                if (b.dataset.act === 'allcities') { try { checkedCitiesStateArray = []; localStorage.setItem('compass_active_cities', '[]'); if (has('commitFilterChanges')) commitFilterChanges(); if (has('updateCityHUDTriggerButtonLabelText')) updateCityHUDTriggerButtonLabelText(); } catch (_) {} return renderMaster(); }
+                // UX-F-20 (batch 44): list-only override; the global city filter (map, spots) is untouched
+                if (b.dataset.act === 'allcities' || b.dataset.act === 'allboth') { setCityOverride(); if (b.dataset.act === 'allboth') return setItinFilterState(false); return renderMaster(); }
+                if (b.dataset.act === 'cityagain') { try { sessionStorage.removeItem(CITY_OVR_KEY); } catch (_) {} return renderMaster(); }
                 if (b.dataset.act === 'again') { if (has('v6TripPlanAgain')) v6TripPlanAgain(b.dataset.id); return; }
+                if (b.dataset.act === 'trash') { setTimeout(() => window.v6OpenRecentlyDeleted && window.v6OpenRecentlyDeleted(), 0); return; }   // UX-F-27 (batch 40): after this tap's outside-click handlers
                 if (b.dataset.act === 'retryload') { if (has('retryItinerarySync')) retryItinerarySync(); return; }   // UX-F-14 (batch 22)
             }
             const c = e.target.closest('.v6-trip'); if (c) openItineraryDetailView(c.dataset.id);
         };
-        wrap.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('v6-trip')) { e.preventDefault(); openItineraryDetailView(e.target.dataset.id); } };
+        // UX-F-19 (batch 44): the card's open action is a real <button>, so Enter/Space work natively (no keydown shim)
         paintSync();
         tripWeather(groups.now.concat(groups.upcoming));
     }
+    // UX-F-20 (batch 44): helpers for the list-only "trips in all cities" view
+    function cityKey() { let c = []; try { c = checkedCitiesStateArray || []; } catch (_) {} return JSON.stringify([...c].sort()); }
+    function cityOverride(cities) { try { return !!cities.length && sessionStorage.getItem(CITY_OVR_KEY) === JSON.stringify([...cities].sort()); } catch (_) { return false; } }
+    function setCityOverride() { try { sessionStorage.setItem(CITY_OVR_KEY, cityKey()); } catch (_) {} }
+    // UX-F-19 (batch 44, 24 Dec 2026): the trip card is a plain container. Before: the whole card was role="button"
+    // with aria-label="Title, Day 2 of 5" and held two real buttons (Star, Copy to new dates), so screen readers got
+    // nested controls and never heard the city, dates, up next or progress. Now: the title is the open <button>
+    // (stretched over the card with ::after so the whole card still opens the trip); its name is the visible title
+    // and aria-describedby reads the badge, city · dates, up next and "3 of 12 done". Star and Copy to new dates are
+    // sibling buttons above the stretched area (44 px hit areas from batch 35).
     function card({ it, ti, stop }) {
         const pct = ti.total ? Math.round(ti.done / ti.total * 100) : 0;
         const t = today();
@@ -415,17 +462,20 @@
         if (ti.status === 'now' && ti.next) {
             const when = ti.nextDay && ti.nextDay.date !== t ? fmtD(ti.nextDay.date, { weekday: 'short' }) + ' ' : '';
             mid = `<div class="v6-trip-next">Up next · <b>${esc(ti.next.spot_name)}</b> · ${when}${fmtT(ti.next.sch_start)}</div>`;
-        } else if (ti.status === 'now') mid = `<div class="v6-trip-next">All of today's stops are done</div>`;
-        return `<div class="v6-trip is-${ti.status}${it.starred ? ' is-starred' : ''}" id="itin-master-card-${esc(it.id)}" data-id="${esc(it.id)}" role="button" tabindex="0" aria-label="${esc(it.title)}, ${badge}">
-            <div class="v6-trip-top"><span class="v6-trip-title">${esc(it.title)}</span>
-              <button class="v6-trip-star" data-act="star" data-id="${esc(it.id)}" aria-label="${it.starred ? 'Unstar' : 'Star'} trip" aria-pressed="${!!it.starred}"><i class="fa-${it.starred ? 'solid' : 'regular'} fa-star"></i></button>
-              <span class="v6-trip-badge">${badge}</span></div>
-            <div class="v6-trip-sub">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)} · ${ti.days} day${ti.days !== 1 ? 's' : ''}${base}</div>
-            ${pending()[it.id] ? '<div class="v6-trip-unsynced"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Not synced yet · saved on this phone</div>' : ''}
+        } else if (ti.status === 'now') mid = `<div class="v6-trip-next">All of today's stops are visited</div>`;
+        const k = 'v6t-' + String(it.id).replace(/[^\w-]/g, '_');
+        const desc = [k + '-b', k + '-s', pending()[it.id] ? k + '-u' : '', mid ? k + '-n' : '', stop ? k + '-h' : '', k + '-f'].filter(Boolean).join(' ');
+        if (mid) mid = mid.replace('<div class="v6-trip-next">', `<div class="v6-trip-next" id="${k}-n">`);
+        return `<div class="v6-trip is-${ti.status}${it.starred ? ' is-starred' : ''}" id="itin-master-card-${esc(it.id)}" data-id="${esc(it.id)}">
+            <div class="v6-trip-top"><button type="button" class="v6-trip-title v6-trip-open" id="${k}-t" aria-describedby="${desc}">${esc(it.title)}</button>
+              <button type="button" class="v6-trip-star" data-act="star" data-id="${esc(it.id)}" aria-label="Star ${esc(it.title)}" aria-pressed="${!!it.starred}"><i class="fa-${it.starred ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i></button>
+              <span class="v6-trip-badge" id="${k}-b">${badge}</span></div>
+            <div class="v6-trip-sub" id="${k}-s">${esc(it.city || '')} · ${fmtRange(ti.first, ti.last)} · ${ti.days} day${ti.days !== 1 ? 's' : ''}${base}</div>
+            ${pending()[it.id] ? `<div class="v6-trip-unsynced" id="${k}-u"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Not synced yet · saved on this phone</div>` : ''}
             ${mid}
-            ${stop ? `<div class="v6-trip-hit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Stop: ${esc(stop)}</div>` : ''}
-            ${ti.total ? `<div class="v6-bar"><span style="width:${pct}%"></span></div>` : ''}
-            <div class="v6-trip-foot"><span>${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span>${ti.status === 'past' ? `<button class="v6-trip-again" data-act="again" data-id="${esc(it.id)}">Copy to new dates</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
+            ${stop ? `<div class="v6-trip-hit" id="${k}-h"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Stop: ${esc(stop)}</div>` : ''}
+            ${ti.total ? `<div class="v6-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ''}
+            <div class="v6-trip-foot"><span id="${k}-f">${ti.total ? `${ti.done} of ${ti.total} done` : 'No stops yet'}</span>${ti.status === 'past' ? `<button type="button" class="v6-trip-again" data-act="again" data-id="${esc(it.id)}" aria-describedby="${k}-t">Copy to new dates</button>` : `<span class="v6-trip-wx" data-wx="${esc(it.id)}"></span>`}</div>
           </div>`;
     }
     async function tripWeather(arr) {
@@ -494,6 +544,10 @@
             if (it._recalcMoveGuidance && !day.isSuggested && has('_createRecalcMoveGuidanceBanner')) top.appendChild(_createRecalcMoveGuidanceBanner(it, !!(it._recalcMoveGuidance.liftedByDayIdx || {})[di]));
             if (it._suggestedBanner && it._suggestedBanner.active && !day.isSuggested && has('_createSuggestedTimelineBanner')) top.appendChild(_createSuggestedTimelineBanner(it));
         } catch (e) { console.warn(e); }
+        // UX-F-02 (batch 43, 23 Dec 2026): Undo sits on the day that changed, not only in ⋯ › Trip actions.
+        if ((it._recalcBaseSnapshot || it._preRecalcSnapshot) && Array.isArray(it._recalcChangedDates) && it._recalcChangedDates.includes(day.date) && has('s2gUndoMoveStops') && !top.querySelector('.v6-sugg-undo')) {   // not twice: the older banners carry their own "Undo moved stops"
+            top.insertAdjacentHTML('afterbegin', `<div class="v6-moved-here"><i class="fa-solid fa-arrows-turn-right" aria-hidden="true"></i><span>Unfinished stops were moved here or re-timed</span><button type="button" class="v6-btn v6-btn-ghost" onclick="s2gUndoMoveStops(event)" aria-label="Undo moving unfinished stops">Undo</button></div>`);
+        }
         if (has('_injectItinHolidayBanner') && day.date) { try { _injectItinHolidayBanner(top, it, day.date); } catch (_) {} }
         sentenceCase(top);
 
@@ -526,7 +580,7 @@
 
         if (!T.length) {
             const em = document.createElement('div'); em.className = 'v6-empty-card';
-            em.innerHTML = `<i class="fa-regular fa-calendar"></i><div class="v6-row-title">${day.isSuggested ? 'Nothing fits this extra day' : 'No stops planned'}</div><div class="v6-row-sub">Add places from your saved spots.</div><button class="v6-btn v6-btn-primary" data-act="add"><i class="fa-solid fa-plus"></i> Add a stop</button>`;
+            em.innerHTML = `<i class="fa-regular fa-calendar"></i><div class="v6-row-title">${day.isSuggested ? 'Nothing fits this extra day' : 'No stops planned'}</div><div class="v6-row-sub">Add spots from Saved spots to make stops.</div><button class="v6-btn v6-btn-primary" data-act="add"><i class="fa-solid fa-plus"></i> Add a stop</button>`;
             box.appendChild(em);
         } else {
             const list = document.createElement('ol'); list.className = 'v6-ag'; list.setAttribute('aria-label', 'Stops');
@@ -555,14 +609,14 @@
                 ].join('');
                 html += `<li class="v6-stop is-${st || 'plain'}${x._meal ? ' is-meal' : ''}" data-i="${i}" id="itin-timeline-card-${di}-${i}">
                     <div class="v6-stop-time"><span>${fmtT(x.sch_start)}</span><small>${durTxt(x.sch_end - x.sch_start)}</small></div>
-                    <button class="v6-stop-check" data-act="done" aria-label="${x.isDone ? 'Mark not done' : 'Mark done'}: ${esc(h.spot_name)}" aria-pressed="${!!x.isDone}"><i class="fa-solid fa-check"></i></button>
+                    <button class="v6-stop-check" data-act="done" aria-label="${x.isDone ? 'Mark not visited' : 'Mark visited'}: ${esc(h.spot_name)}" aria-pressed="${!!x.isDone}"><i class="fa-solid fa-check"></i></button>
                     <div class="v6-stop-main" data-act="open" role="button" tabindex="0">
                       <div class="v6-stop-name">${x._meal ? '<i class="fa-solid fa-utensils"></i> ' : ''}${esc(h.spot_name)}</div>
                       <div class="v6-stop-sub">${esc(String(h.category || '').split(',')[0])}</div>
                       ${why}
                       ${tags ? `<div class="v6-stop-tags">${tags}</div>` : ''}
                     </div>
-                    ${x.isDone ? '' : `<button class="v6-stop-grip" data-act="grip" aria-label="Drag to reorder ${esc(h.spot_name)}"><i class="fa-solid fa-grip-vertical"></i></button>`}
+                    ${x.isDone || T.length < 2 ? '' : `<button class="v6-stop-grip" data-act="grip" aria-label="Reorder ${esc(h.spot_name)}: drag, or use the Up and Down arrow keys"><i class="fa-solid fa-grip-vertical"></i></button>`}
                   </li>`;
             });
             list.innerHTML = html;
@@ -730,7 +784,7 @@
             <label class="v6-row v6-row-stack"><span class="v6-row-title">Note</span><textarea class="v6-input" id="v6DayNote" rows="2" maxlength="300" placeholder="Pick up museum pass at 9">${esc(day.note || '')}</textarea></label>
           </div>
           <div class="v6-grp">
-            <button class="v6-row" data-d="plan"><i class="fa-solid fa-wand-magic-sparkles v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Plan this day again</span><span class="v6-row-sub">Keeps done, booked and pinned stops</span></span></button>
+            <button class="v6-row" data-d="plan"><i class="fa-solid fa-wand-magic-sparkles v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Plan this day again</span><span class="v6-row-sub">Keeps visited, booked and pinned stops</span></span></button>
             <button class="v6-row" data-d="share"><i class="fa-solid fa-arrow-up-from-bracket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share or add to calendar</span></span></button>
             <button class="v6-row v6-danger" data-d="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove this day</span><span class="v6-row-sub">${n ? `${n} stop${n !== 1 ? 's' : ''}${done ? `, ${done} done` : ''} will be removed` : 'It has no stops'}</span></span></button>
           </div>`, body => {
@@ -795,6 +849,15 @@
     }
 
     // ── 2. drag to reorder ───────────────────────────────────────────────────
+    // UX-F-06 (batch 43, 23 Dec 2026): reorder without dragging + a scroll-aware drag.
+    // Before: hit-testing used row rectangles measured once at pick-up, so after the list auto-scrolled the stop
+    // landed rows away from where the finger was; edge scrolling ran only while the finger moved (holding still at
+    // the edge did nothing); pointercancel (a call, a notification) still committed the move; Arrow keys re-rendered
+    // and dropped focus; there was no Move up / Move down anywhere for VoiceOver or switch users.
+    // Now: positions are compared in content coordinates (start rects + scroll delta) every frame, edge scrolling runs
+    // from requestAnimationFrame with speed proportional to depth into the 60 px zone, cancel snaps back, the grip
+    // keeps focus after an Arrow-key move, every move announces "Moved to position 3 of 6" through the snackbar's
+    // live region, and the stop sheet has "Move up", "Move down" and "Move to day…" (44 px rows).
     function bindDrag(box) {
         box.querySelectorAll('[data-act="grip"]').forEach(g => {
             g.onpointerdown = ev => startDrag(ev, g.closest('.v6-stop'), box);
@@ -802,50 +865,74 @@
                 if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
                 ev.preventDefault();
                 const i = +g.closest('.v6-stop').dataset.i, j = i + (ev.key === 'ArrowUp' ? -1 : 1);
-                moveStop(i, j);
+                moveStop(i, j, { focusGrip: true });
             };
         });
     }
     function startDrag(ev, li, box) {
+        if (ev.button != null && ev.button > 0) return;
         ev.preventDefault();
         const items = [...box.querySelectorAll('.v6-stop')];
         const from = +li.dataset.i;
         const rects = items.map(el => el.getBoundingClientRect());
-        const startY = ev.clientY;
-        let to = from;
+        const startY = ev.clientY, s0 = box.scrollTop, gapH = rects[from].height + 8;
+        let to = from, lastY = startY, raf = 0, ended = false;
         li.classList.add('is-drag');
-        li.setPointerCapture && li.setPointerCapture(ev.pointerId);
-        const move = e => {
-            const dy = e.clientY - startY;
-            li.style.transform = `translateY(${dy}px)`;
-            const cy = rects[from].top + rects[from].height / 2 + dy;
+        try { li.setPointerCapture && li.setPointerCapture(ev.pointerId); } catch (_) {}
+        const update = () => {
+            const ds = box.scrollTop - s0, dy = lastY - startY;
+            li.style.transform = `translateY(${dy + ds}px)`;
+            const cy = rects[from].top + rects[from].height / 2 + dy + ds;     // content coordinates
             to = from;
             rects.forEach((r, k) => { if (k !== from && cy > r.top && cy < r.bottom) to = k; });
+            if (cy > rects[rects.length - 1].bottom) to = rects.length - 1;
+            if (cy < rects[0].top) to = 0;
             items.forEach((el, k) => {
                 if (k === from) return;
-                const shift = (from < to && k > from && k <= to) ? -rects[from].height - 8 : (from > to && k < from && k >= to) ? rects[from].height + 8 : 0;
+                const shift = (from < to && k > from && k <= to) ? -gapH : (from > to && k < from && k >= to) ? gapH : 0;
                 el.style.transform = shift ? `translateY(${shift}px)` : '';
             });
-            // auto-scroll near edges
-            const br = box.getBoundingClientRect();
-            if (e.clientY < br.top + 60) box.scrollTop -= 8; else if (e.clientY > br.bottom - 60) box.scrollTop += 8;
         };
-        const up = () => {
-            document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        const tick = () => {                                   // edge auto-scroll, also while the finger is still
+            if (ended) return;
+            const br = box.getBoundingClientRect(), Z = 60;
+            const depth = lastY < br.top + Z ? -(br.top + Z - lastY) : lastY > br.bottom - Z ? (lastY - (br.bottom - Z)) : 0;
+            if (depth) { const before = box.scrollTop; box.scrollTop += Math.max(-14, Math.min(14, Math.round(depth / 4) || Math.sign(depth))); if (box.scrollTop !== before) update(); }
+            raf = requestAnimationFrame(tick);
+        };
+        const move = e => { lastY = e.clientY; update(); };
+        const finish = e => {
+            ended = true; cancelAnimationFrame(raf);
+            document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', finish); document.removeEventListener('pointercancel', finish);
             items.forEach(el => { el.style.transform = ''; }); li.classList.remove('is-drag');
+            if (e.type === 'pointercancel') return;                // DET-60: interrupted → snap back, nothing moves
             if (to !== from) moveStop(from, to);
         };
-        document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+        document.addEventListener('pointermove', move); document.addEventListener('pointerup', finish); document.addEventListener('pointercancel', finish);
+        raf = requestAnimationFrame(tick);
     }
-    function moveStop(from, to) {
+    function moveStop(from, to, opts) {
         const it = active(); const day = it && it.days[dayIdx()];
-        if (!day || to < 0 || to >= day.timeline.length || from === to) return;
-        if (day.timeline[to].isDone && to < from) { toast('Stops can’t move before ones you’ve already done'); return; }
+        if (!day || to < 0 || to >= day.timeline.length || from === to) return false;
+        if (day.timeline[to].isDone && to < from) { toast('Stops can’t move before ones you’ve already visited'); return false; }
+        const id = String(day.timeline[from].rowid);
         const name = hydrate(day.timeline[from]).spot_name;
         mutate(() => {
-            const w = day.timeline.filter(x => x._warn).length;
-            return `${name} moved · times updated${w ? ` · ${w} warning${w > 1 ? 's' : ''}` : ''}`;
+            const d = active().days[dayIdx()];
+            const w = d.timeline.filter(x => x._warn).length;
+            const vis = d.timeline.filter(x => !x.isSkipped), pos = vis.findIndex(x => String(x.rowid) === id);
+            return `${name} moved to position ${pos + 1} of ${vis.length} · times updated${w ? ` · ${w} warning${w > 1 ? 's' : ''}` : ''}`;
         }, (it2, d) => { const [x] = d.timeline.splice(from, 1); d.timeline.splice(to, 0, x); });
+        if (opts && opts.focusGrip) {
+            // the list can re-render again right after (sync status), so focus is restored now and once more later
+            const refocus = () => {
+                const k = active().days[dayIdx()].timeline.findIndex(x => String(x.rowid) === id);
+                const g = document.querySelector(`#itineraryTimelineScrollContainer .v6-stop[data-i="${k}"] [data-act="grip"]`);
+                if (g && document.activeElement !== g) try { g.focus({ preventScroll: false }); } catch (_) { g.focus(); }
+            };
+            refocus(); setTimeout(refocus, 60); setTimeout(refocus, 400);
+        }
+        return true;
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -882,52 +969,65 @@
         const otherDays = it.days.map((d, k) => ({ d, k })).filter(o => o.k !== di && !o.d.isSuggested);
         const dur = x.sch_end - x.sch_start;
         const durOpts = [15, 20, 30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300].concat(dur).filter((v, k, a) => a.indexOf(v) === k).sort((a, b) => a - b);
+        // UX-F-07 (batch 43, 23 Dec 2026): the stop sheet opens short. Before: ~18 rows (4 quick actions, 3 time rows,
+        // 6 booking/note/price rows, up to 5 "Change" rows) in an 88vh sheet. Now: the 4 quick actions, then one-line
+        // disclosure rows "Time", "Booking and notes" and "Change" with a summary each, a "Move up / Move down /
+        // Move to day…" row (UX-F-06) and "Remove from trip" last, separated — 7 rows when it opens. Booked stops open
+        // "Booking and notes"; visited stops have no Time row (nothing to change). Sections stay as you left them.
+        const T = day.timeline, n = T.length;
+        const canUp = !x.isDone && i > 0 && !T[i - 1].isDone, canDown = !x.isDone && i < n - 1;
+        const bookSum = bookSumOf(x);
+        const openSec = k => stopSecOpen[k] != null ? stopSecOpen[k] : (k === 'book' && x._bookedTime != null);
+        const disc = (k, ico, title, sum, body) => `<div class="v6-st-sec" data-sec="${k}">
+            <button type="button" class="v6-row v6-st-disc" aria-expanded="${openSec(k)}" aria-controls="v6StSec-${k}"><i class="fa-solid ${ico} v6-row-ico" aria-hidden="true"></i><span class="v6-row-main"><span class="v6-row-title">${title}</span><span class="v6-row-sub" data-sum="${k}">${sum}</span></span><i class="fa-solid fa-chevron-down v6-row-ico v6-st-chev" aria-hidden="true"></i></button>
+            <div class="v6-st-panel" id="v6StSec-${k}"${openSec(k) ? '' : ' hidden'}>${body}</div></div>`;
         const html = `
-          ${x._warn ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(x._warn)}</div>` : ''}
-          <div class="v6-st-head"><div class="v6-row-sub">${esc(String(h.category || '').split(',')[0])} · Day ${di + 1} · ${fmtT(x.sch_start)}–${fmtT(x.sch_end)}</div>
+          <div data-warn>${x._warn ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(x._warn)}</div>` : ''}</div>
+          <div class="v6-st-head"><div class="v6-row-sub" data-headsub>${esc(String(h.category || '').split(',')[0])} · Day ${di + 1} · ${fmtT(x.sch_start)}–${fmtT(x.sch_end)}</div>
             ${stripReason(x._reason) ? `<div class="v6-stop-why">${esc(stripReason(x._reason))}</div>` : ''}</div>
           <div class="v6-st-quick">
             <button data-a="dir"><i class="fa-solid fa-diamond-turn-right" aria-hidden="true"></i><span>Open in Maps</span></button><!-- UX-B-05 (batch 15, 21 Dec 2026): was "Directions"; opens Google Maps like the map card -->
 
-            <button data-a="done"><i class="fa-solid ${x.isDone ? 'fa-rotate-left' : 'fa-check'}"></i><span>${x.isDone ? 'Not done' : 'Done'}</span></button>
+            <button data-a="done"><i class="fa-solid ${x.isDone ? 'fa-rotate-left' : 'fa-check'}"></i><span>${x.isDone ? 'Not visited' : 'Visited'}</span></button>
             <button data-a="star" aria-pressed="${isStar(h)}"><i class="fa-${isStar(h) ? 'solid' : 'regular'} fa-star"></i><span>${isStar(h) ? 'Starred' : 'Star'}</span></button>
             <button data-a="details"><i class="fa-solid fa-circle-info"></i><span>Details</span></button>
           </div>
-          <div class="v6-gl">Time</div>
           <div class="v6-grp">
-            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Starts</span></span><input type="time" class="v6-input v6-input-time" data-f="start" value="${toHHMM(x.sch_start)}" step="300" ${x.isDone ? 'disabled' : ''}></label>
-            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Time there</span></span><select class="v6-input" data-f="dur" ${x.isDone ? 'disabled' : ''}>${durOpts.map(v => `<option value="${v}"${v === dur ? ' selected' : ''}>${durTxt(v)}</option>`).join('')}</select></label>
+          ${x.isDone ? '' : disc('time', 'fa-clock', 'Time', timeSum(x), `
+            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Starts</span><span class="v6-row-sub" data-kept role="status">${isFixed(x) ? 'Time is kept' : ''}</span></span><input type="time" class="v6-input v6-input-time" data-f="start" value="${toHHMM(x.sch_start)}" step="300"></label>
+            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Time there</span></span><select class="v6-input" data-f="dur">${durOpts.map(v => `<option value="${v}"${v === dur ? ' selected' : ''}>${durTxt(v)}</option>`).join('')}</select></label>
             <div class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Keep this time</span><span class="v6-row-sub">Reordering and moving unfinished stops won't change it</span></span>
-              <button class="v6-switch" data-f="pin" aria-pressed="${isFixed(x)}" aria-label="Keep this time" ${x._bookedTime != null || x.isDone ? 'disabled' : ''}><span></span></button></div>
-          </div>
-          <div class="v6-gl">Booking and notes</div>
-          <div class="v6-grp">
+              <button class="v6-switch" data-f="pin" aria-pressed="${isFixed(x)}" aria-label="Keep this time" ${x._bookedTime != null ? 'disabled' : ''}><span></span></button></div>`)}
+          ${disc('book', 'fa-ticket', 'Booking and notes', esc(bookSum), `
             <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Booked for</span><span class="v6-row-sub">Sets a fixed time</span></span><input type="time" class="v6-input v6-input-time" data-f="booked" value="${toHHMM(x._bookedTime)}" step="300"></label>
             <label class="v6-row v6-row-stack"><span class="v6-row-title">Confirmation code</span><input class="v6-input" data-f="code" maxlength="60" value="${esc(x._ticketCode || '')}" placeholder="Optional" autocomplete="off"></label>
             <label class="v6-row v6-row-stack"><span class="v6-row-title">Ticket link</span><input class="v6-input" data-f="url" type="url" maxlength="500" value="${esc(x._ticketUrl || '')}" placeholder="https://…"></label>
             ${x._ticketUrl ? `<a class="v6-row" href="${esc(x._ticketUrl)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-ticket v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Open ticket</span></span><i class="fa-solid fa-arrow-up-right-from-square v6-row-ico"></i></a>` : ''}
             <label class="v6-row v6-row-stack"><span class="v6-row-title">Note</span><textarea class="v6-input" data-f="note" rows="2" maxlength="500" placeholder="Optional">${esc(x._note || '')}</textarea></label>
-            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Price per person</span><span class="v6-row-sub">${p && !p.own ? (p.free ? 'Free according to your notes' : `≈ ${money(p.amt, p.cur)} from your notes`) : 'Used for the day estimate'}</span></span><input class="v6-input v6-input-num" data-f="price" inputmode="decimal" value="${x._price != null ? x._price : ''}" placeholder="${p && !p.own ? Math.round(p.amt) : '0'}"></label>
-          </div>
-          <div class="v6-gl">Change</div>
-          <div class="v6-grp">
-            ${x.isDone ? '' : `<button class="v6-row" data-a="swap"><i class="fa-solid fa-shuffle v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Swap for something similar</span><span class="v6-row-sub">Nearby, open at this time</span></span><i class="fa-solid fa-chevron-right v6-row-ico"></i></button>`}
+            <label class="v6-row"><span class="v6-row-main"><span class="v6-row-title">Price per person</span><span class="v6-row-sub">${p && !p.own ? (p.free ? 'Free according to your notes' : `≈ ${money(p.amt, p.cur)} from your notes`) : 'Used for the day estimate'}</span></span><input class="v6-input v6-input-num" data-f="price" inputmode="decimal" value="${x._price != null ? x._price : ''}" placeholder="${p && !p.own ? Math.round(p.amt) : '0'}"></label>`)}
+          ${x.isDone ? '' : `<div class="v6-row v6-st-order" role="group" aria-label="Order"><span class="v6-row-sub" data-pos>Stop ${i + 1} of ${n}</span>
+              <button type="button" class="v6-btn v6-btn-ghost" data-a="up"${canUp ? '' : ' disabled'}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i> Move up</button>
+              <button type="button" class="v6-btn v6-btn-ghost" data-a="down"${canDown ? '' : ' disabled'}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i> Move down</button>
+              ${otherDays.length ? '<button type="button" class="v6-btn v6-btn-ghost" data-a="today">Move to day…</button>' : ''}</div>`}
+          ${x.isDone ? '' : disc('change', 'fa-shuffle', 'Change', ['Swap', otherDays.length ? 'move to another day' : '', x.isSkipped ? 'put back' : 'skip'].filter(Boolean).join(', '), `
+            <button class="v6-row" data-a="swap"><i class="fa-solid fa-shuffle v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Swap for something similar</span><span class="v6-row-sub">Nearby, open at this time</span></span><i class="fa-solid fa-chevron-right v6-row-ico"></i></button>
             <div id="v6SwapList"></div>
-            ${otherDays.length && !x.isDone ? `<div class="v6-row v6-row-stack"><span class="v6-row-title">Move to another day</span><div class="v6-fchips">${otherDays.map(o => `<button class="v6-fchip" data-move="${o.k}">Day ${o.k + 1} · ${fmtD(o.d.date, { weekday: 'short', day: 'numeric' })}</button>`).join('')}</div></div>` : ''}
-            ${x.isDone ? '' : x.isSkipped ? `<button class="v6-row" data-a="skip"><i class="fa-solid fa-rotate-left v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Put back in the plan</span></span></button>` : `<button class="v6-row" data-a="skip"><i class="fa-solid fa-forward v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Skip</span><span class="v6-row-sub">Stays on the list, greyed out. It won't be moved to another day.</span></span></button>`}
-            <button class="v6-row v6-danger" data-a="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove from trip</span></span></button>
-          </div>`;
+            ${otherDays.length ? `<div class="v6-row v6-row-stack"><span class="v6-row-title" id="v6StMoveLbl">Move to another day</span><div class="v6-fchips" role="group" aria-labelledby="v6StMoveLbl">${otherDays.map(o => `<button class="v6-fchip" data-move="${o.k}">Day ${o.k + 1} · ${fmtD(o.d.date, { weekday: 'short', day: 'numeric' })}</button>`).join('')}</div></div>` : ''}
+            ${x.isSkipped ? `<button class="v6-row" data-a="skip"><i class="fa-solid fa-rotate-left v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Put back in the plan</span></span></button>` : `<button class="v6-row" data-a="skip"><i class="fa-solid fa-forward v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Skip</span><span class="v6-row-sub">Stays on the list, greyed out. It won't be moved to another day.</span></span></button>`}`)}
+          </div>
+          <div class="v6-grp v6-st-danger"><button class="v6-row v6-danger" data-a="remove"><i class="fa-solid fa-trash v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Remove from trip</span></span></button></div>`;
         const id = String(x.rowid);
         const cur = () => { const d = active().days[dayIdx()]; const k = d.timeline.findIndex(y => String(y.rowid) === id); return { d, k, x: d.timeline[k] }; };
         openSheet(h.spot_name, html, body => {
             body.querySelectorAll('[data-a]').forEach(b => b.onclick = () => stopAction(b.dataset.a, cur));
+            body.querySelectorAll('.v6-st-disc').forEach(b => b.onclick = () => { const k = b.closest('[data-sec]').dataset.sec; toggleSec(body, k); });
             body.querySelectorAll('[data-move]').forEach(b => b.onclick = () => moveToDay(cur, +b.dataset.move));
             const f = n => body.querySelector(`[data-f="${n}"]`);
             if (f('start')) f('start').onchange = e => { const v = fromHHMM(e.target.value); if (v == null) return; setTime(cur, v, null); };
             if (f('dur')) f('dur').onchange = e => setTime(cur, null, +e.target.value);
             if (f('pin')) f('pin').onclick = e => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); setPin(cur, on); };
             if (f('booked')) f('booked').onchange = e => setBooked(cur, fromHHMM(e.target.value));
-            const saveField = (k, conv) => e => { const c = cur(); if (!c.x) return; const v = conv ? conv(e.target.value) : e.target.value.trim(); if (v === '' || v == null) delete c.x[k]; else c.x[k] = v; saveAndSync(active()); render(); toast('Saved on this phone'); };   // UX-F-15 (batch 12): was "Saved"
+            const saveField = (k, conv) => e => { const c = cur(); if (!c.x) return; const v = conv ? conv(e.target.value) : e.target.value.trim(); if (v === '' || v == null) delete c.x[k]; else c.x[k] = v; saveAndSync(active()); render(); updateStopSheet(cur); toast('Saved on this phone'); };   // UX-F-15 (batch 12): was "Saved"
             f('code').onchange = saveField('_ticketCode');
             f('url').onchange = e => { const v = e.target.value.trim(); if (v && !/^https?:\/\//i.test(v)) { e.target.value = 'https://' + v; } saveField('_ticketUrl')(e); };
             f('note').onchange = saveField('_note');
@@ -952,6 +1052,9 @@
         if (a === 'done') { closeSheet(); return toggleDone(c.k); }
         if (a === 'star') { closeSheet(); if (has('toggleItinerarySpotStar')) toggleItinerarySpotStar(dayIdx(), c.k); toast(isStar(h) ? 'Unstarred' : 'Starred'); return; }
         if (a === 'swap') return showSwaps(cur);
+        // UX-F-06 (batch 43): non-drag reorder from the sheet; the sheet stays open and updates in place
+        if (a === 'up' || a === 'down') { if (moveStop(c.k, c.k + (a === 'up' ? -1 : 1))) updateStopSheet(cur, a); return; }
+        if (a === 'today') { const body = $('v6ItBody'); toggleSec(body, 'change', true); const chip = body.querySelector('[data-move]'); if (chip) { chip.scrollIntoView({ block: 'nearest' }); chip.focus(); } return; }
         if (a === 'skip') { closeSheet(); const was = !!c.x.isSkipped; return mutate(was ? `${h.spot_name} back in the plan` : `Skipped ${h.spot_name}`, (it, d) => { d.timeline[c.k].isSkipped = !was; }); }
         if (a === 'remove') { closeSheet(); return mutate(`Removed ${h.spot_name}`, (it, d) => { d.timeline.splice(c.k, 1); }); }
     }
@@ -971,7 +1074,7 @@
     function setPin(cur, on) {
         const c = cur(); if (!c.x) return;
         c.x._pinned = on; c.x.isAnchored = on || c.x._bookedTime != null;
-        saveAndSync(active()); render();
+        saveAndSync(active()); render(); updateStopSheet(cur);
         toast(on ? `Time kept at ${fmtT(c.x.sch_start)}` : 'Time can move again');
     }
     function setBooked(cur, t) {
@@ -980,7 +1083,42 @@
         c.x._bookedTime = t;
         setTime(cur, t, null);
     }
-    function refreshSheet(cur) { const c = cur(); if (c.x && $('v6ItSheet').classList.contains('is-open')) openStop(c.k); }
+    // UX-F-07 (batch 43, 23 Dec 2026): a time / booking / order edit updates the open sheet IN PLACE.
+    // Before: every Starts / Time there / Booked change ran openStop() again, rebuilding the whole body, so the
+    // field lost focus and the scroll position reset. Now: only the changed text is patched (header times, the Time
+    // summary, the "Time is kept" note, the pin switch, the warning, the position and Move up/down), focus and
+    // scroll stay where they were. "Time is kept" is said beside Starts when a new start time pins the stop.
+    let stopSecOpen = {};
+    function bookSumOf(x) { return [x._bookedTime != null ? `Booked ${fmtT(x._bookedTime)}` : '', x._ticketCode ? 'code saved' : '', x._ticketUrl ? 'ticket link' : '', x._note ? 'note' : '', x._price != null ? 'price' : ''].filter(Boolean).join(' · ') || 'Add a booking time, code, ticket, note or price'; }
+    function timeSum(x) { return `${fmtT(x.sch_start)}–${fmtT(x.sch_end)} · ${durTxt(x.sch_end - x.sch_start)}${isFixed(x) ? ' · time kept' : ''}`; }
+    function toggleSec(body, k, force) {
+        const sec = body && body.querySelector(`[data-sec="${k}"]`); if (!sec) return;
+        const b = sec.querySelector('.v6-st-disc'), pnl = sec.querySelector('.v6-st-panel');
+        const on = force != null ? force : b.getAttribute('aria-expanded') !== 'true';
+        b.setAttribute('aria-expanded', String(on)); pnl.hidden = !on; stopSecOpen[k] = on;
+    }
+    function updateStopSheet(cur) {
+        const sh = $('v6ItSheet'), body = $('v6ItBody'); if (!sh || !sh.classList.contains('is-open') || !body) return;
+        const c = cur(); if (!c.x) return closeSheet();
+        const x = c.x, T = c.d.timeline, n = T.length, h = hydrate(x);
+        const q = sel => body.querySelector(sel);
+        const hs = q('[data-headsub]'); if (hs) hs.textContent = `${String(h.category || '').split(',')[0]} · Day ${dayIdx() + 1} · ${fmtT(x.sch_start)}–${fmtT(x.sch_end)}`;
+        const ts = q('[data-sum="time"]'); if (ts) ts.textContent = timeSum(x);
+        const bs = q('[data-sum="book"]'); if (bs) bs.textContent = bookSumOf(x);
+        const kept = q('[data-kept]'); if (kept) kept.textContent = isFixed(x) ? 'Time is kept' : '';
+        const pin = q('[data-f="pin"]'); if (pin) { pin.setAttribute('aria-pressed', String(isFixed(x))); pin.disabled = x._bookedTime != null; }
+        const st = q('[data-f="start"]'); if (st && document.activeElement !== st) st.value = toHHMM(x.sch_start);
+        const bk = q('[data-f="booked"]'); if (bk && document.activeElement !== bk) bk.value = toHHMM(x._bookedTime);
+        const w = q('[data-warn]'); if (w) w.innerHTML = x._warn ? `<div class="v6-fmsg is-warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(x._warn)}</div>` : '';
+        const ps = q('[data-pos]'); if (ps) ps.textContent = `Stop ${c.k + 1} of ${n}`;
+        const up = q('[data-a="up"]'), dn = q('[data-a="down"]');
+        const wasFocus = document.activeElement;
+        if (up) up.disabled = !(c.k > 0 && !T[c.k - 1].isDone);
+        if (dn) dn.disabled = !(c.k < n - 1);
+        // focus never falls out of the sheet when a Move button becomes disabled at the top/bottom
+        if (wasFocus && wasFocus.disabled) { const other = wasFocus === up ? dn : up; const tgt = other && !other.disabled ? other : sh.querySelector('.v6-sheet-close'); if (tgt) tgt.focus(); }
+    }
+    function refreshSheet(cur) { updateStopSheet(cur); }
     function moveToDay(cur, k) {
         const c = cur(); if (!c.x) return;
         const it = active(); const target = it.days[k]; const name = hydrate(c.x).spot_name;
@@ -1286,6 +1424,24 @@
         const code = await packTrip(it);
         return `${location.origin}${location.pathname}#trip=${code}`;
     }
+    // UX-F-12 (batch 44, 24 Dec 2026): one tap from the trip header to the system share sheet. Before: ⋯ → "Share trip"
+    // → custom sheet → a row → system sheet (three taps), and the custom sheet mixed sending with exporting.
+    // Now: the header Share button builds the read-only link and calls navigator.share({title, text, url}) at once;
+    // cancelling the system sheet is silent (AbortError); without Web Share the link is copied with a toast that says
+    // what it includes. A trip with no stops says why there is nothing to share.
+    async function shareNow() {
+        const it = active(); if (!it) return;
+        if (!realDays(it).some(d => (d.timeline || []).length)) { toast('Add a stop first · there is nothing to share yet'); return; }
+        const ti = tripInfo(it);
+        const url = await shareLink(it);
+        const text = `${it.title} · ${it.city || ''} · ${fmtRange(ti.first, ti.last)}`;
+        if (navigator.share) {
+            try { await navigator.share({ title: it.title, text, url }); return; }
+            catch (e) { if (e && e.name === 'AbortError') return; }   // cancelled → nothing to report
+        }
+        await copy(url);
+        toast(url.length > 6000 ? 'Link copied · it\'s long, so some apps may shorten it' : 'Read-only link copied · times and places only, not your notes or booking codes', 4000);
+    }
     function openShare() {
         const it = active(); if (!it) return;
         // UX-F-26 (batch 22, 21 Dec 2026): each row says what leaves the phone; booking codes are out unless the
@@ -1304,15 +1460,21 @@
                 `<button class="v6-seg-btn${calAlarms === v ? ' is-on' : ''}" role="radio" aria-checked="${calAlarms === v}" data-rem="${v}">${l}</button>`).join('')}</div>
               <span class="v6-row-sub" id="v6ShareRemSub">${calAlarms === 'key' ? 'Booked stops 30 min before, first stop of each day 1 hour before' : calAlarms === 'all' ? 'Every stop, 30 min before' : 'No reminders'} · your calendar app shows them, not Save2Go</span></div>`;
         const s0 = subs();
-        openSheet('Share trip', `
+        // UX-F-12 (batch 44): this is now the "Share and export" sheet (from ⋯). Sending (text, link) and exporting
+        // (calendar file, print / PDF) are separate groups. "Print or save as PDF" stays: it is the only way to get a
+        // PDF with notes and booking codes (a shared link or text carries neither). "Add trip to calendar" lives here
+        // only (removed from Trip actions, so it appears once).
+        openSheet('Share and export', `
           ${withCodes ? `<div class="v6-grp"><div class="v6-row"><span class="v6-row-main"><span class="v6-row-title" id="v6ShareCodesLbl">Include booking codes</span><span class="v6-row-sub">In the text and calendar file. Off by default so codes don't end up in group chats.</span></span>
               <button class="v6-switch" data-codes aria-pressed="${shareCodesFor === it.id}" aria-labelledby="v6ShareCodesLbl"><span></span></button></div></div>` : ''}
+          <div class="v6-sheet-cap" id="v6ShareCap">Send</div>
           <div class="v6-grp">
             <button class="v6-row" data-s="text"><i class="fa-regular fa-message v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Send as text</span><span class="v6-row-sub" data-sub="text">${s0.text}</span></span></button>
             <button class="v6-row" data-s="link"><i class="fa-solid fa-link v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Share read-only link</span><span class="v6-row-sub">Times and places only · opens in Save2Go, no account needed</span></span></button>
-            <button class="v6-row" data-s="print"><i class="fa-solid fa-print v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Print or save as PDF</span><span class="v6-row-sub">Everything, including notes and booking codes</span></span></button>
           </div>
+          <div class="v6-sheet-cap">Export</div>
           <div class="v6-grp">
+            <button class="v6-row" data-s="print"><i class="fa-solid fa-print v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Print or save as PDF</span><span class="v6-row-sub">Everything, including notes and booking codes</span></span></button>
             <button class="v6-row" data-s="cal-trip"><i class="fa-regular fa-calendar-plus v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add trip to calendar</span><span class="v6-row-sub" data-sub="cal">${s0.cal}</span></span></button>
             <button class="v6-row" data-s="cal-day"><i class="fa-regular fa-calendar v6-row-ico"></i><span class="v6-row-main"><span class="v6-row-title">Add this day to calendar</span></span></button>
             ${remRow()}
@@ -1331,7 +1493,7 @@
             if (k === 'text') { const t = textSummary(it, { codes: shareCodesFor === it.id }); closeSheet(); if (navigator.share) { try { await navigator.share({ title: it.title, text: t }); } catch (_) {} } else { await copy(t); toast('Trip copied — paste it anywhere'); } }
             if (k === 'link') {
                 const url = await shareLink(it); closeSheet();
-                if (navigator.share) { try { await navigator.share({ title: it.title, url }); return; } catch (_) {} }
+                if (navigator.share) { try { await navigator.share({ title: it.title, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }   // UX-F-12: cancel is silent
                 await copy(url); toast(url.length > 6000 ? 'Link copied — it\'s long, so some apps may shorten it' : 'Read-only link copied');
             }
             if (k === 'print') { closeSheet(); printTrip(it); }
@@ -1434,6 +1596,7 @@
         focusSync();
         window.v6ItinRoute = routeInMaps;
         window.v6ItinShare = openShare;
+        window.v6ItinShareNow = shareNow;   // UX-F-12 (batch 44): header Share button
         window.v6ItinCalendar = addToCalendar;
         window.v6ItinAddFromMap = addFromMap;
         // Recalculate / undo results in a V6 sheet instead of the old speech bubble
@@ -1446,18 +1609,85 @@
                 body => { body.querySelector('[data-ok]').onclick = closeSheet; });
         };
         window.closeRecalcResultBubble = closeSheet;
+        // UX-F-27 (batch 40, 23 Dec 2026): Delete trip is reversible and says what really happens.
+        // Before: a confirm that said "This can't be undone" (not true either way: no tombstones, so another device
+        // could bring it back), then the trip was spliced out, the cloud delete sent at once and "Deleted “X”" shown
+        // with no Undo. Now: trips with no booked stops are deleted without a dialog; trips with booked stops, codes or
+        // tickets ask first with honest copy. Either way: "Deleted “X”" with Undo (10 s, the batch 37 s2gUndo service,
+        // also in Account › Recent changes), the cloud delete waits until the Undo window ends (sent at the next start
+        // if the app closes first), and a copy stays in "Recently deleted" on this phone for 7 days (Trips tab).
+        // Undo / Restore put the trip back here and, if the delete had already reached the cloud, upload it again.
         window.promptDeleteItinerary = async function () {
             const it = active(); if (!it) return;
-            const n = (it.days || []).reduce((a, d) => a + (d.timeline || []).length, 0);
-            const ok = has('v6Confirm') ? await v6Confirm({ title: `Delete “${it.title}”?`, body: `${it.days.length} day${it.days.length !== 1 ? 's' : ''} and ${n} stop${n !== 1 ? 's' : ''} will be removed from all your devices. This can't be undone.`, action: 'Delete trip', danger: true }) : confirm('Delete this trip?');
-            if (!ok) return;
-            const id = it.id, title = it.title;
-            const i = savedItineraries.findIndex(x => x.id === id); if (i > -1) savedItineraries.splice(i, 1);
-            syncV6({ id }, 'delete');
-            activeItineraryId = null;
-            closeItineraryDetailView();
-            toast(`Deleted “${title}”`);
+            const stops = (it.days || []).flatMap(d => (d && d.timeline) || []);
+            const n = stops.length;
+            const booked = stops.filter(x => x && (x._bookedTime != null || x._ticketCode || x._ticketUrl)).length;
+            if (booked) {
+                const ok = has('v6Confirm') ? await v6Confirm({ title: `Delete “${it.title}”?`,
+                    body: `It has ${booked} booked stop${booked !== 1 ? 's' : ''} (times, codes or tickets). It leaves this phone now and your other devices when it syncs. You can undo right after, or restore it from Recently deleted in Trips for 7 days.`,
+                    action: 'Delete trip', danger: true }) : confirm('Delete this trip?');
+                if (!ok) return;
+            }
+            deleteTripSoft(it, n);
         };
+        window.v6DeleteTripSoft = (id) => { const it = itins().find(x => x.id === id); if (it) deleteTripSoft(it); };   // QA hook
+        function deleteTripSoft(it) {
+            const id = it.id, title = it.title;
+            const i = savedItineraries.findIndex(x => x.id === id); if (i < 0) return;
+            const copy = JSON.parse(JSON.stringify(savedItineraries[i]));
+            savedItineraries.splice(i, 1);
+            trashAdd(copy, i);
+            // the cloud delete waits for the Undo window (queued now, so it still happens after a reload)
+            const p = pending(); p[id] = 'delete'; setPending(p);
+            delWindow.add(id);
+            if (has('_saveItineraries')) _saveItineraries();
+            const t = setTimeout(() => { delWindow.delete(id); delTimers.delete(id); if (pending()[id] === 'delete') { delSent.add(id); syncV6({ id }, 'delete'); } }, 10500);
+            delTimers.set(id, t);
+            try { if (typeof activeItineraryFilter !== 'undefined' && activeItineraryFilter && activeItineraryFilter.itineraryId === id) { if (has('v6ClearItineraryDay')) v6ClearItineraryDay(); else if (has('clearItineraryFilter')) clearItineraryFilter(); } } catch (_) {}
+            try { if (activeItineraryId === id) activeItineraryId = null; } catch (_) {}
+            if (!$('itineraryDetailView').classList.contains('hidden')) closeItineraryDetailView(); else if (has('renderItineraryMasterDashboardWorkspace')) renderItineraryMasterDashboardWorkspace();
+            const undo = () => restoreTrip(id, true);
+            if (window.s2gUndo) window.s2gUndo.push({ label: `Deleted “${title}”`, undo, ttl: 10000 });
+            else snack(`Deleted “${title}”`, 'Undo', undo, 10000);
+        }
+        function restoreTrip(id, viaUndo) {
+            const list = trashList(); const e = list.find(x => x.it && x.it.id === id);
+            if (!e) { toast('That trip is no longer in Recently deleted.', 3500); return false; }
+            if (itins().some(x => x.id === id)) { trashRemove(id); return true; }
+            clearTimeout(delTimers.get(id)); delTimers.delete(id); delWindow.delete(id);
+            const it = e.it;
+            savedItineraries.splice(Math.min(e.idx != null ? e.idx : savedItineraries.length, savedItineraries.length), 0, it);
+            trashRemove(id);
+            const p = pending(); const wasQueued = p[id] === 'delete';
+            if (wasQueued) { delete p[id]; setPending(p); }
+            try { hydrateAll(); } catch (_) {}
+            // not sent yet → the cloud still has it, only this phone changes; already sent → upload it again
+            const wasSent = delSent.has(id) || !wasQueued;
+            if (wasSent) { delSent.delete(id); syncV6(it, 'save'); }
+            else if (has('_saveItineraries')) _saveItineraries();
+            if (has('renderItineraryMasterDashboardWorkspace')) renderItineraryMasterDashboardWorkspace();
+            if (!viaUndo) toast(wasSent ? `Restored “${it.title}” · syncing it to your other devices` : `Restored “${it.title}”`, 3500);
+            return true;
+        }
+        window.v6RestoreTrip = id => restoreTrip(id, false);
+        window.v6OpenRecentlyDeleted = openTrash;
+        function openTrash() {
+            const list = trashList();
+            const row = e => {
+                const d = e.it.days || [], n = d.reduce((a, x) => a + ((x && x.timeline) || []).length, 0);
+                const left = Math.max(1, Math.ceil((e.at + TRASH_MS - Date.now()) / 86400000));
+                return `<div class="v6-row" role="listitem"><span class="v6-row-main"><span class="v6-row-title">${esc(e.it.title || 'Untitled trip')}</span>
+                    <span class="v6-row-sub">${d.length} day${d.length !== 1 ? 's' : ''} · ${n} stop${n !== 1 ? 's' : ''} · deleted ${fmtD(new Date(e.at).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })} · kept ${left} more day${left !== 1 ? 's' : ''}</span></span>
+                    <button type="button" class="v6-btn v6-btn-ghost" data-restore="${esc(e.it.id)}" aria-label="Restore ${esc(e.it.title || 'trip')}">Restore</button></div>`;
+            };
+            openSheet('Recently deleted',
+                `<p class="v6-row-sub" style="margin:0 0 8px">Trips you deleted stay here on this phone for 7 days. Restore puts a trip back and syncs it to your other devices again.</p>` +
+                (list.length ? `<div class="v6-grp" role="list">${list.slice().reverse().map(row).join('')}</div>` : '<p class="v6-row-sub">Nothing here.</p>'),
+                body => body.addEventListener('click', ev => {
+                    const b = ev.target.closest('[data-restore]'); if (!b) return;
+                    if (restoreTrip(b.dataset.restore, false)) { closeSheet(); }
+                }));
+        }
         const openNew = window.openItineraryCreationDrawerForm;
         if (typeof openNew === 'function' && !openNew.__v6t) {
             window.openItineraryCreationDrawerForm = function () {

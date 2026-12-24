@@ -6,7 +6,7 @@
 //  Replaces the old 4-page filter sheet with one page:
 //    Search (AI | Keyword) → AI tag refinement → Saved searches
 //    City (with counts) → Show (Starred only / Hide done)
-//    Categories (with counts) → Itinerary day → Clear all · Show N spots
+//    Categories (with counts) → Trip day → Clear all · Show N spots
 //
 //  All filtering still runs through the existing app state and functions
 //  (checkedCitiesStateArray, checkedFilterStateArray, activeItineraryFilter,
@@ -414,7 +414,7 @@
         refreshData(); render();
     }
 
-    // Itinerary day — categories are paused (stashed), never silently deleted
+    // Trip day — categories are paused (stashed), never silently deleted
     function chooseDay(itinId, dayIndex) {
         const cats = G.cats();
         if (cats.length) localStorage.setItem(LS_PAUSED, JSON.stringify(cats));
@@ -447,7 +447,7 @@
         if (G.city()) out.push(G.city());
         if (G.tab() !== 'itinerary') {
             G.cats().forEach(c => out.push(c));
-            if (G.itin()) out.push('Itinerary day');
+            if (G.itin()) out.push('Trip day');
             G.filters().filter(f => G.active().has(f.id)).forEach(f => out.push('“' + dn(f) + '”'));
         }
         if (G.starred()) out.push('Starred');
@@ -478,9 +478,10 @@
     }
     window.v6EmptyInfo = () => ({ names: activeFilterNames(), doneOnly: countIfDoneShown(), fix: singleFix() });
     window.v6ShowDoneSpots = () => { if (G.hideDone()) toggleHideDone(); };
+    window.v6HideDoneSpots = () => { if (!G.hideDone()) toggleHideDone(); };   // UX-E-38 (batch 43): Undo of "Show" visited
     // UX-C-28 (batch 9): how many done spots the default "hide done" is keeping out of the current
     // results (0 when done spots are shown or on the Itinerary tab). Used by the Spots list line
-    // "3 done spots hidden · Show" and the sheet's "Show done spots" row.
+    // "3 done spots hidden · Show" and the sheet's "Show visited spots" row.
     function doneHiddenCount() { const n = countIfDoneShown(); return n ? Math.max(0, n - resultCount()) : 0; }
     window.v6DoneHiddenCount = () => { try { return doneHiddenCount(); } catch (_) { return 0; } };
 
@@ -670,7 +671,7 @@
         let fix = null, why = 'none with your current filters';
         if (city && m.some(s => passShow(s))) { fix = { key: 'city', label: 'Show all cities' }; why = `none in ${city}`; }
         else if (G.tab() !== 'itinerary' && G.starred() && m.some(s => inCity(s) && !(G.hideDone() && isDone(s)))) { fix = { key: 'starred', label: 'Turn off Starred' }; why = 'none starred'; }
-        else if (G.hideDone() && m.some(s => inCity(s) && isDone(s))) { fix = { key: 'done', label: 'Show done spots' }; why = `${total === 1 ? 'it is' : 'all are'} done`; }
+        else if (G.hideDone() && m.some(s => inCity(s) && isDone(s))) { fix = { key: 'done', label: 'Show visited spots' }; why = `${total === 1 ? 'it is' : 'all are'} visited`; }
         return Object.assign(base, { fix, text: `“${label}” · ${word(total)}, ${why}` });
     }
     function widenScope(key) {
@@ -918,7 +919,7 @@
     window.v6FilterSearch = function (q, mode) {
         const text = String(q || '').trim();
         const letters = text.replace(/[^\p{L}\p{N}]+/gu, '');
-        // UX-C-27 (batch 18): never open "Filter itineraries" (no search field) while an AI run goes on behind it
+        // UX-C-27 (batch 18): never open "Filter trips" (no search field) while an AI run goes on behind it
         if (G.tab() === 'itinerary' && has('v6ItinSearch')) {
             if (letters.length < 2) return { status: 'short' };
             const r = v6ItinSearch(text); return r.count ? { status: 'ok', count: r.count } : { status: 'notrips', info: r };
@@ -1141,15 +1142,15 @@
         // row (≥ 52 px) toggles it, a ✓ in the knob marks "on" (shape, not only colour), the off track has a 3:1 edge.
         return `<div class="v6-gl">Show</div><div class="v6-grp">
             <div class="v6-row v6-row-switch"><i class="fa-solid fa-star v6-row-ico" aria-hidden="true"></i>
-              <div class="v6-row-main"><div class="v6-row-title">Starred only</div>${itinTab ? '<div class="v6-row-sub">Starred itineraries</div>' : ''}</div>
-              <button type="button" class="v6-switch" data-act="starred" role="switch" aria-checked="${G.starred()}" aria-label="${itinTab ? 'Starred itineraries only' : 'Starred only'}"><span></span></button></div>` +
+              <div class="v6-row-main"><div class="v6-row-title">Starred only</div>${itinTab ? '<div class="v6-row-sub">Starred trips</div>' : ''}</div>
+              <button type="button" class="v6-switch" data-act="starred" role="switch" aria-checked="${G.starred()}" aria-label="${itinTab ? 'Starred trips only' : 'Starred only'}"><span></span></button></div>` +
             // UX-C-28 (batch 9): positive label. Before: "Hide done spots", on by default (a double
-            // negative that hid spots silently). Now: "Show done spots", off by default, and the sub-line
+            // negative that hid spots silently). Now: "Show visited spots", off by default, and the sub-line
             // says how many are hidden right now. Same state (hideCompletedSpotsStateBool), inverted switch.
             (itinTab ? '' : (() => { const hid = doneHiddenCount(); return `
             <div class="v6-row v6-row-switch"><i class="fa-solid fa-circle-check v6-row-ico" aria-hidden="true"></i>
-              <div class="v6-row-main"><div class="v6-row-title">Show done spots</div><div class="v6-row-sub">${hid ? `${hid} done ${hid === 1 ? 'spot' : 'spots'} hidden now` : "Places you've already visited"}</div></div>
-              <button type="button" class="v6-switch" data-act="hidedone" role="switch" aria-checked="${!G.hideDone()}" aria-label="Show done spots"><span></span></button></div>`; })()) +
+              <div class="v6-row-main"><div class="v6-row-title">Show visited spots</div><div class="v6-row-sub">${hid ? `${hid} visited ${hid === 1 ? 'spot' : 'spots'} hidden now` : "Spots you've already visited"}</div></div>
+              <button type="button" class="v6-switch" data-act="hidedone" role="switch" aria-checked="${!G.hideDone()}" aria-label="Show visited spots"><span></span></button></div>`; })()) +
             `</div>`;
     }
 
@@ -1181,10 +1182,10 @@
         let shown = n;
         if (n) { try { const ids = new Set(getFilteredDatasetRows().map(r => String(r.rowid))); shown = new Set(tl.map(x => String(x.rowid)).filter(id => ids.has(id))).size; } catch (_) {} }
         const subTxt = `${stopsWord(n)}${n && shown < n ? ` · ${shown} shown` : ''} · tap to change`;
-        return `<div class="v6-gl">Itinerary day</div><div class="v6-grp">` + (day
+        return `<div class="v6-gl">Trip day</div><div class="v6-grp">` + (day
             ? `<div class="v6-row"><i class="fa-solid fa-route v6-row-ico" style="color:var(--v6-accent)" aria-hidden="true"></i>
                  <button class="v6-row-main" data-act="view" data-val="days" style="text-align:left"><span class="v6-row-title">${esc(dayLabel(day))}</span><span class="v6-row-sub">${subTxt}</span></button>
-                 <button class="v6-icon-btn" data-act="clearday" aria-label="Turn itinerary day off"><i class="fa-solid fa-xmark"></i></button></div>`
+                 <button class="v6-icon-btn" data-act="clearday" aria-label="Turn trip day off"><i class="fa-solid fa-xmark"></i></button></div>`
             : `<button class="v6-row" data-act="view" data-val="days"><i class="fa-solid fa-route v6-row-ico" aria-hidden="true"></i>
                  <div class="v6-row-main"><div class="v6-row-title">None</div><div class="v6-row-sub">Show one day's spots and route</div></div>
                  <i class="fa-solid fa-chevron-right v6-chev" aria-hidden="true"></i></button>`) + `</div>`;
@@ -1193,7 +1194,7 @@
     function renderDaysView() {
         const city = G.city(), day = G.itin();
         const its = G.itins().filter(i => !city || String(i.city || '').trim() === city);
-        let h = `<div class="v6-fsub"><button class="v6-x" data-act="view" data-val="main" aria-label="Back to filters"><i class="fa-solid fa-arrow-left"></i></button><span>Itinerary day</span></div>`;
+        let h = `<div class="v6-fsub"><button class="v6-x" data-act="view" data-val="main" aria-label="Back to filters"><i class="fa-solid fa-arrow-left"></i></button><span>Trip day</span></div>`;
         if (!its.length) return h + `<div class="v6-empty">No itineraries${city ? ' in ' + esc(city) : ''} yet.</div>`;
         h += `<div class="v6-fhint" style="margin-top:0">Shows only that day's spots and route. Categories pause and come back when you turn the day off.</div>`;
         its.forEach(it => {
@@ -1286,7 +1287,7 @@
             const doneOnly = itinTab ? 0 : countIfDoneShown();
             const names = activeFilterNames();
             if (doneOnly) {
-                hint.innerHTML = `<span>All ${doneOnly} matching ${doneOnly === 1 ? 'spot is' : 'spots are'} done.</span><button type="button" class="v6-fempty-act" data-empty="done">Show done spots</button>`;
+                hint.innerHTML = `<span>All ${doneOnly} matching ${doneOnly === 1 ? 'spot is' : 'spots are'} visited.</span><button type="button" class="v6-fempty-act" data-empty="done">Show visited spots</button>`;
             } else {
                 // Offer the one change that brings results back (the footer already has Clear all).
                 const fix = itinTab ? null : singleFix();
@@ -1300,7 +1301,7 @@
             const live = $('v6FLive'); if (!live) return;
             live.textContent = itinTab ? `${n} ${n === 1 ? 'itinerary' : 'itineraries'}` : `${n} ${n === 1 ? 'spot' : 'spots'}`;
         }, 300);
-        $('v6FTitle').textContent = itinTab ? 'Filter itineraries' : 'Filters';
+        $('v6FTitle').textContent = itinTab ? 'Filter trips' : 'Filters';
     }
     function itinCount() {
         const city = G.city(); let star = false; try { star = !!itinShowStarredOnly; } catch (_) {}
@@ -1501,7 +1502,7 @@
     function showLaunchNote() {
         const itinTab = G.tab() === 'itinerary';
         const names = activeFilterNames();
-        if (!itinTab && !G.hideDone()) names.push('Done spots shown');
+        if (!itinTab && !G.hideDone()) names.push('Visited spots shown');
         if (!names.length) return;
         const key = names.join('|');
         let st = {}; try { st = JSON.parse(localStorage.getItem('v6_launch_filters_note') || '{}') || {}; } catch (_) {}

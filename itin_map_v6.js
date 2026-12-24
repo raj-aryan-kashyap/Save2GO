@@ -284,37 +284,104 @@
     }
 
     // ── Off-screen chips ────────────────────────────────────────────────────
+    // UX-B-21 (batch 40, 23 Dec 2026): edge indicators sit at the edge, are real touch targets and never overlap.
+    // Before: 30 px chips with 12 px text on an inset ellipse (85 px inside the left/right edges, over pins), one
+    // chip per 150 km group, a second group in the same direction pushed to the next sector, so chips could cover
+    // each other and the route. Now: one chip per direction (8 sectors, west = −4 = +4), 44 px tall, 13 px text,
+    // pinned 8 px inside the edge of the free map area — below the header/chips, above the day bar, FAB and tab
+    // bar, clear of the right rail, info pill and map credit (measured live, so safe-area padding from batch 24
+    // is included); chips that would still touch slide along their edge, and as a last resort merge into the
+    // neighbour ("3 stops · 342 km"). Labels: "3–4 · 342 km" (≤ 3 stops) or "5 stops · 176 km" (nearest).
+    const OFF_AVOID = '#v6Header, #v6ChipRow, #v6InfoPill, #v6LayersBtn, #shortcutMagnifyingButton, #hardwareCompassRecenterButtonNode, #v6DayBar, #globalFloatingActionPlusButton, #v6SpotsPill, .leaflet-control-attribution, nav, #v6Snack';
+    const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+    function offFreeArea(box) {
+        const br = box.getBoundingClientRect();
+        const obs = [...document.querySelectorAll(OFF_AVOID)].map(el => {
+            if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return null;
+            const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return null;
+            if (getComputedStyle(el).visibility === 'hidden') return null;
+            return { l: r.left - br.left, t: r.top - br.top, r: r.right - br.left, b: r.bottom - br.top, id: el.id || el.tagName };
+        }).filter(Boolean);
+        const W = br.width, H = br.height, M = 8;
+        // top band: everything that spans the top (header + chip row); bottom band: day bar / FAB / tab bar
+        let top = M, bottom = H - M;
+        obs.forEach(o => {
+            const wide = (o.r - o.l) > W * 0.45;
+            if (wide && o.t < H * 0.35) top = Math.max(top, o.b + M);
+            if ((wide || o.id === 'globalFloatingActionPlusButton') && o.b > H * 0.65) bottom = Math.min(bottom, o.t - M);
+        });
+        const side = obs.filter(o => !((o.r - o.l) > W * 0.45) && o.t < bottom && o.b > top);   // rail, info pill, credit
+        return { W, H, M, top, bottom, left: M, right: W - M, side };
+    }
+    const hit = (a, b, gap) => a.l < b.r + gap && b.l < a.r + gap && a.t < b.b + gap && b.t < a.b + gap;
     function updateOffscreen(c, stops) {
         const box = $('v6OffChips'); const map = G.map(); if (!box || !map) return;
         if (!c || G.tab() !== 'map') { box.innerHTML = ''; return; }
         const b = map.getBounds().pad(-0.02);
         const out = stops.filter(s => !b.contains([s.lat, s.lon]));
         if (!out.length || out.length === stops.length) { box.innerHTML = ''; return; }
-        const center = map.getCenter(), size = map.getSize(), cp = map.latLngToContainerPoint(center);
-        // Group off-screen stops that are near each other (same town), then
-        // place each group's chip in the direction of its centre (8 sectors)
-        const groups = [];
-        out.forEach(s => { const g = groups.find(g => km(g.items[0], s) <= 150); if (g) g.items.push(s); else groups.push({ items: [s] }); });
-        const buckets = {};
-        groups.forEach(g => {
-            const lat = g.items.reduce((a, s) => a + s.lat, 0) / g.items.length, lon = g.items.reduce((a, s) => a + s.lon, 0) / g.items.length;
-            const p = map.latLngToContainerPoint([lat, lon]);
-            let k = Math.round(Math.atan2(p.y - cp.y, p.x - cp.x) / (Math.PI / 4));
-            while (buckets[k] !== undefined) k += 1;   // two groups in the same direction → next sector
-            buckets[k] = g;
+        const center = map.getCenter(), cp = map.latLngToContainerPoint(center);
+        const A = offFreeArea(box);
+        const ax = (A.left + A.right) / 2, ay = (A.top + A.bottom) / 2;
+        // one bucket per direction (8 sectors; −4 and +4 are the same "west")
+        const buckets = new Map();
+        out.forEach(s => {
+            const p = map.latLngToContainerPoint([s.lat, s.lon]);
+            const k = ((Math.round(Math.atan2(p.y - cp.y, p.x - cp.x) / (Math.PI / 4)) % 8) + 8) % 8;
+            if (!buckets.has(k)) buckets.set(k, []);
+            buckets.get(k).push(s);
         });
-        box.innerHTML = Object.entries(buckets).map(([k, g]) => {
-            const ang = Number(k) * Math.PI / 4;
-            const nums = g.items.map(s => s.n).sort((a, b) => a - b);
-            const near = Math.min(...g.items.map(s => km({ lat: center.lat, lon: center.lng }, { lat: s.lat, lon: s.lon })));
-            // Point on an inset ellipse in that direction
-            // Safe band: below header + chips (170px), above the day bar + nav (190px)
-            const top = 170, bottom = size.y - 190;
-            const rx = size.x / 2 - 85, ry = Math.max(40, (bottom - top) / 2);
-            const x = size.x / 2 + Math.cos(ang) * rx, y = (top + bottom) / 2 + Math.sin(ang) * ry;
-            return `<button class="v6-offchip" style="left:${x}px;top:${y}px" data-stops="${g.items.map(s => s.idx).join(',')}" aria-label="Stops ${compressRange(nums)}, ${fmtKm(near)} away">` +
-                   `<i class="fa-solid fa-arrow-right" style="transform:rotate(${Number(k) * 45}deg)"></i>${compressRange(nums)} · ${fmtKm(near)}</button>`;
-        }).join('');
+        const label = items => {
+            const nums = items.map(s => s.n).sort((x, y) => x - y);
+            const near = Math.min(...items.map(s => km({ lat: center.lat, lon: center.lng }, { lat: s.lat, lon: s.lon })));
+            const txt = nums.length <= 3 ? compressRange(nums) : `${nums.length} stops`;
+            return { txt: `${txt} · ${fmtKm(near)}`, aria: `${nums.length === 1 ? 'Stop' : 'Stops'} ${compressRange(nums)}, ${fmtKm(near)} away`, nums };
+        };
+        let chips = [...buckets.entries()].map(([k, items]) => ({ k, items, ang: k * Math.PI / 4 }));
+        const html = ch => { const L1 = label(ch.items); const dir = DIRS[((ch.dirK != null ? ch.dirK : ch.k) % 8 + 8) % 8];
+            return `<button type="button" class="v6-offchip" data-stops="${ch.items.map(s => s.idx).join(',')}" aria-label="${esc(L1.aria)}, to the ${dir}">` +
+                   `<i class="fa-solid fa-arrow-right" aria-hidden="true" style="transform:rotate(${ch.k * 45}deg)"></i>${esc(L1.txt)}</button>`; };
+        // place: ray from the free area's centre to its edge, chip kept fully inside, then off the side controls
+        function place(list) {
+            box.innerHTML = list.map(html).join('');
+            const els = [...box.children];
+            const placed = [];
+            list.forEach((ch, i) => {
+                const el = els[i], w = el.offsetWidth || 100, h = el.offsetHeight || 44;
+                const dx = Math.cos(ch.ang), dy = Math.sin(ch.ang);
+                const tx = dx ? ((dx > 0 ? A.right - w / 2 : A.left + w / 2) - ax) / dx : Infinity;
+                const ty = dy ? ((dy > 0 ? A.bottom - h / 2 : A.top + h / 2) - ay) / dy : Infinity;
+                const t = Math.min(Math.abs(tx), Math.abs(ty));
+                let x = Math.min(A.right - w / 2, Math.max(A.left + w / 2, ax + dx * t));
+                let y = Math.min(A.bottom - h / 2, Math.max(A.top + h / 2, ay + dy * t));
+                const vertEdge = Math.abs(tx) <= Math.abs(ty);   // on the left/right edge → slide up/down
+                const rect = () => ({ l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 });
+                for (let n = 0; n < 12; n++) {
+                    const blk = A.side.concat(placed.map(p => p.r)).find(o => hit(rect(), o, 4));
+                    if (!blk) break;
+                    if (vertEdge) y = (y >= (blk.t + blk.b) / 2 && blk.b + 8 + h / 2 <= A.bottom) || blk.t - 8 - h / 2 < A.top ? blk.b + 8 + h / 2 : blk.t - 8 - h / 2;
+                    else x = (x >= (blk.l + blk.r) / 2 && blk.r + 8 + w / 2 <= A.right) || blk.l - 8 - w / 2 < A.left ? blk.r + 8 + w / 2 : blk.l - 8 - w / 2;
+                    if (y < A.top + h / 2 || y > A.bottom - h / 2 || x < A.left + w / 2 || x > A.right - w / 2) { x = NaN; break; }
+                }
+                const r = rect();
+                const clash = isNaN(x) || A.side.concat(placed.map(p => p.r)).some(o => hit(r, o, 4));
+                placed.push({ ch, el, r, x, y, clash });
+            });
+            return placed;
+        }
+        let placed = place(chips);
+        // last resort: a chip with no free spot merges into the nearest-direction chip (then re-layout)
+        for (let guard = 0; guard < 8 && placed.some(p => p.clash) && chips.length > 1; guard++) {
+            const bad = placed.find(p => p.clash).ch;
+            const others = chips.filter(c2 => c2 !== bad);
+            const dist = c2 => Math.min((c2.k - bad.k + 8) % 8, (bad.k - c2.k + 8) % 8);
+            const into = others.sort((p, q) => dist(p) - dist(q))[0];
+            into.items = into.items.concat(bad.items);
+            chips = others;
+            placed = place(chips);
+        }
+        placed.forEach(p => { if (isNaN(p.x)) { p.el.remove(); return; } p.el.style.left = Math.round(p.x) + 'px'; p.el.style.top = Math.round(p.y) + 'px'; });
+        box.dataset.free = [A.left, A.top, A.right, A.bottom].map(Math.round).join(',');   // for QA
     }
 
     // ── Smart fit: main group of stops; far ones become off-screen chips ────
@@ -345,7 +412,7 @@
         if (s.state === 'next') return c.when === 'today' && mins != null ? `Up next · ${rel(mins)}` : c.when === 'future' ? `${c.doneCount || s.idx > 0 ? 'Next' : 'First'} stop · ${fmtDay(c.day)}` : 'Up next';
         if (s.state === 'done') return 'Done';
         if (s.state === 'skipped') return 'Skipped';
-        if (s.state === 'missed') return 'Not done';
+        if (s.state === 'missed') return 'Not visited';
         if (c.when === 'today' && mins != null && mins > 0) return rel(mins);
         return '';
     }
@@ -373,8 +440,8 @@
             // the brighter text colour and says where it is measured from ("from you" / "from stop 3").
             sub = nx.start ? `${fmtTime(nx.start)}${nx.end ? '–' + fmtTime(nx.end) : ''}` : '';
             walk = nx.state === 'next' ? travelInfo(c, nx) : null;
-        } else if (overdue.length) { top = `${overdue.length} ${overdue.length === 1 ? 'stop' : 'stops'} overdue`; main = `${overdue[0].n} · ${overdue[0].name}`; sub = 'Mark done or skip'; }
-        else { top = 'All stops done'; main = `${c.title} · Day ${c.dayNo}`; }
+        } else if (overdue.length) { top = `${overdue.length} ${overdue.length === 1 ? 'stop' : 'stops'} overdue`; main = `${overdue[0].n} · ${overdue[0].name}`; sub = 'Mark visited or skip'; }
+        else { top = 'All stops visited'; main = `${c.title} · Day ${c.dayNo}`; }
         const tone = nx && nx.state === 'now' ? 'is-now' : (!nx && overdue.length) ? 'is-warn' : '';
         const topIco = !total || c.when === 'past' ? '' : nx ? stateIcon(nx.state) : overdue.length ? stateIcon('overdue') : '';
         const walkHtml = walk ? `<span class="v6-db-walk"><i class="fa-solid ${walk.long ? 'fa-route' : 'fa-person-walking'}" aria-hidden="true"></i>${esc(walk.text)}<span class="v6-db-from"> ${esc(walk.from)}</span></span>` : '';

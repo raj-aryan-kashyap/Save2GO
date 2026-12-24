@@ -1664,6 +1664,7 @@ code, kbd, samp, .mono { font-family: var(--s2g-mono); }
        toast or snackbar raised while a dialog is open waits until it closes; warn/error toasts sit above dialogs.
        Leaflet panes (200–1000) live inside the map's own stacking context and are not part of this scale.
        Before: unrelated raw numbers from 490 to 100001 (toast 2000 sat under dialogs at 100000). */
+    --z-map-chips:      350;    /* UX-B-21 (batch 40): off-screen stop chips over the map, under the rail, FAB and nav */
     --z-nav:            490;    /* bottom tab bar (Tailwind class z-[490]) */
     --z-sheet:          900;    /* .v6-sheet-overlay; sheet = +1 */
     --z-hub:            990;    /* account hub backdrop; hub = +1 */
@@ -2897,15 +2898,19 @@ path.v6-leg.is-enter { animation: v6LegIn 0.5s ease-out both; }
 @keyframes v6LegIn { from { opacity: 0; } to { opacity: 1; } }
 
 /* Off-screen stop chips */
-.v6-offchips { position: absolute; inset: 0; z-index: 350; pointer-events: none; }
+/* UX-B-21 (batch 40, 23 Dec 2026): chips live in a frame inset by the safe-area tokens (batch 24), at the map-chip
+   level of the z-index scale (batch 25); 44 px tall, 13 px text, solid surface so the text reads over any tile.
+   Before: 30 px tall, 12 px text, z-index 350 raw, placed 85 px inside the edges (itin_map_v6.js lays them out). */
+.v6-offchips { position: absolute; top: 0; bottom: 0; left: var(--v6-safe-left, 0px); right: var(--v6-safe-right, 0px); z-index: var(--z-map-chips); pointer-events: none; }
 .v6-offchip {
     position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
-    height: 30px; padding: 0 10px; border-radius: 15px; display: inline-flex; align-items: center; gap: 6px;
-    background: var(--v6-surface); border: 1px solid var(--v6-line); box-shadow: var(--v6-shadow);
-    color: var(--v6-text); font-size: 12px; font-weight: 500; white-space: nowrap;
+    height: 44px; min-width: 44px; padding: 0 12px; border-radius: 22px; display: inline-flex; align-items: center; gap: 6px;
+    background: var(--v6-surface-solid, #161c28); border: 1px solid var(--v6-line); box-shadow: var(--v6-shadow);
+    color: var(--v6-text); font-size: 13px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums;
     -webkit-tap-highlight-color: transparent;
 }
-.v6-offchip i { color: var(--v6-accent); font-size: 11px; }
+.v6-offchip:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+.v6-offchip i { color: var(--v6-accent); font-size: 12px; }
 body.v6-fab-open .v6-offchips { opacity: 0; }
 
 /* Day bar (replaces "N spots here" while a day is on) */
@@ -4549,3 +4554,256 @@ body.v6-sky-on .v6-pin-lbl, body.v6-day-on .v6-pin-lbl { display: none; }
 .v6-undo-row .v6-row-main { flex: 1; min-width: 0; }
 .v6-undo-row .v6-row-title { overflow-wrap: anywhere; }
 .v6-undo-go { min-height: 44px; min-width: 64px; flex: none; }
+
+/* ── Batch 38 (23 Dec 2026): first run (UX-0-16), Help and About (UX-0-18), Export my data (UX-0-22),
+   location pre-prompt (UX-A-02). The sheets reuse .v6-privacy (raised above Settings). ── */
+.v6-firstrun-head > div { flex: 1; min-width: 0; }
+h2.v6-firstrun-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--v6-text); }
+.v6-firstrun-x { position: relative; flex: none; width: 28px; height: 28px; margin: -4px -4px 0 0; border-radius: 14px; color: var(--v6-text-2); background: transparent; border: 0; display: grid; place-items: center; font-size: 15px; }
+.v6-firstrun-x::after { content: ''; position: absolute; inset: -8px; }   /* 44 × 44 touch area */
+.v6-firstrun-x:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+.v6-firstrun.is-win .v6-firstrun-head > i { color: var(--v6-ok); }
+.v6-b38-ov { z-index: var(--z-sheet-raised) !important; }
+.v6-b38-body { overflow-y: auto; padding: 8px 16px calc(20px + env(safe-area-inset-bottom)); }
+.v6-b38-lead { font-size: 14px; line-height: 1.5; color: var(--v6-text-2); margin: 0 0 12px; }
+.v6-help-list { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }
+.v6-help-item { border: 1px solid var(--v6-line); border-radius: 12px; background: rgba(255,255,255,0.02); }
+.v6-help-item > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; font-size: 15px; font-weight: 500; color: var(--v6-text); }
+.v6-help-item > summary::-webkit-details-marker { display: none; }
+.v6-help-item > summary > i:first-child { width: 18px; text-align: center; color: var(--v6-text-2); }
+.v6-help-item > summary .v6-chev { margin-left: auto; transition: transform 0.2s ease; }
+.v6-help-item[open] > summary .v6-chev { transform: rotate(90deg); }
+.v6-help-item > p { margin: 0; padding: 0 12px 12px 42px; font-size: 14px; line-height: 1.5; color: var(--v6-text-2); }
+.v6-help-item .v6-help-go { margin: 0 12px 12px 42px; min-height: 44px; }
+.v6-b38-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.v6-b38-actions .v6-btn { min-height: 44px; justify-content: center; }
+.v6-b38-status { min-height: 20px; font-size: 14px; color: var(--v6-text-2); margin: 8px 0 0; }
+.v6-b38-note { font-size: 14px; line-height: 1.45; color: var(--v6-text); background: rgba(251,191,36,0.10); border: 1px solid rgba(251,191,36,0.35); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; }
+.v6-b38-counts { font-size: 15px; color: var(--v6-text); margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+.v6-about-name { font-size: 20px; font-weight: 600; color: var(--v6-text); margin: 4px 0 2px; }
+.v6-about-h { margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--v6-text); }
+.v6-about-list { list-style: disc; margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; color: var(--v6-text-2); }
+.v6-about-details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; color: var(--v6-text); }
+.v6-about-details p { font-size: 14px; color: var(--v6-text-2); margin: 0 0 6px; overflow-wrap: anywhere; }
+.v6-ai-data { display: block; margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) { .v6-help-item > summary .v6-chev { transition: none; } }
+
+/* ── UX-B-04 (batch 39, 23 Dec 2026): labelled speed-dial for the "+" ─────────────────────────────────────
+   Before: 3 unlabelled 40×40 circles on a 75 px arc (11–12 px glyphs, one title). Now: rows 48 px tall with
+   icon + 15 px label, stacked above the "+" (step 56 px), reading order top → bottom = DOM order; the cone glow
+   becomes a tappable dim layer that closes the menu. Transform vars stay 0 so the Reduce Motion rule still works. */
+.fab-satellite {
+    left: 16px !important; width: auto !important; min-width: 44px; height: 48px !important;
+    border-radius: 24px !important; padding: 0 18px 0 14px; gap: 10px; justify-content: flex-start !important;
+    font-size: 15px; font-weight: 500; color: var(--v6-text) !important; white-space: nowrap;
+    --fab-tx: 0px !important; --fab-ty: 0px !important;
+    transform: translateY(12px) scale(0.96); transform-origin: 24px 100%;
+}
+.fab-satellite i { font-size: 15px !important; width: 20px; text-align: center; color: var(--v6-text-2); }
+.fab-satellite.fab-sat-primary { background: var(--v6-accent-fill) !important; border-color: transparent !important; }
+.fab-satellite.fab-sat-primary i { color: #fff; }
+.fab-satellite[data-fab-i="2"] { bottom: calc(var(--v6-nav-h) + 20px + 48px + 12px) !important; }
+.fab-satellite[data-fab-i="1"] { bottom: calc(var(--v6-nav-h) + 20px + 48px + 12px + 56px) !important; }
+.fab-satellite[data-fab-i="0"] { bottom: calc(var(--v6-nav-h) + 20px + 48px + 12px + 112px) !important; }
+.fab-satellite.fab-open { transform: none; transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease; }
+.fab-satellite.fab-open:active { transform: scale(0.97); }
+.fab-satellite:focus-visible { outline: 2px solid #c9c2ff; outline-offset: 2px; }
+#fabSat2, #fabSat1, #fabSat3 { transition-delay: 0s !important; }
+#fabConeGlow.fab-open { inset: 0 !important; width: auto !important; height: auto !important; pointer-events: auto !important;
+    background: rgba(5, 8, 14, 0.55) !important; z-index: 450 !important; }
+
+/* UX-B-17 (batch 39, 23 Dec 2026): "Best sky spots" list in the overlay controls sheet (44 px rows, ≥ 12 px text),
+   legend bar end labels 12 px with numbers (were 11.5 px words only). */
+.sg-best-list { list-style: none; margin: 0 0 8px; padding: 0; border-radius: 14px; overflow: hidden; background: var(--v6-surface-solid, #161c28); border: 1px solid var(--v6-line); }
+.sg-best-list li + li { border-top: 1px solid var(--v6-line); }
+.sg-best-btn { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 14px; text-align: left; color: var(--v6-text); background: transparent; }
+.sg-best-btn:focus-visible { outline: 2px solid #7d869a; outline-offset: -2px; }
+.sg-best-score { min-width: 34px; font-size: 18px; font-weight: 700; color: #e6e9ff; }
+.sg-best-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.sg-best-band { font-size: 15px; font-weight: 500; }
+.sg-best-sub { font-size: 13px; color: var(--v6-text-2); overflow-wrap: anywhere; }
+.sg-best-btn > i { color: var(--v6-text-3); font-size: 12px; }
+#sgHeatLegendPill > div > span { font-size: 12px !important; }
+#sgMoonPhaseInfo span, #sgDarknessStatus, #sgBestWindowInfo { font-size: 12px !important; }
+
+/* ── UX-B-36 (batch 39, 23 Dec 2026): landscape phones (height ≤ 500 px) ─────────────────────────────────────
+   Before (780×390): header deck 86 px tall (search row, then chips), bottom bar 76 px, rail 124–272 px overlapping
+   the "N spots here" pill (258–298 px), map free band 210 px; sheets/card 72 dvh bottom sheets across the middle.
+   Now: search and chips share one 44–46 px row, bottom bar 48 px with icon + label side by side, everything
+   under the header starts at 64 px, the spot card is a right-side panel (≤ 50 % width, scrolls inside), sheets
+   are capped to the viewport height in dvh and scroll. Portrait is unchanged. */
+@media (orientation: landscape) and (max-height: 500px) {
+    :root { --v6-nav-h: calc(48px + var(--v6-safe-bottom, 0px)); }
+    #v6Header { flex-direction: row !important; align-items: center; gap: 8px; }
+    #v6Header .v6-row1 { flex: 0 1 46%; min-width: 260px; }
+    #v6Header #v6ChipRow { flex: 1 1 0; min-width: 0; margin: 0 !important; }
+    #masterGlobalNavigationBarDeck { height: var(--v6-nav-h) !important; padding-top: 0 !important; padding-bottom: var(--v6-safe-bottom, 0px) !important; }
+    #masterGlobalNavigationBarDeck > button { flex-direction: row !important; gap: 8px; min-height: 48px; }
+    #masterGlobalNavigationBarDeck > button span { font-size: 13px !important; margin: 0 !important; }
+    .view-panel { top: calc(60px + var(--v6-safe-top, 0px)); }
+    #v6LegacyHudColumn, #mapNavigationShortcutsStack, #hiddenPinsAlertBanner { top: calc(68px + var(--v6-safe-top, 0px)) !important; }
+    .v6-info-pill { top: calc(68px + var(--v6-safe-top, 0px)); }
+    #mapNavigationShortcutsStack { gap: 8px !important; }
+    .v6-sheet { max-height: calc(100dvh - 12px); max-width: min(560px, 92vw); }
+    .v6-sheet-body { overflow-y: auto; overscroll-behavior: contain; }
+    #mapDetailTrayHUD.v6-spot { left: auto !important; right: 0 !important; width: min(380px, 50vw); max-width: none;
+        max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; }
+    #sgHeatLegendPill { left: 76px !important; right: 64px !important; }
+}
+
+/* UX-D-33 (batch 40, 23 Dec 2026): "Share tonight" under the best window — 44 px target, quiet ghost style */
+.v6-sky-share { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 2px 0 0 -10px; padding: 0 10px; border-radius: 12px; background: transparent; border: 0; color: var(--v6-accent); font-size: 14px; font-weight: 500; -webkit-tap-highlight-color: transparent; }
+.v6-sky-share[hidden] { display: none; }
+.v6-sky-share:active { background: rgba(255, 255, 255, 0.06); }
+.v6-sky-share:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+
+/* UX-E-16 (batch 40, 23 Dec 2026): folded duplicates — a real "Saved 2 times · Show both" button (44 px) and the
+   saves listed in place, each with its own actions. Before: "· 2 saves" 12.5 px text inside the row button. */
+.v6-sl-row.has-twins { flex-wrap: wrap; }
+.v6-sl-twinline { flex-basis: 100%; padding: 0 12px 2px 52px; margin-top: -8px; }
+.v6-sl-twinbtn { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; margin-left: -10px; border-radius: 10px; background: transparent; border: 0; color: var(--v6-accent); font-size: 13px; font-weight: 500; -webkit-tap-highlight-color: transparent; }
+.v6-sl-twinbtn i { font-size: 11px; }
+.v6-sl-twinbtn:focus-visible { outline: 2px solid #7d869a; outline-offset: 1px; }
+.v6-sl-twins { border-left: 2px solid var(--v6-line); margin: 0 0 6px 28px; }
+.v6-sl-twinhead { margin: 0; padding: 4px 12px 6px 14px; font-size: 13px; line-height: 1.4; color: var(--v6-text-2); }
+.v6-sl-diff { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.35; color: var(--v6-text-2); white-space: normal; overflow-wrap: anywhere; }
+.v6-sl-diff i { font-style: italic; color: var(--v6-text-3); }
+
+/* UX-E-11 (batch 40, 23 Dec 2026): Add a spot + AI Assist on the V6 sheet shell (.v6-sheet-body), same look as the
+   Weather / Currency sheets. Before: Tailwind slate-900 panels, rounded-t-3xl, gradient titles and pink→purple
+   buttons, blurred slate scrim. z-index stays --z-modal (style.css, batch 25). */
+.v6-modal-scrim { background: rgba(0, 0, 0, 0.45); }
+.v6-modal-sheet { position: relative; }
+.v6-modal-sheet--flex { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.v6-modal-head { position: sticky; top: 0; z-index: 1; background: var(--v6-sheet); gap: 12px; padding: 6px 0 12px; border-bottom: 1px solid var(--v6-line); margin-bottom: 12px; touch-action: none; }
+.v6-modal-sheet--flex .v6-modal-head { position: static; margin-bottom: 0; flex: none; }
+.v6-modal-headtxt { min-width: 0; }
+.v6-modal-title { font-size: 18px !important; font-weight: 500 !important; color: var(--v6-text) !important; margin: 0; display: flex !important; align-items: center !important; gap: 8px !important; }
+.v6-modal-ico { color: var(--v6-accent); font-size: 16px; }
+.v6-qa-form { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.v6-qa-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--v6-text-2); }
+.v6-qa-input { display: block; width: 100%; padding: 12px; border-radius: 12px; background: var(--v6-surface-solid); border: 1px solid var(--v6-line); color: var(--v6-text); font-size: 16px; line-height: 1.4; -webkit-appearance: none; appearance: none; }
+.v6-qa-input::placeholder { color: var(--v6-text-3); opacity: 1; }
+.v6-qa-input:focus, .v6-qa-input:focus-visible { outline: 2px solid var(--v6-accent); outline-offset: 1px; border-color: transparent; }
+textarea.v6-qa-input { resize: none; }
+.v6-qa-prio { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--v6-surface-solid); border: 1px solid var(--v6-line); }
+.v6-qa-prio .v6-qa-label { margin: 0; }
+.v6-modal-primary { height: 48px; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
+.v6-modal-primary:disabled { opacity: 0.6; }
+.v6-modal-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 0; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
+.v6-modal-foot { flex: none; padding: 12px 0 calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--v6-line); }
+#aiAssistNotepadInput { min-height: 180px; }
+/* UX-F-27 (batch 40, 23 Dec 2026): "Recently deleted · N" row under the trips list */
+.v6-trips-trash { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+
+/* ── Batch 41 (23 Dec 2026): Add a spot / AI Assist controls, Saved spots banners ───────────────── */
+/* UX-E-25: "Star this spot" row is a 52 px switch row; label in body text with an amber star (decoration only). */
+.v6-qa-prio.v6-row-switch { padding: 6px 12px; min-height: 52px; }
+.v6-qa-prio .v6-qa-label { font-size: 15px; color: var(--v6-text); }
+.v6-qa-star { color: #fbbf24; font-size: 13px; margin-right: 6px; }
+/* UX-E-26: "Draft restored · Clear" under the AI text box; Clear is a 44 px text button. */
+.v6-ai-draft { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0; font-size: 13px; color: var(--v6-text-2); }
+.v6-ai-draft[hidden] { display: none; }
+.v6-ai-draft i { margin-right: 6px; color: var(--v6-text-3); }
+.v6-ai-draftclear { min-height: 44px; min-width: 44px; padding: 0 10px; color: #b9b2fa; font-weight: 500; font-size: 13px; background: none; border: 0; border-radius: 10px; }
+.v6-ai-draftclear:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; }
+/* UX-E-27: Saved spots info banners are one sentence + one real 44 px button (was an inline 13 px link, 38 px tall, and
+   the location banner had no action at all). */
+.v6-fmsg.v6-fmsg-act { flex-wrap: wrap; align-items: center; }
+.v6-fmsg-act .v6-fmsg-txt { flex: 1 1 180px; }
+.v6-fmsg-btn { min-height: 44px; padding: 0 14px; font-size: 14px; margin-left: auto; }
+
+/* ── Batch 42 (23 Dec 2026) ───────────────────────────────────────────────────────────────────────────── */
+/* UX-E-33 + UX-E-35: Add a spot starts with a paste box; Name is marked required, the rest "(optional)"; both link
+   fields sit in one group whose legend states the rule once. A routed link tints its field for 1.2 s. */
+.v6-qa-pasterow { display: flex; gap: 8px; align-items: stretch; }
+.v6-qa-pasterow .v6-qa-input { flex: 1 1 auto; min-width: 0; }
+.v6-qa-pastebtn { flex: none; min-height: 48px; min-width: 88px; padding: 0 14px; font-size: 15px; border-radius: 12px; }
+.v6-qa-pastebtn:focus-visible { outline: 2px solid #7d869a; outline-offset: 1px; }
+.v6-qa-opt { font-weight: 400; color: var(--v6-text-3); }
+.v6-qa-req { font-weight: 400; color: var(--v6-text-2); }
+.v6-qa-links { border: 1px solid var(--v6-line); border-radius: 14px; padding: 4px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.v6-qa-legend { padding: 0 6px; margin-bottom: 0; }
+.v6-qa-rule { margin-top: 0; color: var(--v6-text-2); }
+.v6-qa-input.is-filled { background: rgba(109, 90, 230, 0.18); transition: background 0.6s ease-out; }
+@media (prefers-reduced-motion: reduce) { .v6-qa-input.is-filled { transition: none; } }
+/* UX-E-29: the form's own save error, with Retry and "Add when online" (kept values, no dialog) */
+.v6-qa-saveerr { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(251, 191, 36, 0.10); border: 1px solid rgba(251, 191, 36, 0.35); color: #fde68a; font-size: 14px; line-height: 1.4; }
+.v6-qa-saveerr[hidden] { display: none; }
+.v6-qa-saveerr .v6-qa-saveacts { display: flex; gap: 8px; flex-wrap: wrap; }
+.v6-qa-saveerr .v6-btn { min-height: 44px; padding: 0 14px; font-size: 14px; }
+.v6-sl-sub .is-queued { color: #b9b2fa; }
+/* UX-E-36: the group header stays pinned while its group scrolls; the next group's header pushes it up.
+   Opaque list background + a hairline so rows don't show through; under the page header (z-index 2). */
+.v6-sl-sech { position: sticky; top: -4px; z-index: 2; background: #0b0f1a; margin: 0 -4px 0; padding: 8px 8px 6px; }
+.v6-sl-sec { margin-top: 6px; }
+.v6-sl-sech.is-stuck { box-shadow: 0 1px 0 var(--v6-line); }
+/* UX-E-37: the tapped star / visited check acknowledges on the row itself (180 ms pop); Reduce Motion: no scale,
+   the fill change plus a short ring is the acknowledgment. */
+@keyframes v6AckPop { 0% { transform: scale(1); } 45% { transform: scale(1.3); } 100% { transform: scale(1); } }
+.v6-sl-star.is-ack i, .v6-sl-done.is-ack i { animation: v6AckPop 0.18s ease-out; display: inline-block; }
+.v6-sl-star.is-ack::before, .v6-sl-done.is-ack::before { content: ''; position: absolute; inset: 8px; border-radius: 12px; background: currentColor; opacity: 0; animation: v6AckRing 0.5s ease-out; pointer-events: none; }
+.v6-sl-star, .v6-sl-done { position: relative; }
+@keyframes v6AckRing { 0% { opacity: 0.22; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .v6-sl-star.is-ack i, .v6-sl-done.is-ack i { animation: none; } }
+/* UX-E-36: the heading takes focus after a re-tap of the tab (for screen readers); no ring unless from the keyboard */
+.v6-sl-title:focus:not(:focus-visible) { outline: none; }
+.v6-sl-title:focus-visible { outline: 2px solid #7d869a; outline-offset: 2px; border-radius: 6px; }
+
+/* ── Batch 43 (23 Dec 2026) ─────────────────────────────────────────────────────────────── */
+/* UX-E-38: one "what is hidden" line: "340 filtered out · Filters (2)" + "33 visited hidden · Show" */
+.v6-sl-hidhint { flex-wrap: wrap; justify-content: flex-start; column-gap: 14px; row-gap: 0; }
+.v6-sl-hidpart { display: inline-flex; align-items: center; gap: 2px; }
+.v6-sl-hidhint i.is-filt { color: #b9b2fa; }
+/* UX-F-02: Undo on the day that changed */
+.v6-moved-here { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 2px 4px 2px 12px; border: 1px solid var(--v6-line); border-radius: 12px; background: var(--v6-surface-solid); font-size: 13px; color: var(--v6-text-2); }
+.v6-moved-here > span { flex: 1; }
+.v6-moved-here i { color: #b9b2fa; }
+.v6-moved-here .v6-btn { min-height: 44px; padding: 0 14px; color: #b9b2fa; font-weight: 600; }
+/* UX-F-07: short stop sheet with disclosure rows */
+.v6-st-disc { width: 100%; text-align: left; min-height: 56px; }
+.v6-st-disc .v6-st-chev { transition: transform 0.15s ease; }
+.v6-st-disc[aria-expanded="true"] .v6-st-chev { transform: rotate(180deg); }
+.v6-st-panel { background: rgba(255,255,255,0.02); }
+.v6-grp > .v6-st-sec:first-child > .v6-st-disc { border-top: 0; }
+.v6-st-disc:focus-visible, .v6-st-order .v6-btn:focus-visible { outline: 2px solid #7d869a; outline-offset: -3px; }
+.v6-st-danger { margin-top: 8px; }
+/* UX-F-06: Move up / Move down / Move to day… (44 px) */
+.v6-st-order { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; }
+.v6-st-order [data-pos] { flex: 1 0 100%; font-size: 12px; }
+.v6-st-order .v6-btn { min-height: 44px; padding: 0 12px; font-size: 13px; flex: 1 1 auto; }
+.v6-st-order .v6-btn:disabled { opacity: 0.45; }
+@media (prefers-reduced-motion: reduce) { .v6-st-disc .v6-st-chev { transition: none; } }
+
+/* UX-F-09 (batch 44, 24 Dec 2026): trip-form range calendar. Before: every selected day was the same rounded
+   accent tile, the summary sat in 13 px under the grid with a 13 px "Clear" link, and the anchor was only a ring.
+   Now: one continuous band (no column gap) with rounded caps on the start and end days and square middle days,
+   so ends are told apart by shape, not colour; summary 14 px text-2 above the grid; "Clear dates" 44 px tall. */
+.v6-tf .v6-cal-grid { column-gap: 0; }
+.v6-tf .v6-cal-d.is-on { border-radius: 0; background: #4a3fb3; }
+.v6-tf .v6-cal-d.is-on.is-start, .v6-tf .v6-cal-d.is-on.is-end { background: var(--v6-accent-fill); font-weight: 600; }
+.v6-tf .v6-cal-d.is-on.is-start { border-top-left-radius: 22px; border-bottom-left-radius: 22px; }
+.v6-tf .v6-cal-d.is-on.is-end { border-top-right-radius: 22px; border-bottom-right-radius: 22px; }
+.v6-tf .v6-cal-d.is-anchor { box-shadow: 0 0 0 2px #fff inset; border-radius: 22px; }
+.v6-tf .v6-cal-d:focus-visible { outline: 2px solid #7d869a; outline-offset: -2px; position: relative; z-index: 1; }
+.v6-cal-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 2px; font-size: 14px; color: var(--v6-text-2); font-variant-numeric: tabular-nums; }
+.v6-cal-sum button { min-height: 44px; padding: 0 4px 0 12px; color: #b9b2fa; font-size: 14px; font-weight: 500; flex: none; }
+
+/* UX-F-19 (batch 44, 24 Dec 2026): trip card = container + title <button> stretched over the card (no button inside
+   a role="button"). Star and Copy to new dates sit above the stretched area. Focus ring drawn on the card outline. */
+.v6-trip { position: relative; }
+.v6-trip-open { display: block; text-align: left; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.v6-trip-open::after { content: ''; position: absolute; inset: 0; border-radius: 16px; z-index: 0; }
+.v6-trip-open:focus-visible { outline: none; }
+.v6-trip-open:focus-visible::after { outline: 2px solid #7d869a; outline-offset: 2px; }
+.v6-trip-star, .v6-trip-again { z-index: 1; }
+/* UX-F-20 (batch 44): the trips-note action is a real 44 px target (was 51×20 with a pseudo hit area) */
+.v6-trips-note { padding-top: 0; padding-bottom: 0; min-height: 48px; }
+.v6-trips-note > span { padding: 8px 0; }
+.v6-trips-note button { min-height: 44px; padding: 0 2px 0 8px; text-align: right; }
+.v6-trips-note button::after { content: none; }
+/* UX-F-12 (batch 44): group captions in the Share and export sheet */
+.v6-sheet-cap { font-size: 12px; font-weight: 500; color: var(--v6-text-3); padding: 10px 4px 6px; letter-spacing: 0.02em; }
+/* UX-F-18 (batch 44, 24 Dec 2026): the star flash also plays on the V6 trip card (it only matched the old .itin-master-card,
+   so animationend never fired and the list never re-sorted). Reduce Motion skips it in JS (itinerary.js). */
+.card-flash-star.v6-trip { animation: listCardStarFlash 0.52s ease-out forwards; }
